@@ -52,14 +52,16 @@ const SEEDS = +(process.argv[2] || 40), STEPS = +(process.argv[3] || 300), FIRST
         if (document.querySelector('.bad')) return where + ': the screen says the pallets do not agree';
         for (const kind of ['A', 'K']) { let w = 0; ships().forEach(({ o, s }) => { if (o.kind === kind && o.sent) w += Math.max(0, LB.rest(s.id)); }); const b = document.querySelector('[data-kind="' + kind + '"] b'); if (+b.textContent !== w) return where + ': tab ' + kind + ' says ' + b.textContent + ', waits ' + w; }
         const outs = S().orders.filter((o) => o.kind === k && !o.sent).length, ob = document.querySelector('.outh b'); if ((ob ? +ob.textContent : 0) !== outs) return where + ': «Εκτός πίνακα» says ' + (ob ? ob.textContent : 0) + ', there are ' + outs;
-        { const want2 = S().frames.filter((f) => f.local && f.day >= LB.ui.today).length, chip = document.querySelector('.lchip b'); if ((chip ? +chip.textContent : 0) !== want2) return where + ': the list of the locals says ' + (chip ? chip.textContent : 0) + ', there are ' + want2 + ' not done'; }
-        const leftRows = $$('#left .row'); const want = ships().filter(({ o }) => o.kind === k && o.sent); if (leftRows.length !== want.length) return where + ': the left has ' + leftRows.length + ' lines, the state ' + want.length;
+        { const want2 = S().frames.filter((f) => f.local && f.day >= LB.ui.today).length, chip = document.querySelector('[data-locals] b'); if ((chip ? +chip.textContent : 0) !== want2) return where + ': the list of the locals says ' + (chip ? chip.textContent : 0) + ', there are ' + want2 + ' not done'; }
+        const leftRows = $$('#left .row'); const want = ships().filter(({ o }) => o.kind === k && o.sent && LB.showO(o));
+        for (const { o, s } of ships()) if (o.kind === k && o.sent && !LB.showO(o) && LB.rest(s.id) !== 0) return where + ': an order that still has something waiting is not on the board: ' + o.id; if (leftRows.length !== want.length) return where + ': the left has ' + leftRows.length + ' lines, the state ' + want.length;
         for (const { s } of want) { const rows = leftRows.filter((r) => r.dataset.ship === s.id); if (rows.length !== 1) return where + ': ' + rows.length + ' lines on the left for ' + s.id;
           const r = LB.rest(s.id), row = rows[0], b = row.querySelector('.n b').textContent, sm = row.querySelector('.n small').textContent, g = goneOf(s), exp = r === 0 ? String(s.n - g) : r < 0 ? '−' + (-r) : String(r), part = r === 0 ? (g ? String(s.n) : '') : r !== s.n ? '/' + s.n : '';
           if (b !== exp || sm !== part) return where + ': left line of ' + s.id + ' says «' + b + sm + '», should say «' + exp + part + '»';
           if (row.classList.contains('done') !== (r === 0) || row.classList.contains('over') !== (r < 0)) return where + ': left line of ' + s.id + ' is drawn in the wrong state';
           dom[s.id] = r; }
-        const domFrames = $$('#right .frame[data-frame]'), stFrames = fr(k); if (domFrames.length !== stFrames.length) return where + ': ' + domFrames.length + ' loads on the screen, ' + stFrames.length + ' in the state';
+        const domFrames = $$('#right .frame[data-frame]'), stFrames = fr(k).filter((f) => LB.showF(f));
+        for (const f of fr(k)) if (!LB.showF(f) && (f.day >= LB.ui.today || f.items.some((it) => it.free))) return where + ': a load that is not past, or that still asks for an order, is not on the board: ' + f.id; if (domFrames.length !== stFrames.length) return where + ': ' + domFrames.length + ' loads on the screen, ' + stFrames.length + ' in the state';
         const inFrames = {};
         for (const f of stFrames) { const el = domFrames.filter((x) => x.dataset.frame === f.id); if (el.length !== 1) return where + ': load ' + f.id + ' is on the screen ' + el.length + ' times';
           const rows = $$('.row', el[0]); if (rows.map((r) => r.dataset.ship).join() !== f.items.map((it) => (it.free ? it.key : it.ship)).join()) return where + ': the lines of load ' + f.id + ' are not the ones in the state, or not in their order';
@@ -68,7 +70,7 @@ const SEEDS = +(process.argv[2] || 40), STEPS = +(process.argv[3] || 300), FIRST
           if (!!el[0].querySelector('.plate') !== !!f.truck) return where + ': the plate of load ' + f.id + ' is wrong';
           if (!!el[0].querySelector('.loc.on') !== !!f.local) return where + ': load ' + f.id + ' is drawn ' + (f.local ? 'not local, it is' : 'local, it is not');
           let d = el[0]; while (d && !d.classList.contains('rday')) d = d.previousElementSibling; if (!d || d.dataset.day !== f.day) return where + ': load ' + f.id + ' is drawn under the wrong day'; }
-        for (const { s } of want) { if ((inFrames[s.id] || 0) + dom[s.id] + goneOf(s) !== s.n) return where + ': the screen does not add up for ' + s.id + ': ' + (inFrames[s.id] || 0) + ' in loads + ' + dom[s.id] + ' waiting + ' + goneOf(s) + ' not there ≠ ' + s.n; }
+        if (LB.ui.past) for (const { s } of want) { if ((inFrames[s.id] || 0) + dom[s.id] + goneOf(s) !== s.n) return where + ': the screen does not add up for ' + s.id + ': ' + (inFrames[s.id] || 0) + ' in loads + ' + dom[s.id] + ' waiting + ' + goneOf(s) + ' not there ≠ ' + s.n; }
         return ''; }
       const same = (x, y) => JSON.stringify(Object.entries(x).sort()) === JSON.stringify(Object.entries(y).sort());
       let err = verify('start');
@@ -94,6 +96,8 @@ const SEEDS = +(process.argv[2] || 40), STEPS = +(process.argv[3] || 300), FIRST
           if (n !== x.s.n) { out.was[x.s.id] = out.was[x.s.id] || x.s.n; out.n[x.s.id] = n; if (n === out.was[x.s.id]) out.was[x.s.id] = 0; } LB.extChange(d, x.s.id); }
         else if (p < 96 && S().frames.length) { const f = one(S().frames); op = 'outside: truck on ' + f.id; fresh = false; const id = LB.extTruck(f.id); if (id) out.truck[id] = 1; }
         else if (p < 97) { op = 'outside: a new order'; fresh = false; const id = LB.extArrive(); if (id) { out.order[id] = 1; S().orders.find((o) => o.id === id).ships.forEach((s) => { out.n[s.id] = s.n; out.was[s.id] = 0; }); } }
+        else if (p < 97.6) { op = 'door'; fresh = false; LB.ui.past = !LB.ui.past; LB.render(); }
+        else if (p < 98) { op = 'tomorrow'; fresh = false; const d = new Date(LB.ui.today + 'T12:00:00'); d.setDate(d.getDate() + 1); LB.ui.today = d.toISOString().slice(0, 10); LB.render(); }
         else { op = 'fail: the next write fails'; fresh = false; LB.ui.failNext = true; }
         if (!op) continue;
         tally[op.split(/[ :]/)[0]] = (tally[op.split(/[ :]/)[0]] || 0) + 1; log.push(step + ' ' + op + (res === undefined ? '' : ' = ' + res)); if (res === true) acts++;

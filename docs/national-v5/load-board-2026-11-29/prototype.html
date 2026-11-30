@@ -47,7 +47,7 @@ h1,h2,h3{margin:0}
 .ov{position:fixed;inset:0 0 34px 0;z-index:10;background:rgba(0,0,16,.5);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);padding:20px 22px;display:grid}
 .ov[hidden]{display:none}
 .panel input{-webkit-user-select:text;user-select:text}
-.panel{-webkit-user-select:none;user-select:none;position:relative;min-height:0;min-width:0;background:var(--bg);border-radius:24px;box-shadow:var(--shadow-float);display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+.panel{-webkit-user-select:none;user-select:none;position:relative;min-height:0;min-width:0;background:var(--bg);border-radius:24px;box-shadow:var(--shadow-float);display:grid;grid-template-rows:auto auto minmax(0,1fr);overflow:hidden}
 .ph{display:flex;align-items:center;gap:14px;height:64px;padding:0 16px 0 26px;background:#fff;border-bottom:1px solid var(--line)}
 .ph h2{font-size:24px;font-weight:400;letter-spacing:-.5px;color:var(--ink);margin-right:6px}
 .tabs{display:inline-flex;flex:none;background:var(--bg);border-radius:999px;padding:3px}
@@ -217,14 +217,19 @@ h1,h2,h3{margin:0}
 /* what he carries rides beside and below the pointer, never on top of the place he is aiming at; it carries the reference, because five lines may have the same name */
 .fly{position:fixed;left:0;top:0;z-index:100;pointer-events:none;background:#fff;border-radius:10px;box-shadow:var(--shadow-float)}
 .fly .x,.fly .back{display:none}
-/* dropped on the head of a load that cannot take all of it: only what fits goes in, and the head says how many that is while he is over it */
-.frame[data-fit] .fh::after{content:attr(data-fit);position:absolute;left:30px;top:3px;height:20px;padding:0 9px;border-radius:999px;background:var(--accent);color:#fff;font-size:11.5px;font-weight:600;line-height:20px;white-space:nowrap}
+/* dropped on the head of a load that cannot take all of it: only what fits goes in, and the head says how many that is while he is over it.
+   Real text in the head (not a decoration): it must be there to read, with nothing on top of it */
+.fitp{flex:none;height:20px;padding:0 9px;border-radius:999px;background:var(--accent);color:#fff;font-size:11.5px;font-weight:600;line-height:20px;white-space:nowrap}
+.frame[data-fit] .loc{display:none}
+/* while something is in his hand, nothing that only shows under the pointer shows: the word «Τοπικό», copy, +, × */
+body.carrying .loc:not(.on),body.carrying .cp,body.carrying .add,body.carrying .x,body.carrying .back{opacity:0!important}
 /* what he carries says how many lines and pallets go together */
 .fly .more{position:absolute;right:-8px;top:-12px;height:20px;padding:0 8px;border-radius:999px;background:var(--accent);color:#fff;font-size:11.5px;font-weight:600;line-height:20px;white-space:nowrap}
 .fly .more:empty{display:none}
-body.carrying #msg .msg{pointer-events:none;opacity:.55}      /* while he carries, a notice never stands between his hand and a load */
-#msg{position:absolute;left:0;right:0;bottom:16px;z-index:20;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
-.msg{pointer-events:auto;display:flex;align-items:center;gap:10px;max-width:calc(100% - 40px);padding:10px 12px 10px 14px;border-radius:14px;background:var(--ink);color:#fff;font-weight:500;box-shadow:var(--shadow-float)}
+/* what the board has to say sits in a strip under its head and pushes the two columns down: a notice that stays until he closes it must never lie on top of a load */
+#msg{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
+#msg:not(:empty){padding:10px 22px 0 18px}
+.msg{display:flex;align-items:center;gap:10px;max-width:calc(100% - 40px);padding:10px 12px 10px 14px;border-radius:14px;background:var(--ink);color:#fff;font-weight:500}
 .msg i{flex:none;width:7px;height:7px;border-radius:50%;background:#FF6B70}
 .msg button{flex:none;width:24px;height:24px;border-radius:50%;color:rgba(255,255,255,.72);font-size:16px;line-height:1}
 
@@ -244,8 +249,8 @@ body.carrying #msg .msg{pointer-events:none;opacity:.55}      /* while he carrie
 </div></div>
 <div class="ov" id="ov"><div class="panel">
   <div class="ph" id="ph"></div>
-  <div class="pbw"><div class="pb"><div class="left" id="left"></div><div class="right" id="right"></div></div></div>
   <div id="msg"></div>
+  <div class="pbw"><div class="pb"><div class="left" id="left"></div><div class="right" id="right"></div></div></div>
 </div></div>
 <div class="hx" id="hx"></div>
 <script>
@@ -313,7 +318,7 @@ function makeOrder(kind, full, day, ships, off) { var ref = String(full).slice(-
     ships: ships.map(function (x) { return { id: nid('s'), place: x[0], n: x[1], from: x[2] || '', arr: x[3] || '', was: 0, gone: 0 }; }) }; }
 function addOrder(kind, ref, day, ships, off) { S.orders.push(makeOrder(kind, ref, day, ships, off)); }
 function start(k) { scen = k || scen; var sc = SC[scen], open = S ? S.open : true, slow = ui ? ui.slow : false; SEQ = 1; if (edit) { edit.cancel(); edit = null; } kb = null; cancelCarry();
-  ui = { moves: 0, undo: [], redo: [], pending: [], ext: [], failNext: false, slow: slow, msg: '', alerts: [], allAlerts: false, ack: {}, locOpen: false, info: false, note: '', tk: 0, today: sc.today, outOpen: false, arrive: (sc.arrive || []).slice(), sel: {}, cur: null, last: null };
+  ui = { moves: 0, undo: [], redo: [], pending: [], ext: [], failNext: false, slow: slow, msg: '', alerts: [], allAlerts: false, ack: {}, locOpen: false, past: false, kept: {}, info: false, note: '', tk: 0, today: sc.today, outOpen: false, arrive: (sc.arrive || []).slice(), sel: {}, cur: null, last: null };
   S = { kind: sc.kind, orders: [], frames: [], open: open };
   sc.make(addOrder); prevDone = {}; render(); $('#left').scrollTop = 0; $('#right').scrollTop = 0; }
 function find(id) { for (var i = 0; i < S.orders.length; i++) for (var j = 0; j < S.orders[i].ships.length; j++) if (S.orders[i].ships[j].id === id) return { o: S.orders[i], s: S.orders[i].ships[j] }; return null; }
@@ -371,7 +376,7 @@ function act(fn, what) { var before = mine(), snap = JSON.stringify(S), o0 = ove
   if (r === false || check().length || worse(o0)) { S = JSON.parse(snap); ui.note = ''; return false; }
   var p = diff(before, mine()); if (!Object.keys(p.a).length) { ui.note = ''; return false; }
   p.l = what || ''; p.k = S.kind; p.t = touch(p);
-  var s1 = seenState(), sk; for (sk in s1) if (s1[sk] !== s0[sk]) ui.ack[sk] = find(sk).s.n;      /* he has just worked on that shipment as it now is: its «!» has done its job */
+  keep(p); var s1 = seenState(), sk; for (sk in s1) if (s1[sk] !== s0[sk]) ui.ack[sk] = find(sk).s.n;      /* he has just worked on that shipment as it now is: its «!» has done its job */
   ui.undo.push(p); ui.redo = []; ui.moves++; say(ui.note, true); ui.note = ''; write(p); render(); return true; }
 /* every act is a write to the base. It is on the screen at once; if it takes long the head says «Γράφεται…»; if the base says no, back() */
 function write(p) { var my = ui, fail = ui.failNext; ui.failNext = false; p.t0 = Date.now(); ui.pending.push(p);
@@ -394,8 +399,8 @@ function back(p) { var i = ui.undo.indexOf(p), t = {}, k, went = [], out = []; f
 /* a step back or forward gives him his own earlier work. If an order shrank in the meantime that may be more than it now has: it is not refused, it is said */
 function stepped(o0, went) { var o1 = overs(), names = [], k; for (k in o1) if (o1[k] > (o0[k] || 0)) names.push(nameOf(k) + ' (' + o1[k] + ' παραπάνω)');
   say((went || []).concat(names.length ? ['Στο μεταξύ η παραγγελία μίκρυνε: τα φορτία έχουν τώρα περισσότερες από όσες λέει. ' + names.join(' · ') + '.'] : []).join(' '), true); }
-function undo() { var p = ui.undo.pop(); if (!p) return; var o0 = overs(), went = apply(p.b); ui.redo.push(p); S.kind = p.k; ui.moves--; stepped(o0, went); render(); }
-function redo() { var p = ui.redo.pop(); if (!p) return; var o0 = overs(), went = apply(p.a); ui.undo.push(p); S.kind = p.k; ui.moves++; stepped(o0, went); render(); }
+function undo() { var p = ui.undo.pop(); if (!p) return; var o0 = overs(), went = apply(p.b); keep(p); ui.redo.push(p); S.kind = p.k; ui.moves--; stepped(o0, went); render(); }
+function redo() { var p = ui.redo.pop(); if (!p) return; var o0 = overs(), went = apply(p.a); keep(p); ui.undo.push(p); S.kind = p.k; ui.moves++; stepped(o0, went); render(); }
 function nameOf(id) { var q = find(id); return q ? q.s.place + ' -' + q.o.ref : ''; }
 /* into a frame: more of a shipment that is already there adds to its line; otherwise a new line, where he dropped it (or at the end) */
 function addTo(f, id, n, at) { var it = item(f, id); fresh1[f.id + '|' + id] = 1; if (it) { it.n += n; return false; } it = { ship: id, n: n };
@@ -444,6 +449,19 @@ function addFree(fid, place, n) { return act(function () { var f = frame(fid); i
 /* only what he sends is on the board. A load goes back out only while nothing of it is in a frame */
 /* «αν επιλέξω τοπικό, θα μένει στον πίνακα, και θα εμφανίζεται και στη λίστα με τα τοπικά. από τη λίστα φεύγουν μόνο όσα έχουν γίνει. έχουν γίνει μόνο όταν παρέλθει η ημέρα» (owner 30/11) */
 function locals() { return S.frames.filter(function (f) { return f.local && f.day >= ui.today; }).sort(function (a, b) { return a.day < b.day ? -1 : a.day > b.day ? 1 : +a.id.slice(1) - +b.id.slice(1); }); }
+/* what is on the board (owner 30/11): a load stays until its day has passed, then it leaves by itself. «Done» is read from the clock, never written.
+   It stays past its day only while something on it still asks for him: a line that has no order yet, or more of a shipment than the order now says.
+   Whether it ever got a truck is the Weekly's business, not the board's: weekend loads must not pile up here on Monday.
+   What he touched today stays in front of him until the day ends, so a correction never vanishes under his hand.
+   And one quiet door («Περασμένα») brings back everything that left, to be corrected after the fact */
+function asks(f) { return f.items.some(function (it) { return it.free || rest(it.ship) < 0; }); }
+function showF(f) { return f.day >= ui.today || ui.past || ui.kept[f.id] === ui.today || asks(f); }
+function showO(o) { return o.day >= ui.today || ui.past || ui.kept[o.id] === ui.today || o.ships.some(function (s) { return rest(s.id) !== 0 || (s.was && ui.ack[s.id] !== s.n); }); }
+function gone(kind) { var was = ui.past, n; ui.past = false; n = S.frames.filter(function (f) { return f.kind === kind && !showF(f); }).length + (S.orders.some(function (o) { return o.kind === kind && o.sent && !showO(o); }) ? 0.5 : 0); ui.past = was; return n; }
+function keep(p) { [p.b, p.a].forEach(function (side) { Object.keys(side).forEach(function (k) { var id = k.slice(2), c = k.charAt(0), f, q, o;
+    if (c === 'F') { f = frame(id); if (f && f.day < ui.today) ui.kept[f.id] = ui.today; var v = side[k]; if (v) JSON.parse(v)[2].forEach(function (it) { q = it.free ? null : find(it.ship); if (q && q.o.day < ui.today) ui.kept[q.o.id] = ui.today; }); }
+    else if (c === 'G') { q = find(id); if (q && q.o.day < ui.today) ui.kept[q.o.id] = ui.today; }
+    else { o = order(id); if (o && o.day < ui.today) ui.kept[o.id] = ui.today; } }); }); }
 function untouched(o) { return o.ships.every(function (s) { return placed(s.id) === 0 && !s.gone; }); }
 function send(id) { var o0 = order(id); return act(function () { var o = order(id); if (!o || o.sent) return false; o.sent = true; }, o0 ? 'το -' + o0.ref + ' στον πίνακα' : ''); }
 function unsend(id) { var o0 = order(id); return act(function () { var o = order(id); if (!o || !o.sent || !untouched(o)) return false; o.sent = false; }, o0 ? 'το -' + o0.ref + ' εκτός πίνακα' : ''); }
@@ -500,7 +518,7 @@ function rowF(o, s, it, f) { var r = rest(s.id), early = s.arr && f.day < s.arr,
     + '<span class="rf">-' + esc(o.ref) + '</span><span class="n"><b>' + it.n + '</b></span><span class="x" data-x="1" title="Πίσω">×</span></div>'; }
 function freeHTML(it, f) { return '<div class="row free" data-ship="' + it.key + '" data-frame="' + f.id + '" title="' + esc(it.place + ' · ' + pals(it.n) + ' · χωρίς παραγγελία ακόμη') + '"><i class="mk"></i><span class="pl"><span class="nm">' + esc(it.place) + '</span></span>' + bang('Χωρίς παραγγελία ακόμη.') + '<span class="rf">—</span><span class="n"><b>' + it.n + '</b></span><span class="x" data-x="1" title="Σβήσιμο">×</span></div>'; }
 function byDay(a, b) { return a.day < b.day ? -1 : a.day > b.day ? 1 : 0; }
-function shown(kind) { return S.orders.filter(function (o) { return o.kind === kind && o.sent; }).sort(byDay); }
+function shown(kind) { return S.orders.filter(function (o) { return o.kind === kind && o.sent && showO(o); }).sort(byDay); }
 /* the lines that still wait, in the order they are on the screen */
 function inkIds() { var a = []; shown(S.kind).forEach(function (o) { o.ships.forEach(function (s) { if (rest(s.id) > 0) a.push(s.id); }); }); return a; }
 function selIds() { return inkIds().filter(function (id) { return ui.sel[id]; }); }
@@ -509,7 +527,7 @@ function selIds() { return inkIds().filter(function (id) { return ui.sel[id]; })
 function dayList(kind) { var a = ui.today, b = null, days = {};
   S.orders.forEach(function (o) { if (o.kind !== kind || !o.sent) return; if (!b || o.day > b) b = o.day; if (o.day < a && o.ships.some(function (s) { return rest(s.id) > 0; })) days[o.day] = 1; });
   if (!b && !S.frames.some(function (f) { return f.kind === kind; })) return []; b = dAdd(b && b > a ? b : a, 1);
-  S.frames.forEach(function (f) { if (f.kind !== kind) return; days[f.day] = 1; if (f.day > b) b = f.day; });
+  S.frames.forEach(function (f) { if (f.kind !== kind || !showF(f)) return; days[f.day] = 1; if (f.day > b) b = f.day; });
   for (var d = a; d <= b; d = dAdd(d, 1)) days[d] = 1; return Object.keys(days).sort(); }
 /* the days a load can be moved to by its calendar: a week back from today, to a week after the last day on the board; never a fixed week */
 function calDays(kind, own) { var m = {}, last = ui.today, d; dayList(kind).forEach(function (x) { m[x] = 1; if (x > last) last = x; }); for (d = dAdd(ui.today, -7); d <= dAdd(last, 7); d = dAdd(d, 1)) m[d] = 1; m[own] = 1; return Object.keys(m).sort(); }
@@ -525,6 +543,7 @@ function render() { if (tipEl) tipEl.hidden = true; var k = S.kind, bad = check(
     + '<button role="tab" data-kind="K" class="' + (k === 'K' ? 'on' : '') + '" title="Παλέτες που δεν μπήκαν ακόμη σε φορτίο' + (overdue('K') ? ' · κάτι περιμένει από προηγούμενη ημέρα' : '') + '">Κάθοδος <b>' + waits('K') + '</b>' + (overdue('K') ? '<i></i>' : '') + '</button></div>'
     + (bad ? '<span class="bad">Οι παλέτες δεν συμφωνούν</span>' : '')
     + (pick.length ? '<span class="selp" title="Όσα έχεις επιλέξει"><span><b>' + sum + '</b> ' + (sum === 1 ? 'παλέτα' : 'παλέτες') + ' · ' + pick.length + (pick.length === 1 ? ' γραμμή' : ' γραμμές') + '</span>' + (kb ? '<kbd>← →</kbd><kbd>Enter</kbd>' : '') + '<button data-unsel="1" aria-label="Καμία επιλογή">×</button></span>' : '')
+    + (gone(k) || ui.past ? '<button class="lchip' + (ui.past ? ' on' : '') + '" data-past="1" aria-pressed="' + (ui.past ? 'true' : 'false') + '" title="Φορτία και παραγγελίες που η ημέρα τους πέρασε">Περασμένα' + (Math.floor(gone(k)) ? ' <b>' + Math.floor(gone(k)) + '</b>' : '') + '</button>' : '')
     + (locals().length ? '<span class="lwrap"><button class="lchip' + (ui.locOpen ? ' on' : '') + '" data-locals="1" aria-expanded="' + (ui.locOpen ? 'true' : 'false') + '" title="Τα τοπικά που δεν έχουν γίνει ακόμη">Τοπικά <b>' + locals().length + '</b></button>'
       + (ui.locOpen ? '<div class="lpop" role="list">' + locals().map(function (f) { var pl = []; f.items.forEach(function (it) { var p = it.free ? it.place : find(it.ship).s.place; if (pl.indexOf(p) < 0) pl.push(p); });
           return '<div class="lrow" role="listitem" data-goto="' + f.id + '" title="Δείξε το φορτίο"><span>' + dShort(f.day) + '</span><em>' + (f.kind === 'A' ? 'Άνοδος' : 'Κάθοδος') + '</em><span class="pls">' + esc(pl.join(' · ') || '—') + (f.truck ? ' · ' + esc(f.truck[0]) : '') + '</span><b>' + total(f) + '</b></div>'; }).join('') + '</div>' : '') + '</span>' : '')
@@ -550,7 +569,7 @@ function render() { if (tipEl) tipEl.hidden = true; var k = S.kind, bad = check(
   prevDone = nowDone;
   /* right: day by day. Under each day its frames, and a place to start the next one */
   var rh = '<div class="frames">';
-  dayList(k).forEach(function (d) { var fs = S.frames.filter(function (f) { return f.kind === k && f.day === d; }), sum = fs.reduce(function (a, f) { return a + total(f); }, 0);
+  dayList(k).forEach(function (d) { var fs = S.frames.filter(function (f) { return f.kind === k && f.day === d && showF(f); }), sum = fs.reduce(function (a, f) { return a + total(f); }, 0);
     rh += '<div class="rday' + (d < ui.today ? ' past' : '') + '" data-day="' + d + '"' + (d < ui.today ? ' title="Η ημέρα έχει περάσει"' : '') + '><span>' + dLong(d) + '</span>' + (sum ? '<b title="Παλέτες σε φορτία αυτή την ημέρα">' + sum + '</b>' : '')
       + (fs.length ? '' : '<i class="plus" data-slot="' + d + '" title="Νέο φορτίο ' + dShort(d) + '">+</i>') + '</div>';
     fs.forEach(function (f) { var t = total(f), days = calDays(k, f.day);
@@ -592,7 +611,7 @@ function redraw() { var re = edit && edit.snap(); if (edit) { edit.cancel(); edi
 var down = null, carry = null, lastPt = null, raf = 0, kb = null, synth = false;
 var insEl = document.createElement('div'); insEl.className = 'ins'; insEl.hidden = true; document.body.appendChild(insEl);
 document.addEventListener('pointerdown', function (e) { if (e.button !== 0) return; var t = e.target; synth = false;      /* a new press: nothing is owed to the one before */
-  if (ui.locOpen && !t.closest('.lwrap')) { ui.locOpen = false; var lp = $('.lpop'), lb = $('.lchip'); if (lp) lp.remove(); if (lb) lb.classList.remove('on'); }      /* the list closes when he presses anywhere else (taken away by hand: a redraw here would eat his press) */
+  if (ui.locOpen && !t.closest('.lwrap')) { ui.locOpen = false; var lp = $('.lpop'), lb = $('[data-locals]'); if (lp) lp.remove(); if (lb) lb.classList.remove('on'); }      /* the list closes when he presses anywhere else (taken away by hand: a redraw here would eat his press) */
   if (t.closest('.nin,.addin')) return;
   if (edit) { edit.end(); t = document.elementFromPoint(e.clientX, e.clientY) || t;      /* a number he left open is settled first (written if it is a number, said if not); only then does the new gesture start, on what is now under the pointer */
     var ctl = t.closest('button,[data-x],[data-send],[data-unsend],[data-add],[data-ack]'); if (ctl) { synth = true; ctl.click(); return; }
@@ -622,25 +641,29 @@ function startCarry() { var c = { key: down.key || null, frame: down.frame || nu
 /* how many of what he carries would go in on the head of a load with this much room (the same rule as the drop itself) */
 function fits(room) { if (carry.frame) return Math.max(0, Math.min(carry.n, room)); var o = carry.order && order(carry.order), ids = carry.ids || (o ? o.ships.map(function (s) { return s.id; }) : []), took = 0;
   ids.forEach(function (id) { var r = find(id) ? rest(id) : 0; if (r < 1) return; if (r <= room) { took += r; room -= r; } else if (!took && room >= 1) { took += room; room = 0; } }); return took; }
-function unpreview() { $$('.tot[data-orig]').forEach(function (x) { x.innerHTML = x.dataset.orig; x.className = x.dataset.was; x.removeAttribute('data-orig'); x.removeAttribute('data-was'); }); }
-function aim(pt) { carry.fly.style.transform = 'translate(' + Math.min(pt.clientX + 14, window.innerWidth - 252) + 'px,' + (pt.clientY + 16) + 'px)';
+function unpreview() { $$('.fitp').forEach(function (x) { x.remove(); }); $$('.tot[data-orig]').forEach(function (x) { x.innerHTML = x.dataset.orig; x.className = x.dataset.was; x.removeAttribute('data-orig'); x.removeAttribute('data-was'); }); }
+function aim(pt) { var over = null;
   $$('.tg').forEach(function (x) { x.classList.remove('tg'); }); $$('[data-fit]').forEach(function (x) { x.removeAttribute('data-fit'); }); insEl.hidden = true; unpreview();
   var el = document.elementFromPoint(pt.clientX, pt.clientY), tgt = null;
   if (el) { var fr = el.closest('.frame[data-frame]'), slot = el.closest('.frame.new,.rday'), lf = el.closest('.left');
     if (fr) { var fid = fr.dataset.frame, f = frame(fid), rows = $$('.row', fr), at = rows.length, i, rc, head = !!el.closest('.fh,.cap,.plate');
       for (i = 0; i < rows.length; i++) { rc = rows[i].getBoundingClientRect(); if (pt.clientY < rc.top + rc.height / 2) { at = i; break; } }
       if (carry.frame === fid) { i = f ? f.items.indexOf(item(f, carry.key)) : -1; if (!head && rows.length > 1 && at !== i && at !== i + 1) tgt = { frame: fid, at: at }; }      /* inside its own frame: the order of the stops */
-      else if (f) { tgt = { frame: fid, at: head ? null : at, head: head };
+      else if (f) { over = fr; tgt = { frame: fid, at: head ? null : at, head: head };
         /* the load shows what its total WILL be, before he lets go: on its body everything he carries goes in (over the truck: amber, with how many too many);
            on its head only what fits. The two places do different things in the same drag, so the difference is on the screen, not only in a manual */
         var room = CAP - total(f), part = head && carry.n > room, goes = part ? fits(room) : carry.n, will = total(f) + goes, tt = $('.tot', fr);
-        if (part) fr.dataset.fit = goes > 0 ? 'χωρούν ' + goes : 'γεμάτο';
+        if (part) { fr.dataset.fit = goes > 0 ? 'χωρούν ' + goes : 'γεμάτο'; var hp = document.createElement('b'); hp.className = 'fitp'; hp.textContent = fr.dataset.fit; if (tt) tt.parentNode.insertBefore(hp, tt); }
         if (tt && goes > 0) { tt.dataset.orig = tt.innerHTML; tt.dataset.was = tt.className; tt.className = 'tot pre' + (will > CAP ? ' over' : ''); tt.innerHTML = will + (will > CAP ? '<small>+' + (will - CAP) + '</small>' : ''); } }
       if (tgt) { fr.classList.add('tg'); if (tgt.at != null && rows.length) { rc = (at < rows.length ? rows[at] : rows[rows.length - 1]).getBoundingClientRect(); insEl.hidden = false; insEl.style.width = rc.width + 'px';
           insEl.style.transform = 'translate(' + rc.left + 'px,' + ((at < rows.length ? rc.top : rc.bottom) - 1) + 'px)'; } } }
     else if (slot) { var a = carry.frame && frame(carry.frame);
       if (!(a && a.items.length === 1 && !a.truck && a.day === slot.dataset.day)) { tgt = { day: slot.dataset.day }; slot.classList.add('tg'); } }      /* its own day, and it is alone in its frame: there is nowhere to go */
     else if (lf && carry.frame && carry.key.charAt(0) !== 'x') { tgt = { left: true }; lf.classList.add('tg'); } }
+  /* what he carries rides beside and below the pointer; over a load he is aiming at it steps out of that load (under it, or above it near the bottom of the window): never on top of the lines he is about to add to */
+  var fx = Math.min(pt.clientX + 14, window.innerWidth - 252), fy = pt.clientY + 16;
+  if (over) { var R = over.getBoundingClientRect(), fh = carry.fly.offsetHeight || 30; if (fy < R.bottom + 6 && fy + fh > R.top) { fy = R.bottom + 8; if (fy + fh > window.innerHeight - 44) fy = R.top - fh - 8; } }
+  carry.fly.style.transform = 'translate(' + fx + 'px,' + fy + 'px)';
   carry.tgt = tgt; }
 /* near the top or the bottom of the formation the list scrolls by itself while he carries; after any scroll (the wheel too) the place under the pointer is looked up again */
 function autoScroll() { raf = 0; if (!carry || !lastPt) return; var sc = $('#right'), r = sc.getBoundingClientRect(), dy = 0;
@@ -715,6 +738,7 @@ document.addEventListener('click', function (e) { var t = e.target; if (e.isTrus
   var sd = t.closest('[data-send]'); if (sd) { send(sd.dataset.send); return; }
   var us = t.closest('[data-unsend]'); if (us) { unsend(us.dataset.unsend); return; }
   var ak = t.closest('[data-ack]'); if (ak) { var qa = find(ak.dataset.ack); if (qa) { ui.ack[qa.s.id] = qa.s.n; render(); } return; }
+  if (t.closest('[data-past]')) { ui.past = !ui.past; render(); return; }
   if (t.closest('[data-locals]')) { ui.locOpen = !ui.locOpen; render(); return; }
   var gt = t.closest('[data-goto]'); if (gt) { var gf = frame(gt.dataset.goto); ui.locOpen = false; if (gf) { S.kind = gf.kind; render(); var ge = $('.frame[data-frame="' + gf.id + '"]'); if (ge) { if (ge.scrollIntoView) ge.scrollIntoView({ block: 'center' }); ge.classList.add('flash'); } } else render(); return; }
   var lc = t.closest('[data-local]'); if (lc) { var lf = frame(lc.dataset.local); lc.blur(); if (lf) setLocal(lf.id, !lf.local); return; }
@@ -760,7 +784,7 @@ document.addEventListener('mouseover', function (e) { var r = e.target.closest &
   if (r && !carry) $$('.row[data-ship="' + r.dataset.ship + '"]').forEach(function (x) { if (x !== r) x.classList.add('hl'); }); });
 
 /* for the checks and the random driver: the same acts the pointer makes, and what comes from outside */
-window.LB = { get S() { return S; }, get ui() { return ui; }, cfg: cfg, CAP: CAP, check: check, rest: rest, placed: placed, total: total, start: start, sheet: sheet, render: render, mine: mine, inkIds: inkIds,
+window.LB = { showF: showF, showO: showO, get S() { return S; }, get ui() { return ui; }, cfg: cfg, CAP: CAP, check: check, rest: rest, placed: placed, total: total, start: start, sheet: sheet, render: render, mine: mine, inkIds: inkIds,
   locals: locals, put: put, moveItem: moveItem, setQty: setQty, setDay: setDay, setLocal: setLocal, addFree: addFree, send: send, unsend: unsend, strike: strike, unstrike: unstrike, undo: undo, redo: redo,
   extChange: extChange, extTruck: extTruck, extArrive: extArrive };
 start('W');
