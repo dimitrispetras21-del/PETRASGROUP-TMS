@@ -461,6 +461,98 @@ test('a return after 4 min 59 s draws nothing; after 5 min it draws', async () =
   assert.deepStrictEqual(s.calls.navigate, ['orders']);
 });
 
+test('after an owed return is drawn on a busy page, the next change waits for ↻ again', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'orders', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  w.log.next = { orders: 1 };
+  await s.advance(30_000);
+  s.setBusy('open');
+  await s.away(6 * 60_000);
+  s.setBusy(null);
+  await s.advance(5_000);
+  assert.deepStrictEqual(s.calls.navigate, ['orders'], 'the owed return');
+  w.log.next = { orders: 1 };
+  await s.advance(30 * 60_000);
+  assert.deepStrictEqual(s.calls.navigate, ['orders'], 'the next change stays in the count');
+});
+
+test('a return held by offline on a busy page with changes waiting is drawn when the network comes back', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'orders', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  w.log.next = { orders: 1 };
+  await s.advance(30_000);
+  s.ctx.navigator.onLine = false;
+  await s.away(6 * 60_000);
+  assert.deepStrictEqual(s.calls.navigate, []);
+  s.ctx.navigator.onLine = true;
+  s.fire('win', 'online');
+  await s.advance(0);
+  assert.deepStrictEqual(s.calls.navigate, ['orders']);
+});
+
+test('a visible tab offline for 6 min is not a laptop asleep: the network back draws nothing', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'orders', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  s.ctx.navigator.onLine = false;
+  await s.advance(6 * 60_000);
+  s.ctx.navigator.onLine = true;
+  s.fire('win', 'online');
+  await s.advance(60_000);
+  assert.deepStrictEqual(s.calls.navigate, []);
+});
+
+test('a laptop that wakes before its Wi-Fi draws the page once the network is back', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'orders', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  await s.advance(30_000);
+  s.jump(8 * 60 * 60_000);               // asleep with the tab visible: no timer ran
+  s.ctx.navigator.onLine = false;
+  await s.advance(0);                    // the overdue ask fires, offline
+  assert.deepStrictEqual(s.calls.navigate, []);
+  s.ctx.navigator.onLine = true;
+  s.fire('win', 'online');
+  await s.advance(0);
+  assert.deepStrictEqual(s.calls.navigate, ['orders']);
+});
+
+test('on the other pages, a change made while the user was away 3 min waits 2 min from the return', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'dashboard', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  w.log.next = { orders: 1 };            // reported to the first ask after the return
+  await s.away(3 * 60_000);
+  await s.advance(60_000);
+  assert.deepStrictEqual(s.calls.navigate, [], 'a minute after the return');
+  await s.advance(65_000);
+  assert.deepStrictEqual(s.calls.navigate, ['dashboard']);
+});
+
+test('on the other pages, the network coming back does not draw a waiting change under an active user', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'dashboard', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  w.log.next = { orders: 1 };
+  await s.advance(25_000);
+  s.fire('doc', 'pointerdown', { isTrusted: true });
+  await s.advance(5_000);                // counted, held: the user is working
+  s.ctx.navigator.onLine = false;
+  await s.advance(3_000);
+  s.ctx.navigator.onLine = true;
+  s.fire('win', 'online');
+  await s.advance(0);
+  assert.deepStrictEqual(s.calls.navigate, []);
+});
+
 test('change draws come at most every 10 minutes', async () => {
   const w = logWorker();
   const s = sandbox({ page: 'dashboard', worker: w.fn });

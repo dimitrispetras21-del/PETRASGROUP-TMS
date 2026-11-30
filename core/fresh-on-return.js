@@ -205,8 +205,6 @@ function _changeHold() {
   if (_now() - _changeDrawAt < CHANGE_DRAW_MIN_MS) return 'recent';
   return null;
 }
-// What waits is only other users' changes on a HEAVY page: nothing but ↻ or a real return draws it
-function _manualOnly() { return _pendingN > 0 && !_returnOwed && !!HEAVY[_page()]; }
 
 function _wait() {
   if (_pendingT) return;
@@ -265,6 +263,7 @@ async function tmsFreshNow(reason) {
     _pending = true; _label(); _wait(); return;
   }
   _pending = false;
+  _returnOwed = false;   // this draw is the owed one, even if navigate refuses or throws
   _running = true;
   if (reason === 'changes') _changeDrawAt = _now();
   _label();
@@ -364,10 +363,13 @@ async function _baseline() {
 async function _poll(round = 0) {
   _pollT = null;
   if (!_polling || document.visibilityState !== 'visible') return;   // a return asks again
-  if (!_page() || (typeof navigator !== 'undefined' && navigator.onLine === false)) { _lastAskAt = _now(); _schedulePoll(POLL_MS); return; }
+  if (!_page()) { _lastAskAt = _now(); _schedulePoll(POLL_MS); return; }
   // a laptop that slept with the tab visible fires no visibilitychange: a long silence is a return (it moves the
-  // cursor and draws), never a page-by-page read of the night's log
+  // cursor and draws), never a page-by-page read of the night's log. Checked before offline: a laptop often wakes
+  // before its Wi-Fi, and that return is then owed until the network is back (_onOnline)
   if (_lastAskAt && _now() - _lastAskAt > SLEEP_GAP_MS && _cursor !== null) { _lastAskAt = _now(); _schedulePoll(POLL_MS); tmsFreshNow('return'); return; }
+  // offline while visible is not a sleep: the clock moves on with each skipped ask
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) { _lastAskAt = _now(); _schedulePoll(POLL_MS); return; }
   const sentFrom = _cursor;
   const { status, body } = await _ask(sentFrom);
   if (!_polling) return;
@@ -402,8 +404,10 @@ function _onVisibility() {
     return;
   }
   const away = _hiddenAt ? _now() - _hiddenAt : 0;
-  // time hidden is not a laptop asleep: the sleep check (_poll) counts from the return, never from the last ask
+  // time hidden is neither a laptop asleep nor a user idle: the sleep check (_poll) and the 2-min idle (_changeHold)
+  // count from the return
   _lastAskAt = _now();
+  _actAt = _now();
   if (away < AWAY_MIN_MS || _now() - _drawnAt < PAGE_MIN_AGE_MS) {
     if (_polling) _schedulePoll(0);   // a short absence: what changed meanwhile is asked at once
     if (_pending) _wait();            // and what waits goes on waiting by its own rules, never drawn by the return
@@ -416,7 +420,8 @@ function _onVisibility() {
 
 function _onOnline() {
   _onlineAt = _now();
-  if (_pending && !_manualOnly() && document.visibilityState === 'visible') tmsFreshNow('online');
+  // only a held return is owed to the network coming back; waiting changes keep their own rules (_wait)
+  if (_pending && _returnOwed && document.visibilityState === 'visible') tmsFreshNow('online');
 }
 
 function tmsFreshWatch() {
