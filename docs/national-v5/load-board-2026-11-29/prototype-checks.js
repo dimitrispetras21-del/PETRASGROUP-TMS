@@ -632,7 +632,7 @@ const ok = (name, cond, detail) => { count++; if (!cond) fails++; console.log((c
     await drag(IN(FD, a1), '#left');
     ok('a drop on the left does not lose that line (its order is not there to take it back)', (await lostRow()) !== null && (await tot(FD)) === 29 && (await lost()) === 0);
     await typeN(FD, a1, 30); lr = await lostRow();
-    ok('its number cannot go up: there is no order to take more from', lr.n === '26' && (await tot(FD)) === 29, lr);
+    ok('its number cannot go up, and the board says why: there is no order to take more from', lr.n === '26' && (await tot(FD)) === 29 && /σβήστηκε: ο αριθμός της γραμμής μόνο μικραίνει/.test(await msg()), [lr, await msg()]);
     await typeN(FD, a1, 20); lr = await lostRow();
     ok('it can go down (20), as he corrects what was really loaded', lr.n === '20' && (await tot(FD)) === 23, lr);
     ok('the text for the driver still lists it: the pallets are on the truck', /ARGOS PACK \(-7101\)\t20/.test(await ev((f) => LB.sheet(f), FD)), await ev((f) => LB.sheet(f), FD));

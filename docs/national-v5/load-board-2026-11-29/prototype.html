@@ -467,7 +467,7 @@ function moveItem(fromId, k, t) { var a0 = frame(fromId), it0 = a0 && item(a0, k
   return ok; }
 /* part of a shipment: the number on a line of a frame is typed; what is left stays on the left, in ink. More than there is = all of it, and it says how many that is */
 function setQty(fid, k, n) { var f0 = frame(fid), it0 = f0 && item(f0, k); if (!it0 || !(n >= 1) || n !== Math.round(n)) return false; var msg = '';
-  if (!it0.free) { var max = it0.n + (find(it0.ship).o.del ? 0 : Math.max(0, rest(it0.ship))); if (n > max) { n = max; msg = 'Το ' + nameOf(it0.ship) + ' έχει ' + pals(find(it0.ship).s.n) + '.'; } }
+  if (!it0.free) { var gone0 = find(it0.ship).o.del, max = it0.n + (gone0 ? 0 : Math.max(0, rest(it0.ship))); if (n > max) { n = max; msg = gone0 ? 'Η παραγγελία του ' + nameOf(it0.ship) + ' σβήστηκε: ο αριθμός της γραμμής μόνο μικραίνει.' : 'Το ' + nameOf(it0.ship) + ' έχει ' + pals(find(it0.ship).s.n) + '.'; } }      /* a line whose order is gone has nothing to take more from: the board says that, not what the order used to have */
   if (n === it0.n) { if (!msg) return false; say(msg, true); render(); return true; }
   ui.note = msg; return act(function () { var f = frame(fid), it = f && item(f, k); if (!it) return false; it.n = n; }, (it0.free ? it0.place : nameOf(it0.ship)) + ' → ' + n); }
 function setDay(fid, day) { var f0 = frame(fid); return act(function () { var f = frame(fid); if (!f || f.day === day) return false; f.day = day; moved(f, day); }, f0 ? 'φορτίο ' + dShort(f0.day) + ' → ' + dShort(day) : ''); }
