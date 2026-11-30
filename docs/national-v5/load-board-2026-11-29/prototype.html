@@ -95,17 +95,20 @@ h1,h2,h3{margin:0}
 .dayh b,.rday b{font-weight:500;font-size:13px;color:var(--help);font-variant-numeric:tabular-nums}
 .dayh.past,.dayh.past b{color:var(--help)}      /* a day that has passed steps back, on both sides. What still waits under it keeps its ink. Nothing on this board is red: owner 30/11, «δεν μου άρεσε αυτό με το κόκκινο» */
 .empty{padding:26px 16px;color:var(--help);text-align:center}
-/* a load: one spine in its colour runs along everything that belongs to it, and the end of its reference is written in the same colour.
-   The colour is never alone: the reference is always there to read */
-.ord{position:relative;padding:3px 10px 3px 32px}
+/* a load: its reference stands on top, and one spine in its colour starts UNDER the reference and runs beside its points (owner 30/11:
+   «θέλω το χρωματιστό περιθώριο να ξεκινάει κάτω από το reference»). The end of the reference is written in the same colour.
+   The colour is never alone: the reference is always there to read. --oh is the height of the head: the spine reads it, so the two cannot drift */
+.ord{--oh:24px;position:relative;padding:3px 10px 3px 32px}
 .ord + .ord::before{content:'';position:absolute;left:16px;right:16px;top:0;border-top:1px solid var(--line-2)}
-.ord::after{content:'';position:absolute;left:16px;top:8px;bottom:8px;width:4px;border-radius:2px;background:var(--c)}
+.ord::after{content:'';position:absolute;left:16px;top:calc(var(--oh) + 8px);bottom:8px;width:4px;border-radius:2px;background:var(--c)}
 .ord.done::after{opacity:.35}                                 /* all of it is placed: the colour steps back, it does not go away (it is how he finds it on the right) */
 .left .row,.left .oh{scroll-margin-top:12px}
-.oh{position:relative;display:flex;align-items:center;height:20px;padding:0 50px 0 6px;font-size:12px;color:var(--help);cursor:grab;user-select:none;touch-action:none;font-variant-numeric:tabular-nums}
-/* the head of an order on the left carries its WHOLE reference (owner 30/11); the end of it, which is what every line on the right carries, is the part in the order's colour */
-.oh .ref{font-weight:700;color:var(--c)}
-.oh .ref i{font-style:normal;font-weight:500;color:var(--help)}
+/* the order stands on top, by itself: a heading, not one more line of the list (owner 30/11: «το order θέλω να βγαίνει πάνω μόνο του, να μην φαίνεται ως σημείο»).
+   Larger and heavier than a line, at the left edge where its colour begins; the points of the order sit under it, a step further in. 24px and not more: at 30 a full week on the left passed two screens, at 26 the sixth order fell off the first screen */
+.oh{position:relative;display:flex;align-items:center;height:var(--oh);margin-left:-16px;padding:0 50px 0 0;font-size:12.5px;color:var(--help);cursor:grab;user-select:none;touch-action:none;font-variant-numeric:tabular-nums}
+/* it carries its WHOLE reference (owner 30/11); the end of it, which is what every line on the right carries, is the part in the order's colour */
+.oh .ref{font-size:15px;font-weight:700;letter-spacing:.01em;color:var(--c)}
+.oh .ref i{font-style:normal;font-weight:600;color:var(--help)}
 .oh.done{cursor:default;color:#6F7380}
 
 /* one line = one shipment: location and pallets; in a frame also the mark and the reference of its load */
