@@ -20,7 +20,8 @@
 //     (core/api.js refDataRefresh), so renamed or new names show too;
 //   - never over work in progress: a form, dialog or typed field (core/sw-update.js tmsFormBusy, the rule of the
 //     new-version reload), nor a search or filter the user set on the pages whose draw resets them (core/entity.js).
-//     It waits and draws when they are gone (a DOM check every 5 s, no request); never offline (the `online` event);
+//     A held return waits and draws when they are gone (a DOM check every 5 s, no request); never offline (the
+//     `online` event); a short look at another tab never draws what waits;
 //   - one small «Ενημερώθηκε 10:42 · ↻» in the top bar; ↻ reads now. Pages with their own clock hide it, unless
 //     changes are waiting.
 // Only `visibilitychange`, on purpose: window `focus` fires before the click that brings the window back, so a draw
@@ -83,6 +84,7 @@ let _running = false;
 let _pending = false;        // a return or a change found work in progress, no network or a busy user: draw later
 let _pendingT = null;
 let _pendingN = 0;           // other people's changes to this page's tables, not drawn yet
+let _returnOwed = false;     // a return (or the network back) was held by a form, a filter or offline: it still draws
 let _changeDrawAt = 0;       // the last draw a change caused
 let _actAt = 0;              // the user's last pointer, key or wheel on the page
 let _watching = false;
@@ -131,7 +133,9 @@ function _label() {
   if (!_drawnAt) { b.textContent = ''; return; }
   if (_pendingN) {
     b.textContent = (_pendingN === 1 ? '1 αλλαγή' : _pendingN + ' αλλαγές') + ' · ↻';
-    b.title = 'Άλλος χρήστης άλλαξε δεδομένα αυτής της σελίδας· θα ανανεωθεί μόλις σταματήσεις · πάτησε για ανανέωση τώρα';
+    b.title = HEAVY[page]
+      ? 'Άλλος χρήστης άλλαξε δεδομένα αυτής της σελίδας · πάτησε για ανανέωση'
+      : 'Άλλος χρήστης άλλαξε δεδομένα αυτής της σελίδας· θα ανανεωθεί μόλις σταματήσεις · πάτησε για ανανέωση τώρα';
     return;
   }
   if (_pending) {
@@ -152,6 +156,7 @@ function tmsFreshDrawn() {
   _touched.clear();
   _pending = false;
   _pendingN = 0;
+  _returnOwed = false;
   if (_pendingT) { clearTimeout(_pendingT); _pendingT = null; }
   _label();
 }
@@ -201,7 +206,7 @@ function _changeHold() {
   return null;
 }
 // What waits is only other users' changes on a HEAVY page: nothing but ↻ or a real return draws it
-function _manualOnly() { return _pendingN > 0 && !!HEAVY[_page()]; }
+function _manualOnly() { return _pendingN > 0 && !_returnOwed && !!HEAVY[_page()]; }
 
 function _wait() {
   if (_pendingT) return;
@@ -210,6 +215,7 @@ function _wait() {
     if (!_pending || document.visibilityState !== 'visible') return;   // the next return starts it again
     if (!_pendingN && _now() - _drawnAt < PAGE_MIN_AGE_MS) { _pending = false; _label(); return; }   // drawn meanwhile
     if (_holdReason()) { _wait(); return; }
+    if (_returnOwed) { tmsFreshNow('after-wait'); return; }
     const ch = _pendingN ? _changeHold() : null;
     if (ch === 'manual') return;   // no more checks: the label waits for ↻ or a return
     if (ch) { _wait(); return; }
@@ -254,7 +260,10 @@ async function tmsFreshNow(reason) {
   // a change found while a draw runs may be newer than what that draw reads: look again once it is over
   if (_running) { if (reason === 'changes') { _pending = true; _label(); _wait(); } return; }
   // An explicit click is the user's choice, as the new-version pill (core/sw-update.js); a return or a change is not.
-  if (reason !== 'user' && (_holdReason() || (reason === 'changes' && _changeHold()))) { _pending = true; _label(); _wait(); return; }
+  if (reason !== 'user' && (_holdReason() || (reason === 'changes' && _changeHold()))) {
+    if (reason !== 'changes') _returnOwed = true;
+    _pending = true; _label(); _wait(); return;
+  }
   _pending = false;
   _running = true;
   if (reason === 'changes') _changeDrawAt = _now();
@@ -355,7 +364,7 @@ async function _baseline() {
 async function _poll(round = 0) {
   _pollT = null;
   if (!_polling || document.visibilityState !== 'visible') return;   // a return asks again
-  if (!_page() || (typeof navigator !== 'undefined' && navigator.onLine === false)) { _schedulePoll(POLL_MS); return; }
+  if (!_page() || (typeof navigator !== 'undefined' && navigator.onLine === false)) { _lastAskAt = _now(); _schedulePoll(POLL_MS); return; }
   // a laptop that slept with the tab visible fires no visibilitychange: a long silence is a return (it moves the
   // cursor and draws), never a page-by-page read of the night's log
   if (_lastAskAt && _now() - _lastAskAt > SLEEP_GAP_MS && _cursor !== null) { _lastAskAt = _now(); _schedulePoll(POLL_MS); tmsFreshNow('return'); return; }
@@ -393,8 +402,11 @@ function _onVisibility() {
     return;
   }
   const away = _hiddenAt ? _now() - _hiddenAt : 0;
-  if ((!_pending || _manualOnly()) && (away < AWAY_MIN_MS || _now() - _drawnAt < PAGE_MIN_AGE_MS)) {
+  // time hidden is not a laptop asleep: the sleep check (_poll) counts from the return, never from the last ask
+  _lastAskAt = _now();
+  if (away < AWAY_MIN_MS || _now() - _drawnAt < PAGE_MIN_AGE_MS) {
     if (_polling) _schedulePoll(0);   // a short absence: what changed meanwhile is asked at once
+    if (_pending) _wait();            // and what waits goes on waiting by its own rules, never drawn by the return
     return;
   }
   // a long one: the page is drawn again (it moves the cursor first), and the asking resumes after it
