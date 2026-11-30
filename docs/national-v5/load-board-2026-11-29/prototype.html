@@ -388,7 +388,7 @@ function status() { var el = $('#wr'); if (el) el.textContent = ui.pending.some(
 function back(p) { var i = ui.undo.indexOf(p), t = {}, k, went = [], out = []; for (k in p.t) t[k] = 1;
   function dep(q) { if (!Object.keys(q.t).some(function (x) { return t[x]; })) return false; for (var x in q.t) t[x] = 1; return true; }
   if (i >= 0) { out = [p]; ui.undo.slice(i + 1).forEach(function (q) { if (dep(q)) out.push(q); });
-    out.slice().reverse().forEach(function (q) { went = went.concat(apply(q.b)); q.dead = 1; ui.undo.splice(ui.undo.indexOf(q), 1); }); ui.moves -= out.length; }
+    out.slice().reverse().forEach(function (q) { went = went.concat(apply(q.b)); keep(q); q.dead = 1; ui.undo.splice(ui.undo.indexOf(q), 1); }); ui.moves -= out.length; }
   /* what he had taken back and could bring forward again: only what was built on the failed act is gone; anything else can still come forward */
   var chron = ui.redo.slice().reverse(), at = chron.indexOf(p), drop = []; chron.forEach(function (q, n) { if (q === p || (n > at && dep(q))) drop.push(q); });
   ui.redo = ui.redo.filter(function (q) { return drop.indexOf(q) < 0; });
