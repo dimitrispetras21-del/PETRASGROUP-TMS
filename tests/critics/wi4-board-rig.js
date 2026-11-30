@@ -4791,7 +4791,9 @@ async function scnVs(browser, origin) {
     await vsOpenForm(page);
     const l0 = S.log.length;
     const ev = await vsSubmit(page, S);
-    const op = S.log.slice(l0).filter(x => x.k === 'patch' && x.tid === T.ORDERS && x.id === VS.O && x.fields && 'Direction' in x.fields);
+    // The form's own PATCH: since T208 (30/11) an edit sends only what changed, so it is the one that carries the
+    // 'Veroia Switch' (always sent, the plan_bridge_on_order anchor), no longer the one that carries 'Direction'.
+    const op = S.log.slice(l0).filter(x => x.k === 'patch' && x.tid === T.ORDERS && x.id === VS.O && x.fields && 'Veroia Switch' in x.fields);
     ok(scn, 'the form saved the order', op.length === 1 && op[0].status === 200, op.map(x => x.status));
     ok(scn, 'no cross-dock in the order\'s PATCH (it already has one)', op[0] && !('Cross-dock Date' in op[0].fields) && !('VS CD Date' in op[0].fields), op[0] && Object.keys(op[0].fields));
     const cdw = S.log.slice(l0).filter(x => x.k === 'patch' && x.id === VS.CD);
@@ -4813,7 +4815,7 @@ async function scnVs(browser, origin) {
     ok(scn, 'both delivery dates moved one day in the form', moved.every(Boolean), moved);
     const l1 = S.log.length;
     await vsSubmit(page, S);
-    const op2 = S.log.slice(l1).filter(x => x.k === 'patch' && x.tid === T.ORDERS && x.id === VS.O && x.fields && 'Direction' in x.fields);
+    const op2 = S.log.slice(l1).filter(x => x.k === 'patch' && x.tid === T.ORDERS && x.id === VS.O && x.fields && 'Veroia Switch' in x.fields);
     ok(scn, 'still no cross-dock in the order\'s PATCH', op2[0] && !('Cross-dock Date' in op2[0].fields) && !('VS CD Date' in op2[0].fields), op2[0] && op2[0].fields);
     const trig = S.log.slice(l1).filter(x => x.k === 'trigger' && x.name === '028 cross-dock');
     ok(scn, 'the cross-dock moved ONCE (7/10 → 8/10)', trig.length === 1 && vsRow(S, T.ORDERS, VS.O)['VS CD Date'] === '2026-10-08', [trig, vsRow(S, T.ORDERS, VS.O)['VS CD Date']]);

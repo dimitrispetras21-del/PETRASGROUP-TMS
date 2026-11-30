@@ -24,8 +24,22 @@ const wapi = new Function('__name',
   + pick(W, /\nvar EXPECT_MAX_LABELS = .*\n/, 'EXPECT_MAX_LABELS')
   + pick(W, /\nvar EXPECT_NON_SCALAR = .*\n/, 'EXPECT_NON_SCALAR')
   + pick(W, /\nfunction expectParse\(cfg, raw\) \{[\s\S]*?\n\}\n/, 'expectParse')
-  + '\nreturn { TABLES, expectParse, EXPECT_MAX_LABELS };')(() => {});
+  + pick(W, /\nvar EXPECT_DATE_LABELS = .*\n/, 'EXPECT_DATE_LABELS')
+  + pick(W, /\nvar EXPECT_CHECKBOX_LABELS = .*\n/, 'EXPECT_CHECKBOX_LABELS')
+  + pick(W, /\nvar EXPECT_ISO_RE = .*\n/, 'EXPECT_ISO_RE')
+  + pick(W, /\nfunction expectEpoch\(s\) \{[\s\S]*?\n\}\n/, 'expectEpoch')
+  + pick(W, /\nfunction expectSame\(label, a, b\) \{[\s\S]*?\n\}\n/, 'expectSame')
+  + pick(W, /\nfunction expectDiff\(exp, labels, canon, cur, bodyByColumn\) \{[\s\S]*?\n\}\n/, 'expectDiff')
+  + '\nreturn { TABLES, expectParse, expectDiff, EXPECT_MAX_LABELS };')((f) => f);   // esbuild's __name keeps the function
 const ORDERS = Object.values(wapi.TABLES).find((c) => c && c.pg === 'orders');
+// What the Worker would answer to this PATCH against the row `cur` (labels as the facade reads them): [] = written.
+function workerDiff(p, cur) {
+  const { labels, canon, error } = wapi.expectParse(ORDERS, p.expect);
+  assert.ok(!error, error);
+  const body = {};
+  for (const [k, v] of Object.entries(p.send)) { const c = ORDERS.fields[k] || (ORDERS.links || {})[k]?.column; if (c) body[typeof c === 'string' ? c : c] = v; }
+  return wapi.expectDiff(p.expect, labels, canon, { fields: cur }, body);
+}
 
 // ── the front-end helpers, verbatim ──
 const oi = new Function(
@@ -39,7 +53,7 @@ const formLabels = [...new Set([...submitSrc.matchAll(/fields\['([^']+)'\]\s*=[^
 const stopLabels = [];
 for (let i = 1; i <= 10; i++) for (const s of ['Loading Location', 'Loading Pallets', 'Unloading Location', 'Unloading Pallets']) stopLabels.push(`${s} ${i}`);
 // What a groupage save adds through G.inherit (modules/orders_intl_group.js assignmentOf) and G.gid.
-const inheritLabels = ['Truck', 'Trailer', 'Driver', 'Partner', 'Matched Import ID', 'Group ID'];
+const inheritLabels = ['Truck', 'Trailer', 'Driver', 'Partner', 'Matched Import ID', 'Group ID', 'Is Partner Trip', 'Partner Truck Plates', 'Status', 'Plan Week Start'];
 const CREATE_ONLY = new Set(['Brand', 'Type', 'Status']);   // written only when recId is empty: never checked
 
 test('contract: every label the order form writes on an edit is accepted by the Worker\'s expectParse', () => {
@@ -97,14 +111,16 @@ const BOOL_NOISE = ['Temp Per CMR', 'High Risk Flag', 'National Groupage'];
 test('nothing changed → only the Veroia Switch goes (the chain re-runs as before), checked against what was shown', () => {
   const p = plan(formOf(SEEN), Object.assign({}, SEEN, { 'Temp Per CMR': false, 'High Risk Flag': false, 'National Groupage': false }));
   assert.deepStrictEqual(p.send, { 'Veroia Switch': false });
-  assert.deepStrictEqual(p.expect, { 'Veroia Switch': false });
+  assert.deepStrictEqual(p.expect, { 'Veroia Switch': false, 'Loading DateTime': '2026-11-23', 'Delivery DateTime': '2026-11-25',
+    'Loading Location 1': ['recLOCAT01'], 'Loading Pallets 1': 18 });
 });
 
 test('one field changed → it and the Veroia Switch go; _expect holds what the form showed', () => {
   const p = plan(formOf(SEEN, { Price: 3000 }), SEEN);
   for (const k of BOOL_NOISE) delete p.send[k], delete p.expect[k];
   assert.deepStrictEqual(p.send, { Price: 3000, 'Veroia Switch': false });
-  assert.deepStrictEqual(p.expect, { 'Veroia Switch': false, Price: 2905 });
+  assert.deepStrictEqual(Object.keys(p.expect).slice(0, 2), ['Veroia Switch', 'Price']);
+  assert.strictEqual(p.expect.Price, 2905);
 });
 
 test('a number shown as text, a trimmed space, empty against absent and the same link are not changes', () => {
@@ -171,4 +187,51 @@ test('the 409 text: values in words, a link named only, booleans as ναι/όχ�
   });
   assert.strictEqual(t, 'Τιμή: «3100», Πελάτης, Veroia Switch: ναι, Εμπόρευμα: κενό, Φόρτωση 2 παλέτες: «4», Εκφόρτωση 1');
   assert.doesNotMatch(t, /rec[A-Z0-9]/);
+});
+
+test('the stops are written whole after the PATCH, so a stop someone else moved is a 409 here, before it is put back', () => {
+  // A opened the form; B moved the delivery and the pallets of loading 1 meanwhile; A changes only the price.
+  const p = plan(formOf(SEEN, { Price: 3000 }), SEEN);
+  assert.deepStrictEqual(workerDiff(p, Object.assign({}, SEEN)), [], 'nobody else wrote: written');
+  const moved = workerDiff(p, Object.assign({}, SEEN, { 'Delivery DateTime': '2026-11-26', 'Loading Pallets 1': 20 }));
+  assert.deepStrictEqual(moved.sort(), ['Delivery DateTime', 'Loading Pallets 1']);
+});
+
+test('a stop row unused on both sides is not checked; one emptied by the user is', () => {
+  const p = plan(formOf(SEEN), SEEN);
+  assert.ok(!('Loading Location 2' in p.expect));
+  const emptied = plan(formOf(SEEN, { 'Loading Location 1': [], 'Loading Pallets 1': null }), SEEN);
+  assert.deepStrictEqual(emptied.send['Loading Location 1'], []);
+  assert.deepStrictEqual(emptied.expect['Loading Location 1'], ['recLOCAT01']);
+});
+
+test('the Veroia day is written as the plain day, so a second press after the form\'s own write is not a 409', () => {
+  const src = pick(submitSrc, /if \(_cdRule\.send\) fields\['Cross-dock Date'\] = [^;]+;/, 'cross-dock write');
+  assert.match(src, /= _cdRule\.cd \|\| null;/);
+  // first press: VS on, the day goes out against an empty day; the row then holds it
+  const seen = Object.assign({}, SEEN, { 'VS CD Date': undefined });
+  const p1 = plan(formOf(seen, { 'Veroia Switch': true, 'Cross-dock Date': '2026-11-24' }), seen);
+  assert.deepStrictEqual(workerDiff(p1, seen), []);
+  // a step after it failed; the second press sends the same day against the same stale snapshot
+  const after = Object.assign({}, seen, { 'Veroia Switch': true, 'VS CD Date': '2026-11-24' });
+  assert.deepStrictEqual(workerDiff(p1, after), [], 'the row holds what this form wrote: nothing to lose');
+  // the noon shape the form wrote before would have been a 409 here
+  const noon = plan(formOf(seen, { 'Veroia Switch': true, 'Cross-dock Date': '2026-11-24T12:00:00.000Z' }), seen);
+  assert.deepStrictEqual(workerDiff(noon, after), ['Cross-dock Date']);
+});
+
+test('a 409 empties the cache, tells the groupage it was a conflict, and the shell says to refresh, not to press again', () => {
+  const block = pick(submitSrc, /if \(result\?\.conflict\) \{[\s\S]*?\n {4}\}\n/, 'conflict block');
+  assert.match(block, /invalidateCache\(TABLES\.ORDERS\)/);
+  assert.match(block, /INTL_ORDERS\._lastSave = \{ ok: false, conflict: true \}/);
+  assert.match(block, /κάνε Ανανέωση/);
+  assert.match(block, /result\.by === 'auto'/);
+  const G = read('modules/orders_intl_group.js');
+  assert.match(G, /if \(r && r\.conflict\) return stop\(`[^`]*κάνε Ανανέωση[^`]*`\)/);
+});
+
+test('a delivery stop is guarded too', () => {
+  const seen = Object.assign({}, SEEN, { 'Unloading Location 1': ['recUNLOC01'], 'Unloading Pallets 1': 18 });
+  const p = plan(formOf(seen, { 'Unloading Location 1': ['recUNLOC01'], 'Unloading Pallets 1': 18, Price: 3000 }), seen);
+  assert.deepStrictEqual(workerDiff(p, Object.assign({}, seen, { 'Unloading Pallets 1': 12 })), ['Unloading Pallets 1']);
 });

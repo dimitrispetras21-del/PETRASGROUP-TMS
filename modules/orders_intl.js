@@ -2739,11 +2739,26 @@ async function _syncGroupageLines(orderId, noId, orderFields, natFields) {
 //   - 'Veroia Switch' always goes, checked: plan_bridge_on_order fires on an UPDATE that names veroia_switch (no
 //     WHEN), so every save still re-runs the Veroia chain as before (CLAUDE.md, sync chain); a VS someone else
 //     changed meanwhile is a 409, never put back.
+//   - The stops are still written whole after this PATCH (stopsSave), so the header labels the stops feed (the two
+//     dates, and the place and pallets of every stop row in use) are checked even when unchanged: a stop someone
+//     else moved meanwhile is a 409 here, before stopsSave could write the old one back over it (code review 30/11).
 //   - 'Cross-dock Date' is read back as 'VS CD Date' (one column, two labels): compared and checked against that.
-//   - At most 12 labels are checked (EXPECT_MAX_LABELS); a 13th change is written unchecked.
+//   - At most 12 labels are checked (EXPECT_MAX_LABELS), in this order: the Veroia Switch, what changed, the stop
+//     labels; past 12 the rest are written unchecked.
 // Returns { send, expect, unchecked }: `send` is what to PATCH, `expect` null when nothing is checked.
 const OI_EXPECT_READ_LABEL = Object.freeze({ 'Cross-dock Date': 'VS CD Date' });
 const OI_EXPECT_ANCHOR = 'Veroia Switch';
+function oiStopGuardLabels(fields, seen) {
+  const out = ['Loading DateTime', 'Delivery DateTime'];
+  const used = (k) => { const a = fields[k], b = seen[k]; return (Array.isArray(a) ? a.length : a != null && a !== '') || (Array.isArray(b) ? b.length : b != null && b !== ''); };
+  for (const side of ['Loading', 'Unloading']) {
+    for (let i = 1; i <= 10; i++) {
+      if (!used(`${side} Location ${i}`) && !used(`${side} Pallets ${i}`)) continue;
+      out.push(`${side} Location ${i}`, `${side} Pallets ${i}`);
+    }
+  }
+  return out.filter((k) => Object.prototype.hasOwnProperty.call(fields, k) || Object.prototype.hasOwnProperty.call(seen, k));
+}
 function oiPatchPlan(fields, seen, sameValue) {
   if (!seen || typeof sameValue !== 'function') return { send: fields, expect: null, unchecked: !!seen };
   const readLabel = (k) => OI_EXPECT_READ_LABEL[k] || k;
@@ -2760,6 +2775,7 @@ function oiPatchPlan(fields, seen, sameValue) {
     send[OI_EXPECT_ANCHOR] = fields[OI_EXPECT_ANCHOR];
     labels.unshift(OI_EXPECT_ANCHOR);
   }
+  for (const k of oiStopGuardLabels(fields, seen)) if (!labels.includes(k)) labels.push(k);
   const expect = {};
   for (const k of labels.slice(0, 12)) expect[k] = before(k);
   return { send, expect: labels.length ? expect : null, unchecked: false };
@@ -3034,7 +3050,10 @@ async function submitIntlOrder(recId, G) {
       const _cdRule = VsDates.vsCdOnSave(recId ? INTL_ORDERS._loadedFields : null,
         { vs: true, dir: fields['Direction'], loading: _ld && _ld.dateTime, delivery: _ud && _ud.dateTime });
       const _cdDt = _cdRule.send && _cdRule.cd ? _cdRule.cd + 'T12:00:00.000Z' : null;
-      if (_cdRule.send) fields['Cross-dock Date'] = _cdDt;
+      // The order's column is a date: the plain day, so a second press after this form's own write compares equal
+      // with what the row now holds (the noon value read as another day by the `_expect` check, code review 30/11).
+      // The stop keeps its noon datetime.
+      if (_cdRule.send) fields['Cross-dock Date'] = _cdRule.cd || null;
       _formStops.push({ stopNumber: 1, stopType: 'Cross-dock', locationId: F.VEROIA_LOC, pallets: _cdPal, dateTime: _cdDt, clientId: clientId || null, ref: _stopRef || null, goods: _stopGoods || null, temp: _stopTemp ? parseFloat(_stopTemp) : null });
     } else {
       fields['Cross-dock Date'] = null;
@@ -3276,8 +3295,8 @@ async function submitIntlOrder(recId, G) {
       try {
         result = await atSafePatch(TABLES.ORDERS, recId, plan.send, plan.expect ? { expect: plan.expect } : undefined);
       } catch (e) {
-        // A label the Worker cannot check is a 400 that would block every save of this order: the write goes out
-        // as it did before T208 (no check), and the label is logged so it can be fixed (never in silence).
+        // A label the Worker cannot check is a 400 that would block every save of this order: the same changed
+        // fields go out once more without the check, and the label is logged so it can be fixed (never in silence).
         if (!plan.expect || !/_expect/.test(String(e && e.message))) throw e;
         if (typeof logError === 'function') logError(e, 'submitIntlOrder _expect refused, sent without it ' + recId);
         result = await atSafePatch(TABLES.ORDERS, recId, plan.send);
@@ -3288,10 +3307,20 @@ async function submitIntlOrder(recId, G) {
     if (result?.conflict) {
       // Nothing was written. The form stays open with what the user typed; what is there now is said per field.
       if (btn) { btn.textContent = 'Αποθήκευση'; btn.disabled = false; }
+      // The page's records are not the cache: reopening without Ανανέωση shows the same old values (T218: Orders
+      // and the Weekly do not redraw by themselves), so the message says to refresh first.
       const now = oiConflictText(result);
-      if (_unmarked) showErrorToast('Η παρτίδα καταργήθηκε, η παραγγελία ΔΕΝ αποθηκεύτηκε — άλλαξε από άλλον χρήστη' + (now ? ' (τώρα ' + now + ')' : '') + ': κλείσε, άνοιξέ την ξανά και ξανακάνε την αλλαγή', 'warn', 15000);
-      else showErrorToast('Δεν αποθηκεύτηκε τίποτα: άλλος χρήστης άλλαξε την παραγγελία από τότε που την άνοιξες' + (now ? ' (τώρα ' + now + ')' : '') + ' · κλείσε, άνοιξέ την ξανά και ξανακάνε την αλλαγή', 'warn', 15000);
+      // the same three authors as the boards (WI4.describeConflict): a trigger, me in another tab, a named user
+      let me = '';
+      try { me = (typeof user !== 'undefined' && user && user.username) || ''; } catch (_) { me = ''; }
+      const who = result.by === 'auto' ? 'μια αυτόματη ενημέρωση άλλαξε την παραγγελία'
+        : me && result.by === me ? 'την άλλαξες εσύ (άλλη καρτέλα ή πριν την ανανέωση)'
+        : (typeof result.by === 'string' && result.by && result.by !== 'user' ? result.by : 'άλλος χρήστης') + ' άλλαξε την παραγγελία';
+      const tail = (now ? ' (τώρα ' + now + ')' : '') + ' · κλείσε τη φόρμα, κάνε Ανανέωση και ξανακάνε την αλλαγή';
+      if (_unmarked) showErrorToast('Η παρτίδα καταργήθηκε, η παραγγελία ΔΕΝ αποθηκεύτηκε: ' + who + tail, 'warn', 15000);
+      else showErrorToast('Η παραγγελία δεν αποθηκεύτηκε: ' + who + ' από τότε που άνοιξες τη φόρμα' + tail, 'warn', 15000);
       invalidateCache(TABLES.ORDERS);
+      INTL_ORDERS._lastSave = { ok: false, conflict: true };
       return;
     }
     _written = true;
