@@ -60,6 +60,7 @@ h1,h2,h3{margin:0}
 .lchip{height:32px;padding:0 12px;border:1px solid var(--line);border-radius:999px;font-weight:500;color:var(--body);white-space:nowrap}
 .lchip b{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;margin-left:4px}
 .lchip.on{background:var(--ink);border-color:var(--ink);color:#fff} .lchip.on b{color:#fff}
+.lchip .nt{display:inline-block;vertical-align:-3px;margin-left:2px}
 .lpop{position:absolute;left:0;top:40px;z-index:30;min-width:340px;max-height:320px;overflow-y:auto;padding:6px;border-radius:14px;background:#fff;box-shadow:var(--shadow-float)}
 .lrow{display:flex;align-items:center;gap:10px;min-height:32px;padding:0 10px;border-radius:8px;cursor:pointer;font-variant-numeric:tabular-nums;white-space:nowrap}
 .lrow span:first-child{font-weight:600;color:var(--ink);min-width:74px}
@@ -449,15 +450,18 @@ function addFree(fid, place, n) { return act(function () { var f = frame(fid); i
 /* «αν επιλέξω τοπικό, θα μένει στον πίνακα, και θα εμφανίζεται και στη λίστα με τα τοπικά. από τη λίστα φεύγουν μόνο όσα έχουν γίνει. έχουν γίνει μόνο όταν παρέλθει η ημέρα» (owner 30/11) */
 function locals() { return S.frames.filter(function (f) { return f.local && f.day >= ui.today; }).sort(function (a, b) { return a.day < b.day ? -1 : a.day > b.day ? 1 : +a.id.slice(1) - +b.id.slice(1); }); }
 /* what is on the board (owner 30/11): a load stays until its day has passed, then it leaves by itself. «Done» is read from the clock, never written.
-   It stays past its day only while something on it still asks for him: a line that has no order yet, or more of a shipment than the order now says.
    Whether it ever got a truck is the Weekly's business, not the board's: weekend loads must not pile up here on Monday.
-   What he touched today stays in front of him until the day ends, so a correction never vanishes under his hand.
    And one quiet door («Περασμένα») brings back everything that left, to be corrected after the fact */
 function asks(f) { return f.items.some(function (it) { return it.free || rest(it.ship) < 0; }); }
-function showF(f) { return f.day >= ui.today || ui.past || ui.kept[f.id] === ui.today || asks(f); }
-function showO(o) { return o.day >= ui.today || ui.past || ui.kept[o.id] === ui.today || o.ships.some(function (s) { return rest(s.id) !== 0 || (s.was && ui.ack[s.id] !== s.n); }); }
+/* owner 30/11, after he saw the first form: «αν έχει εκτελεστεί θέλω να φεύγει από πίνακα. απλά θέλω να μου δίνεται η δυνατότητα να διορθώσω κάποια πράγματα».
+   So nothing that was carried out stays, with no exception: not the load he has just corrected (it leaves when he closes «Περασμένα»), not the load that still
+   has a «!» (the sign moves onto the word «Περασμένα», so what still asks for him is never out of sight without a word). What never went into a load was not
+   carried out: it goes on waiting on the left. `kept` only holds what he wrote on a past day while the door is closed, so a drop never vanishes under his hand */
+function showF(f) { return f.day >= ui.today || ui.past || ui.kept[f.id] === ui.today; }
+function showO(o) { return o.day >= ui.today || ui.past || ui.kept[o.id] === ui.today || o.ships.some(function (s) { return rest(s.id) > 0; }); }
+function awayAsks(kind) { if (ui.past) return false; return S.frames.some(function (f) { return f.kind === kind && !showF(f) && asks(f); }) || S.orders.some(function (o) { return o.kind === kind && o.sent && !showO(o) && o.ships.some(function (s) { return s.was && ui.ack[s.id] !== s.n; }); }); }
 function gone(kind) { var was = ui.past, n; ui.past = false; n = S.frames.filter(function (f) { return f.kind === kind && !showF(f); }).length + (S.orders.some(function (o) { return o.kind === kind && o.sent && !showO(o); }) ? 0.5 : 0); ui.past = was; return n; }
-function keep(p) { [p.b, p.a].forEach(function (side) { Object.keys(side).forEach(function (k) { var id = k.slice(2), c = k.charAt(0), f, q, o;
+function keep(p) { if (ui.past) return; [p.b, p.a].forEach(function (side) { Object.keys(side).forEach(function (k) { var id = k.slice(2), c = k.charAt(0), f, q, o;
     if (c === 'F') { f = frame(id); if (f && f.day < ui.today) ui.kept[f.id] = ui.today; var v = side[k]; if (v) JSON.parse(v)[2].forEach(function (it) { q = it.free ? null : find(it.ship); if (q && q.o.day < ui.today) ui.kept[q.o.id] = ui.today; }); }
     else if (c === 'G') { q = find(id); if (q && q.o.day < ui.today) ui.kept[q.o.id] = ui.today; }
     else { o = order(id); if (o && o.day < ui.today) ui.kept[o.id] = ui.today; } }); }); }
@@ -540,7 +544,7 @@ function render() { if (tipEl) tipEl.hidden = true; var k = S.kind, bad = check(
     + '<button role="tab" data-kind="K" class="' + (k === 'K' ? 'on' : '') + '" title="Παλέτες που δεν μπήκαν ακόμη σε φορτίο">Κάθοδος <b>' + waits('K') + '</b></button></div>'
     + (bad ? '<span class="bad">Οι παλέτες δεν συμφωνούν</span>' : '')
     + (pick.length ? '<span class="selp" title="Όσα έχεις επιλέξει"><span><b>' + sum + '</b> ' + (sum === 1 ? 'παλέτα' : 'παλέτες') + ' · ' + pick.length + (pick.length === 1 ? ' γραμμή' : ' γραμμές') + '</span>' + (kb ? '<kbd>← →</kbd><kbd>Enter</kbd>' : '') + '<button data-unsel="1" aria-label="Καμία επιλογή">×</button></span>' : '')
-    + (gone(k) || ui.past ? '<button class="lchip' + (ui.past ? ' on' : '') + '" data-past="1" aria-pressed="' + (ui.past ? 'true' : 'false') + '" title="Φορτία και παραγγελίες που η ημέρα τους πέρασε">Περασμένα' + (Math.floor(gone(k)) ? ' <b>' + Math.floor(gone(k)) + '</b>' : '') + '</button>' : '')
+    + (gone(k) || ui.past ? '<button class="lchip' + (ui.past ? ' on' : '') + '" data-past="1" aria-pressed="' + (ui.past ? 'true' : 'false') + '" title="Φορτία και παραγγελίες που η ημέρα τους πέρασε">Περασμένα' + (Math.floor(gone(k)) ? ' <b>' + Math.floor(gone(k)) + '</b>' : '') + (awayAsks(k) ? ' ' + bang('Κάτι εκεί θέλει ακόμη κάτι από σένα: γραμμή χωρίς παραγγελία, ή αλλαγή παραγγελίας που δεν έχεις δει.') : '') + '</button>' : '')
     + (locals().length ? '<span class="lwrap"><button class="lchip' + (ui.locOpen ? ' on' : '') + '" data-locals="1" aria-expanded="' + (ui.locOpen ? 'true' : 'false') + '" title="Τα τοπικά που δεν έχουν γίνει ακόμη">Τοπικά <b>' + locals().length + '</b></button>'
       + (ui.locOpen ? '<div class="lpop" role="list">' + locals().map(function (f) { var pl = []; f.items.forEach(function (it) { var p = it.free ? it.place : find(it.ship).s.place; if (pl.indexOf(p) < 0) pl.push(p); });
           return '<div class="lrow" role="listitem" data-goto="' + f.id + '" title="Δείξε το φορτίο"><span>' + dShort(f.day) + '</span><em>' + (f.kind === 'A' ? 'Άνοδος' : 'Κάθοδος') + '</em><span class="pls">' + esc(pl.join(' · ') || '—') + (f.truck ? ' · ' + esc(f.truck[0]) : '') + '</span><b>' + total(f) + '</b></div>'; }).join('') + '</div>' : '') + '</span>' : '')
@@ -736,7 +740,7 @@ document.addEventListener('click', function (e) { var t = e.target; if (e.isTrus
   var sd = t.closest('[data-send]'); if (sd) { send(sd.dataset.send); return; }
   var us = t.closest('[data-unsend]'); if (us) { unsend(us.dataset.unsend); return; }
   var ak = t.closest('[data-ack]'); if (ak) { var qa = find(ak.dataset.ack); if (qa) { ui.ack[qa.s.id] = qa.s.n; render(); } return; }
-  if (t.closest('[data-past]')) { ui.past = !ui.past; render(); return; }
+  if (t.closest('[data-past]')) { ui.past = !ui.past; ui.kept = {}; render(); return; }      /* closing the door = he is done correcting: everything that was carried out is away again */
   if (t.closest('[data-locals]')) { ui.locOpen = !ui.locOpen; render(); return; }
   var gt = t.closest('[data-goto]'); if (gt) { var gf = frame(gt.dataset.goto); ui.locOpen = false; if (gf) { S.kind = gf.kind; render(); var ge = $('.frame[data-frame="' + gf.id + '"]'); if (ge) { if (ge.scrollIntoView) ge.scrollIntoView({ block: 'center' }); ge.classList.add('flash'); } } else render(); return; }
   var lc = t.closest('[data-local]'); if (lc) { var lf = frame(lc.dataset.local); lc.blur(); if (lf) setLocal(lf.id, !lf.local); return; }
