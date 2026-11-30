@@ -28,8 +28,9 @@
 // there swallowed the click and a file chooser's `change` (code review 26/11). No request while the tab is hidden.
 // The owner's lever: CHANGES_OFF = "1" on the Worker (410) stops every tab asking, with no Pages deploy. Deploy order:
 // the Worker first (a front end without the route only stops asking, with a console line).
-// What it does NOT do: two people saving the same order is still last-write-wins (the «_expect» check covers the
-// weekly boards only).
+// What it does NOT do: stop two people saving the same record. That is the «_expect» check, on the weekly boards,
+// the entity forms (T208, 27/11) and the international order form (T208, 30/11); the other screens are still
+// last-write-wins.
 // At load it only defines globals: no listener, timer or DOM until app.html calls tmsFreshWatch.
 // ═══════════════════════════════════════════════════════════════════════
 (function () {
