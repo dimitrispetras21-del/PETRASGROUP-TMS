@@ -235,3 +235,31 @@ test('a delivery stop is guarded too', () => {
   const p = plan(formOf(seen, { 'Unloading Location 1': ['recUNLOC01'], 'Unloading Pallets 1': 18, Price: 3000 }), seen);
   assert.deepStrictEqual(workerDiff(p, Object.assign({}, seen, { 'Unloading Pallets 1': 12 })), ['Unloading Pallets 1']);
 });
+
+test('a changed Veroia Switch is checked even when many other fields changed (it goes first)', () => {
+  const over = { 'Veroia Switch': true, Goods: 'X', Notes: 'X', 'Pallet Type': 'X', 'Refrigerator Mode': 'X', Reference: 'X', Price: 1,
+    'Temperature °C': 5, 'Gross Weight kg': 9, 'Pallet Exchange': false, 'High Risk Flag': true, 'Temp Per CMR': true, Direction: 'Export' };
+  const p = plan(formOf(SEEN, over), SEEN);
+  assert.strictEqual(Object.keys(p.expect)[0], 'Veroia Switch');
+  assert.strictEqual(p.expect['Veroia Switch'], false);
+  assert.strictEqual(p.send['Veroia Switch'], true);
+  assert.ok(p.cut.length > 0, 'the rest past 12 is reported');
+});
+
+test('five loading points: the delivery point is still guarded (point by point, both sides)', () => {
+  const seen = Object.assign({}, SEEN, { 'Unloading Location 1': ['recUNLOC01'], 'Unloading Pallets 1': 18 });
+  const over = { 'Unloading Location 1': ['recUNLOC01'], 'Unloading Pallets 1': 18 };
+  for (let i = 2; i <= 5; i++) { seen[`Loading Location ${i}`] = [`recLOC${i}XXXX`]; seen[`Loading Pallets ${i}`] = i; over[`Loading Location ${i}`] = [`recLOC${i}XXXX`]; over[`Loading Pallets ${i}`] = i; }
+  const p = plan(formOf(seen, Object.assign(over, { Price: 3000 })), seen);
+  assert.ok('Unloading Pallets 1' in p.expect && 'Unloading Location 1' in p.expect, Object.keys(p.expect).join(' | '));
+  assert.ok(p.cut.length > 0 && p.cut.every((k) => /^(Loading|Unloading) /.test(k)), 'only stop labels are cut: ' + p.cut.join(', '));
+});
+
+test('nothing past 12 → nothing cut; the cap is logged by the caller', () => {
+  assert.deepStrictEqual(plan(formOf(SEEN, { Price: 3000 }), SEEN).cut, []);
+  assert.match(submitSrc, /if \(plan\.cut\.length && typeof logError === 'function'\) logError\(new Error\('_expect cap: unchecked '/);
+});
+
+test('a 409 with no author in the audit log does not name «άλλος χρήστης»', () => {
+  assert.match(submitSrc, /result\.by == null \|\| result\.by === '' \? 'η παραγγελία άλλαξε'/);
+});

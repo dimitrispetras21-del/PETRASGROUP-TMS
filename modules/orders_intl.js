@@ -2739,28 +2739,32 @@ async function _syncGroupageLines(orderId, noId, orderFields, natFields) {
 //   - 'Veroia Switch' always goes, checked: plan_bridge_on_order fires on an UPDATE that names veroia_switch (no
 //     WHEN), so every save still re-runs the Veroia chain as before (CLAUDE.md, sync chain); a VS someone else
 //     changed meanwhile is a 409, never put back.
-//   - The stops are still written whole after this PATCH (stopsSave), so the header labels the stops feed (the two
-//     dates, and the place and pallets of every stop row in use) are checked even when unchanged: a stop someone
-//     else moved meanwhile is a 409 here, before stopsSave could write the old one back over it (code review 30/11).
+//   - The stops are still written whole after this PATCH (stopsSave), so the order's header labels the stops feed
+//     (the two dates, and the place and pallets of every stop row in use) are checked even when unchanged: a change
+//     someone else made there meanwhile is a 409 here, before stopsSave could write the old stops back over it
+//     (code review 30/11). Still last-write-wins: what lives on the stops alone, e.g. the day of a point that is not
+//     the earliest, or the hours.
 //   - 'Cross-dock Date' is read back as 'VS CD Date' (one column, two labels): compared and checked against that.
 //   - At most 12 labels are checked (EXPECT_MAX_LABELS), in this order: the Veroia Switch, what changed, the stop
-//     labels; past 12 the rest are written unchecked.
-// Returns { send, expect, unchecked }: `send` is what to PATCH, `expect` null when nothing is checked.
+//     labels (the dates, then point by point, loading and delivery side by side); past 12 the rest are written
+//     unchecked, and the stop labels cut are returned in `cut` so the caller logs them.
+// Returns { send, expect, unchecked, cut }: `send` is what to PATCH, `expect` null when nothing is checked.
 const OI_EXPECT_READ_LABEL = Object.freeze({ 'Cross-dock Date': 'VS CD Date' });
 const OI_EXPECT_ANCHOR = 'Veroia Switch';
 function oiStopGuardLabels(fields, seen) {
   const out = ['Loading DateTime', 'Delivery DateTime'];
   const used = (k) => { const a = fields[k], b = seen[k]; return (Array.isArray(a) ? a.length : a != null && a !== '') || (Array.isArray(b) ? b.length : b != null && b !== ''); };
-  for (const side of ['Loading', 'Unloading']) {
-    for (let i = 1; i <= 10; i++) {
+  // point by point, both sides: a long loading side must not leave the delivery side unchecked at the cap
+  for (let i = 1; i <= 10; i++) {
+    for (const side of ['Loading', 'Unloading']) {
       if (!used(`${side} Location ${i}`) && !used(`${side} Pallets ${i}`)) continue;
-      out.push(`${side} Location ${i}`, `${side} Pallets ${i}`);
+      out.push(`${side} Pallets ${i}`, `${side} Location ${i}`);
     }
   }
   return out.filter((k) => Object.prototype.hasOwnProperty.call(fields, k) || Object.prototype.hasOwnProperty.call(seen, k));
 }
 function oiPatchPlan(fields, seen, sameValue) {
-  if (!seen || typeof sameValue !== 'function') return { send: fields, expect: null, unchecked: !!seen };
+  if (!seen || typeof sameValue !== 'function') return { send: fields, expect: null, unchecked: !!seen, cut: [] };
   const readLabel = (k) => OI_EXPECT_READ_LABEL[k] || k;
   const before = (k) => { const v = seen[readLabel(k)]; return v === undefined ? null : v; };
   const send = {};
@@ -2770,15 +2774,17 @@ function oiPatchPlan(fields, seen, sameValue) {
     send[k] = fields[k];
     changed.push(k);
   }
-  const labels = changed.slice();
-  if (Object.prototype.hasOwnProperty.call(fields, OI_EXPECT_ANCHOR) && !changed.includes(OI_EXPECT_ANCHOR)) {
+  // the anchor first whether it changed or not: past the cap it would go out unchecked (code review round 2)
+  const labels = changed.filter((k) => k !== OI_EXPECT_ANCHOR);
+  if (Object.prototype.hasOwnProperty.call(fields, OI_EXPECT_ANCHOR)) {
     send[OI_EXPECT_ANCHOR] = fields[OI_EXPECT_ANCHOR];
     labels.unshift(OI_EXPECT_ANCHOR);
   }
-  for (const k of oiStopGuardLabels(fields, seen)) if (!labels.includes(k)) labels.push(k);
+  const guards = oiStopGuardLabels(fields, seen).filter((k) => !labels.includes(k));
+  labels.push(...guards);
   const expect = {};
   for (const k of labels.slice(0, 12)) expect[k] = before(k);
-  return { send, expect: labels.length ? expect : null, unchecked: false };
+  return { send, expect: labels.length ? expect : null, unchecked: false, cut: labels.slice(12) };
 }
 // The 409's fields in the form's words; a link answers with a record id, so it is named, never shown.
 const OI_FIELD_GR = Object.freeze({
@@ -3292,6 +3298,8 @@ async function submitIntlOrder(recId, G) {
     if (recId) {
       const plan = oiPatchPlan(fields, INTL_ORDERS._loadedFields, typeof WI4 !== 'undefined' && WI4 ? WI4.sameValue : null);
       if (plan.unchecked && typeof logError === 'function') logError(new Error('WI4.sameValue missing: order edit sent whole, no _expect'), 'submitIntlOrder ' + recId);
+      // past 12 labels the rest go unchecked: said in the error log, not to the user (the save itself is fine)
+      if (plan.cut.length && typeof logError === 'function') logError(new Error('_expect cap: unchecked ' + plan.cut.join(', ')), 'submitIntlOrder ' + recId);
       try {
         result = await atSafePatch(TABLES.ORDERS, recId, plan.send, plan.expect ? { expect: plan.expect } : undefined);
       } catch (e) {
@@ -3313,9 +3321,11 @@ async function submitIntlOrder(recId, G) {
       // the same three authors as the boards (WI4.describeConflict): a trigger, me in another tab, a named user
       let me = '';
       try { me = (typeof user !== 'undefined' && user && user.username) || ''; } catch (_) { me = ''; }
+      // no audit row names an author (by null): the Worker's contract is to say so, never to guess a colleague
       const who = result.by === 'auto' ? 'μια αυτόματη ενημέρωση άλλαξε την παραγγελία'
         : me && result.by === me ? 'την άλλαξες εσύ (άλλη καρτέλα ή πριν την ανανέωση)'
-        : (typeof result.by === 'string' && result.by && result.by !== 'user' ? result.by : 'άλλος χρήστης') + ' άλλαξε την παραγγελία';
+        : result.by == null || result.by === '' ? 'η παραγγελία άλλαξε'
+        : (result.by !== 'user' ? result.by : 'άλλος χρήστης') + ' άλλαξε την παραγγελία';
       const tail = (now ? ' (τώρα ' + now + ')' : '') + ' · κλείσε τη φόρμα, κάνε Ανανέωση και ξανακάνε την αλλαγή';
       if (_unmarked) showErrorToast('Η παρτίδα καταργήθηκε, η παραγγελία ΔΕΝ αποθηκεύτηκε: ' + who + tail, 'warn', 15000);
       else showErrorToast('Η παραγγελία δεν αποθηκεύτηκε: ' + who + ' από τότε που άνοιξες τη φόρμα' + tail, 'warn', 15000);
