@@ -951,7 +951,9 @@ async function _openModal(recId, f, _clientLabelOverride, _scanPrefill, _piece, 
   INTL_ORDERS._whPool = null;      // nor the warehouse list of another form
   // The record this form was opened with (WP-A): the save decides from it
   // whether the order already HAS a Veroia day to keep (VsDates.vsCdOnSave).
-  INTL_ORDERS._loadedFields = recId ? (f || null) : null;
+  // A copy (T208): the list's record can be updated in place while the form is open; the save must compare with
+  // what the form showed, not with that.
+  INTL_ORDERS._loadedFields = recId ? (f ? JSON.parse(JSON.stringify(f)) : null) : null;
   // Bug 11/8: από το Weekly η φόρμα άνοιγε ΠΡΙΝ φορτωθούν οι τοποθεσίες
   // (το init της σελίδας Orders δεν έχει τρέξει) → η αναζήτηση έδειχνε κενά.
   try { await fhLoadLocations(); } catch(e) { console.warn('locations preload:', e.message); }
@@ -2727,6 +2729,64 @@ async function _syncGroupageLines(orderId, noId, orderFields, natFields) {
 //   inherit   the load's truck / partner / match for an order joining a load that already has one (owner 15/11, 5)
 //   noFinish  the shell closes and repaints once, after the last order
 // The outcome is left on INTL_ORDERS._lastSave ({ ok, id }) for the shell; a plain call works exactly as before.
+// ── T208 (ValueDriven 30/11/2026): an edit sends only what changed, with `_expect` ──────────────────────────────
+// The form used to send every field back, so a field another user changed while it was open (a price, a date, a
+// stop's pallets) was silently put back to the old value, and two edits of one field were last-write-wins (owner's
+// goal 1, WhatsApp 30/11/2026). Same rule as the entity forms (#350): compare with what the form SHOWED when it
+// opened (INTL_ORDERS._loadedFields), send only the labels that differ, and `_expect` = what it showed for them, so
+// the Worker answers 409 with nothing written when the row no longer holds it (worker/src/index.js «_expect», §g.2).
+// Same comparator as the Worker (WI4.sameValue, shared vectors).
+//   - 'Veroia Switch' always goes, checked: plan_bridge_on_order fires on an UPDATE that names veroia_switch (no
+//     WHEN), so every save still re-runs the Veroia chain as before (CLAUDE.md, sync chain); a VS someone else
+//     changed meanwhile is a 409, never put back.
+//   - 'Cross-dock Date' is read back as 'VS CD Date' (one column, two labels): compared and checked against that.
+//   - At most 12 labels are checked (EXPECT_MAX_LABELS); a 13th change is written unchecked.
+// Returns { send, expect, unchecked }: `send` is what to PATCH, `expect` null when nothing is checked.
+const OI_EXPECT_READ_LABEL = Object.freeze({ 'Cross-dock Date': 'VS CD Date' });
+const OI_EXPECT_ANCHOR = 'Veroia Switch';
+function oiPatchPlan(fields, seen, sameValue) {
+  if (!seen || typeof sameValue !== 'function') return { send: fields, expect: null, unchecked: !!seen };
+  const readLabel = (k) => OI_EXPECT_READ_LABEL[k] || k;
+  const before = (k) => { const v = seen[readLabel(k)]; return v === undefined ? null : v; };
+  const send = {};
+  const changed = [];
+  for (const k of Object.keys(fields)) {
+    if (sameValue(fields[k], before(k), readLabel(k))) continue;
+    send[k] = fields[k];
+    changed.push(k);
+  }
+  const labels = changed.slice();
+  if (Object.prototype.hasOwnProperty.call(fields, OI_EXPECT_ANCHOR) && !changed.includes(OI_EXPECT_ANCHOR)) {
+    send[OI_EXPECT_ANCHOR] = fields[OI_EXPECT_ANCHOR];
+    labels.unshift(OI_EXPECT_ANCHOR);
+  }
+  const expect = {};
+  for (const k of labels.slice(0, 12)) expect[k] = before(k);
+  return { send, expect: labels.length ? expect : null, unchecked: false };
+}
+// The 409's fields in the form's words; a link answers with a record id, so it is named, never shown.
+const OI_FIELD_GR = Object.freeze({
+  Goods: 'Εμπόρευμα', Price: 'Τιμή', Reference: 'Reference', Notes: 'Σημειώσεις', Client: 'Πελάτης',
+  Direction: 'Κατεύθυνση', 'Pallet Type': 'Τύπος παλέτας', 'Refrigerator Mode': 'Ψυγείο', 'Temperature °C': 'Θερμοκρασία',
+  'Temp Per CMR': 'Κατά CMR', 'Gross Weight kg': 'Μικτό βάρος', 'Pallet Exchange': 'Αλλαγή παλετών',
+  'High Risk Flag': 'Υψηλό ρίσκο', 'Veroia Switch': 'Veroia Switch', 'National Groupage': 'Εθνικό groupage',
+  'Loading DateTime': 'Φόρτωση', 'Delivery DateTime': 'Εκφόρτωση', 'Cross-dock Date': 'Ημέρα Βέροιας', 'VS CD Date': 'Ημέρα Βέροιας',
+  'Group ID': 'Groupage', Truck: 'Φορτηγό', Trailer: 'Ρυμούλκα', Driver: 'Οδηγός', Partner: 'Συνεργάτης',
+});
+function oiConflictText(res) {
+  const name = (l) => {
+    const m = /^(Loading|Unloading) (Location|Pallets) (\d+)$/.exec(l);
+    if (m) return (m[1] === 'Loading' ? 'Φόρτωση ' : 'Εκφόρτωση ') + m[3] + (m[2] === 'Pallets' ? ' παλέτες' : '');
+    return OI_FIELD_GR[l] || l;
+  };
+  return ((res && res.fields) || []).map((l) => {
+    const v = ((res && res.current) || {})[l];
+    if (Array.isArray(v) || /^rec[A-Za-z0-9]{6,}$/.test(String(v))) return name(l);
+    if (typeof v === 'boolean') return `${name(l)}: ${v ? 'ναι' : 'όχι'}`;
+    return `${name(l)}: ${v == null || v === '' ? 'κενό' : '«' + v + '»'}`;
+  }).join(', ');
+}
+
 async function submitIntlOrder(recId, G) {
   G = G || null;
   INTL_ORDERS._lastSave = null;
@@ -3207,15 +3267,34 @@ async function submitIntlOrder(recId, G) {
       _SK.unmarked = _unmarked = true;
     }
 
-    const result = recId
-      ? await atSafePatch(TABLES.ORDERS, recId, fields)
-      : await atCreate(TABLES.ORDERS, fields);
-    _written = true;
+    // T208: an edit sends only what changed since the form opened, with `_expect` (oiPatchPlan); `fields` stays
+    // whole for every step after this write. A new order, or a retry of one this form created, goes whole.
+    let result;
+    if (recId) {
+      const plan = oiPatchPlan(fields, INTL_ORDERS._loadedFields, typeof WI4 !== 'undefined' && WI4 ? WI4.sameValue : null);
+      if (plan.unchecked && typeof logError === 'function') logError(new Error('WI4.sameValue missing: order edit sent whole, no _expect'), 'submitIntlOrder ' + recId);
+      try {
+        result = await atSafePatch(TABLES.ORDERS, recId, plan.send, plan.expect ? { expect: plan.expect } : undefined);
+      } catch (e) {
+        // A label the Worker cannot check is a 400 that would block every save of this order: the write goes out
+        // as it did before T208 (no check), and the label is logged so it can be fixed (never in silence).
+        if (!plan.expect || !/_expect/.test(String(e && e.message))) throw e;
+        if (typeof logError === 'function') logError(e, 'submitIntlOrder _expect refused, sent without it ' + recId);
+        result = await atSafePatch(TABLES.ORDERS, recId, plan.send);
+      }
+    } else {
+      result = await atCreate(TABLES.ORDERS, fields);
+    }
     if (result?.conflict) {
-      if (_unmarked) showErrorToast('Η παρτίδα καταργήθηκε, η παραγγελία ΔΕΝ αποθηκεύτηκε — άλλαξε από άλλον χρήστη: κάνε Ανανέωση και ξανακάνε την αλλαγή', 'warn', 12000);
-      else toast('Η εγγραφή άλλαξε από άλλον χρήστη — κάνε Ανανέωση και ξαναδοκίμασε','warn');
+      // Nothing was written. The form stays open with what the user typed; what is there now is said per field.
+      if (btn) { btn.textContent = 'Αποθήκευση'; btn.disabled = false; }
+      const now = oiConflictText(result);
+      if (_unmarked) showErrorToast('Η παρτίδα καταργήθηκε, η παραγγελία ΔΕΝ αποθηκεύτηκε — άλλαξε από άλλον χρήστη' + (now ? ' (τώρα ' + now + ')' : '') + ': κλείσε, άνοιξέ την ξανά και ξανακάνε την αλλαγή', 'warn', 15000);
+      else showErrorToast('Δεν αποθηκεύτηκε τίποτα: άλλος χρήστης άλλαξε την παραγγελία από τότε που την άνοιξες' + (now ? ' (τώρα ' + now + ')' : '') + ' · κλείσε, άνοιξέ την ξανά και ξανακάνε την αλλαγή', 'warn', 15000);
+      invalidateCache(TABLES.ORDERS);
       return;
     }
+    _written = true;
 
     if (result?.error) throw new Error(result.error.message || JSON.stringify(result.error));
     // G-32 (impact map 4/10): a new piece is a piece only if its link landed.
