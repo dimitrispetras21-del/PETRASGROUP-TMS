@@ -58,12 +58,21 @@ const ok = (name, cond, detail) => { count++; if (!cond) fails++; console.log((c
   ok('the × on a load with nothing placed sends it back out', (await outside()) === 2 && (await onBoard()) === 10);
   await page.click('[data-h="arrive"]'); await page.waitForTimeout(100);
   ok('a new load from outside does not land on the board by itself: it waits outside (3), and nothing on the board moved', (await outside()) === 3 && (await onBoard()) === 10);
-  // what waits from a past day: the lines in ink under a day whose name is stepped back in grey; nothing on the board is red (owner 30/11: «δεν μου άρεσε αυτό με το κόκκινο»)
-  const red = () => ev(() => ({ rows: [...document.querySelectorAll('#left .dayh.past')].flatMap((h) => [...h.parentNode.querySelectorAll('.row:not(.done)')].map((r) => r.querySelector('.nm').textContent)), days: document.querySelectorAll('#left .dayh.past').length,
-    grey: [...document.querySelectorAll('#left .dayh.past')].every((h) => getComputedStyle(h).color === 'rgb(102, 104, 115)'), ink: [...document.querySelectorAll('#left .dayh.past')].every((h) => [...h.parentNode.querySelectorAll('.row:not(.done) .n b')].every((b) => getComputedStyle(b).color === 'rgb(0, 0, 16)')),
-    anyRed: [...document.querySelectorAll('.panel *')].filter((e) => getComputedStyle(e).color === 'rgb(201, 42, 49)' || getComputedStyle(e).backgroundColor === 'rgb(201, 42, 49)').length }));
+  // what waits from a day that has passed stands in ONE card on top of the left column, «Απόθεμα», with its sum (owner 30/11: «τα πράγματα που μένουν ως απόθεμα … θα έπρεπε κάπου να εμφανίζονται»); nothing on the board is red (owner 30/11: «δεν μου άρεσε αυτό με το κόκκινο»)
+  const red = () => ev(() => { const c = document.querySelector('#left .stock'), rows = c ? [...c.querySelectorAll('.row:not(.done)')] : []; return {
+    rows: rows.map((r) => r.querySelector('.nm').textContent), n: rows.reduce((a, r) => a + +r.querySelector('.n b').textContent, 0), days: document.querySelectorAll('#left .dayh.past').length,
+    top: !!c && c === document.querySelector('#left > section'), name: c ? c.querySelector('.dayh span').textContent : '', sum: c ? +c.querySelector('.dayh b').textContent : -1, sign: !!c && !!c.querySelector('.dayh svg') && c.querySelector('.dayh svg').getBoundingClientRect().width >= 12,
+    since: c ? [...c.querySelectorAll('.oh .since')].map((e) => e.textContent) : [], refs: c ? [...c.querySelectorAll('.oh .ref')].map((e) => e.textContent.slice(-4)) : [], faint: c ? [...c.querySelectorAll('.row.done')].map((r) => r.querySelector('.nm').textContent) : [],
+    grey: !!c && [...c.querySelectorAll('.oh .since')].every((h) => getComputedStyle(h).color === 'rgb(102, 104, 115)'), ink: rows.every((r) => getComputedStyle(r.querySelector('.n b')).color === 'rgb(0, 0, 16)') && (!c || getComputedStyle(c.querySelector('.dayh span')).color === 'rgb(0, 0, 16)'),
+    anyRed: [...document.querySelectorAll('.panel *')].filter((e) => getComputedStyle(e).color === 'rgb(201, 42, 49)' || getComputedStyle(e).backgroundColor === 'rgb(201, 42, 49)').length }; });
   let r0 = await red();
-  ok('what is left from last week is on the board under its own day: the day\'s name steps back in grey, the line keeps its ink, and nothing on the board is red', r0.rows.join() === 'Kiato Pack' && r0.days === 1 && r0.grey && r0.ink && r0.anyRed === 0, r0);
+  ok('what is left from last week stands in one card on top of the left column, «Απόθεμα», with a small sign and its sum (5): the order, the day it was for in grey, the line in ink; no grey day is left on that side and nothing on the board is red', r0.rows.join() === 'Kiato Pack' && r0.top && r0.name === 'Απόθεμα' && r0.sign && r0.sum === 5 && r0.refs.join() === '7098' && r0.since.join() === 'Σαβ 21/11' && r0.days === 0 && r0.grey && r0.ink && r0.anyRed === 0, r0);
+  await scen('B'); ok('when nothing waits from a day that has passed there is no stock card at all', (await ev(() => !document.querySelector('#left .stock') && document.querySelectorAll('#left .day').length > 0)));
+  await scen('W');
+  { const kp = await ship('7098', 'Kiato Pack'); await drag(L(kp), SLOT(W)); r0 = await red();
+    ok('a line of the stock goes into a load like any other, and it does not jump: it stays in the stock, faint, and the sum of the stock says 0', r0.top && r0.rows.length === 0 && r0.faint.join() === 'Kiato Pack' && r0.sum === 0 && (await ev((id) => !!document.querySelector('.frame .row[data-ship="' + id + '"]'), kp)), r0);
+    await page.keyboard.press('Control+z'); await page.waitForTimeout(80); r0 = await red();
+    ok('one step back and the stock has it again, in ink (5)', r0.rows.join() === 'Kiato Pack' && r0.sum === 5, r0); }
   await scen('W');
 
   // ---------- the real Wednesday, one line at a time: 32 · 31 · 32 · 14 · 10 · 1 on Wednesday and 6 held under Thursday
@@ -147,13 +156,17 @@ const ok = (name, cond, detail) => { count++; if (!cond) fails++; console.log((c
   ok('the only line of a load that has a truck, dragged to another day: a new load starts there; the truck stays on its own day, on its own (now empty) load', afterTruck.n === 2 && afterTruck.day === W && afterTruck.truck && afterTruck.items === 0 && afterTruck.other === TH && !afterTruck.otherTruck, afterTruck);
   // a line with no order behind it
   await page.hover(FR(FP)); await page.click(FR(FP) + ' .add'); await page.waitForSelector('.addin'); await page.keyboard.type('Kiato Pack'); await page.keyboard.press('Enter'); await page.keyboard.type('7'); await page.keyboard.press('Enter'); await page.waitForTimeout(110);
-  ok('a line typed straight into a frame (no order behind it): it carries the «!» (it still needs an order) and is counted in the total', (await tot(FP)) === 7 && (await ev(() => [...document.querySelectorAll('.row.free .nt')].map((c) => c.dataset.tip).join())) === 'Χωρίς παραγγελία ακόμη.');
+  ok('a line typed straight into a frame (no order behind it): it carries the «!» (it still needs an order) and is counted in the total', (await tot(FP)) === 7 && /^Χωρίς παραγγελία ακόμη\./.test(await ev(() => [...document.querySelectorAll('.row.free .nt')].map((c) => c.dataset.tip).join())));
   await shot('p-05-truck-held-free-line');
 
   // ---------- the next day: only what has no plan shouts; a day that has passed says so
   await scen('W'); await drag(L(await ship('7101', 'Argos Pack')), SLOT(W)); await page.click('[data-h="tomorrow"]'); await page.waitForTimeout(100);
   r0 = await red();
-  ok('the next day: every line of Wednesday that is in no load is still there in ink (10, and the one from last week) under days stepped back in grey; nothing turned red', r0.rows.length === 11 && r0.days === 2 && r0.grey && r0.ink && r0.anyRed === 0, r0);
+  ok('the next day: every line of Wednesday that is in no load has gone to the stock, in ink (10, and the one from last week), each order with the day it was for; the number of the stock is their sum; nothing turned red', r0.rows.length === 11 && r0.top && r0.sum === r0.n && r0.sum === 5 + 100 && r0.since.join() === 'Σαβ 21/11,Τετ 25/11,Τετ 25/11,Τετ 25/11,Τετ 25/11' && r0.days === 0 && r0.grey && r0.ink && r0.anyRed === 0, r0);
+  ok('in the stock only what remains is listed: the line of -7101 that was loaded yesterday is not there, and its order says 6 of 32', r0.refs.includes('7101') && (await ev(() => { const o = [...document.querySelectorAll('#left .stock .ord')].find((x) => x.querySelector('.ref').textContent.endsWith('7101')); return !!o && o.querySelectorAll('.row').length === 1 && o.querySelector('.row .nm').textContent === 'Nafplio Coop' && o.querySelector('.ot').textContent === '6/32'; })));
+  await page.click('[data-past]'); await page.waitForTimeout(80);
+  ok('«Περασμένα» shows that order whole again, the loaded line faint next to the one that waits', (await ev(() => { const o = [...document.querySelectorAll('#left .stock .ord')].find((x) => x.querySelector('.ref').textContent.endsWith('7101')); return !!o && o.querySelectorAll('.row').length === 2 && o.querySelectorAll('.row.done').length === 1; })));
+  await page.click('[data-past]'); await page.waitForTimeout(80);
   ok('on the right, the day that has passed steps back (grey); it is still there, and a load can still be written under it', (await ev(() => { const d = document.querySelector('.rday.past'); return !!d && getComputedStyle(d).color === 'rgb(102, 104, 115)' && !!d.querySelector('[data-slot]'); })));
   ok('the load he built yesterday has left the board by itself: its day has passed and nothing on it asks for him', (await ev(() => document.querySelectorAll('.frame[data-frame]').length)) === 0 && (await ev(() => (document.querySelector('[data-past]') || {}).textContent)) === 'Περασμένα 1');
   await page.click('[data-past]'); await page.waitForTimeout(80);
@@ -451,7 +464,7 @@ const ok = (name, cond, detail) => { count++; if (!cond) fails++; console.log((c
     ok('today nothing has left: three loads on the board and no «Περασμένα»', (await onRight()) === 1 + 1 + 1 && (await door()) === '');
     await page.click('[data-h="tomorrow"]'); await page.waitForTimeout(80);
     ok('the next day, the load of yesterday has left by itself and so has its order (all of it was placed): one word in the head says where they are, «Περασμένα 1»', (await ev((f) => !document.querySelector('.frame[data-frame="' + f + '"]'), FW)) && !(await ordersLeft()).includes('7101') && (await door()) === 'Περασμένα 1', [await ordersLeft(), await door()]);
-    ok('what still waits has NOT left: the other orders of Wednesday are there, in ink, under a day stepped back in grey', (await ordersLeft()).includes('7102') && (await ev(() => document.querySelectorAll('#left .dayh.past').length)) > 0 && (await ev(() => [...document.querySelectorAll('.panel *')].filter((e) => getComputedStyle(e).color === 'rgb(201, 42, 49)').length)) === 0);
+    ok('what still waits has NOT left: the other orders of Wednesday are there, in ink, in the stock', (await ordersLeft()).includes('7102') && (await red()).refs.includes('7102') && (await ev(() => [...document.querySelectorAll('.panel *')].filter((e) => getComputedStyle(e).color === 'rgb(201, 42, 49)').length)) === 0);
     for (let i = 0; i < 4; i++) await page.click('[data-h="tomorrow"]'); await page.waitForTimeout(80);      // Monday 30/11: the office was away on Saturday and Sunday
     ok('Monday, after a weekend away: the loads of Saturday and Sunday are not piled on the board («Περασμένα 3»)', (await ev(([a, b]) => !document.querySelector('.frame[data-frame="' + a + '"]') && !document.querySelector('.frame[data-frame="' + b + '"]'), [FSA, FSU])) && (await door()) === 'Περασμένα 3', await door());
     await page.click('[data-past]'); await page.waitForTimeout(80);
@@ -512,6 +525,128 @@ const ok = (name, cond, detail) => { count++; if (!cond) fails++; console.log((c
   ok('«δεν υπάρχουν» on a whole shipment: the line says 0 with the 13 of the order struck out', pn.n === '0' && pn.struck === '13' && pn.done, pn);
   await page.hover(L(ko)); await page.click(L(ko) + ' .x'); await page.waitForTimeout(100);
   ok('and the way back is on the same line: they exist after all, 13 wait again', (await rest(ko)) === 13 && (await lost()) === 0);
+
+  // ---------- first the load, then the order (owner 29/11: «να μπορεί ο χρήστης να ανοίξει νέο shipment γρήγορα με λίγες λέξεις ώστε να το προγραμματίσει, και μετά να πρέπει να το μετασχηματίσει σε παραγγελία, με λίγα βήματα»; «ως την τιμολόγηση»)
+  await scen('W'); { const tabA = () => ev(() => +document.querySelector('[data-kind="A"] b').textContent), chip = () => ev(() => (document.querySelector('[data-noord]') || {}).textContent || ''), tab0 = await tabA();
+    const freeOf = (f) => ev((f) => LB.S.frames.find((x) => x.id === f).items.filter((it) => it.free).map((it) => it.key + ':' + it.n).join(), f), lines = (f) => ev((f) => [...document.querySelectorAll('.frame[data-frame="' + f + '"] .row')].map((r) => r.querySelector('.nm').textContent + ' ' + r.querySelector('.rf').textContent + ' ' + r.querySelector('.n b').textContent).join(' | '), f);
+    const lk = () => ev(() => { const e = document.querySelector('.lk'); return e ? { rows: [...e.querySelectorAll('.lkrow')].map((r) => r.querySelector('b').textContent + ' ' + r.querySelector('span').textContent + ' ' + r.querySelector('i').textContent), field: !!e.querySelector('.lkin'), bad: e.querySelector('.lkin').classList.contains('bad'), inView: e.getBoundingClientRect().bottom <= innerHeight && e.getBoundingClientRect().right <= innerWidth } : null; });
+    await page.click(SLOT(TH)); await page.waitForSelector('.frame.typing .addin'); await page.keyboard.type('Argos Pack'); await page.keyboard.press('Enter'); await page.keyboard.type('12'); await page.keyboard.press('Enter'); await page.waitForTimeout(130);
+    const FN = await ev(() => { const f = LB.S.frames.find((f) => f.items.some((it) => it.free)); return f ? f.id : null; });
+    ok('a load can start with no order behind it: the «+» of a day takes a place and a number, and the load is there on that day, with 12', !!FN && (await dayOf(FN)) === TH && (await tot(FN)) === 12 && (await lines(FN)) === 'Argos Pack — 12' && (await moves()) === 1, await lines(FN));
+    ok('it took nothing from any order (the tab of what waits is as it was), and the head of the board counts it: «Χωρίς παραγγελία 1»', (await tabA()) === tab0 && /^Χωρίς παραγγελία\s*1$/.test(await chip()), [await tabA(), await chip()]);
+    ok('its «!» says it has no order, that an order for the same place waits on the left, and where to click', await ev((f) => { const t = document.querySelector('.frame[data-frame="' + f + '"] .row.free .nt').dataset.tip; return /Χωρίς παραγγελία ακόμη\./.test(t) && /Αριστερά περιμένει το -7101 για το ίδιο σημείο\./.test(t) && /Κλικ/.test(t); }, FN));
+    await page.click(FR(FN) + ' .row.free .rf'); await page.waitForSelector('.lk'); let l0 = await lk(); await page.screenshot({ path: path.join(SHOTS, 'p-23-tie-list.png') });
+    ok('a click on its «—» opens a short list: the orders that wait, the same place first, and one field for a new order; all of it inside the window', !!l0 && l0.rows.length === 6 && l0.rows[0] === '-7101 Argos Pack 26' && l0.rows.slice(0, 4).every((r) => / Argos Pack /.test(r)) && l0.field && l0.inView, l0);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(80);
+    ok('Esc closes the list and nothing changed', (await lk()) === null && (await lines(FN)) === 'Argos Pack — 12' && (await moves()) === 1);
+    await page.click(FR(FN) + ' .row.free .nt'); await page.waitForSelector('.lk'); await page.click('.lk .lkrow'); await page.waitForTimeout(140);
+    const a1 = await ship('7101', 'Argos Pack');
+    ok('one click on an order ties the line to it: it is now an ordinary line of -7101 with its colour, 12 of the 26; 14 still wait on the left; nothing is counted as «Χωρίς παραγγελία» any more', (await lines(FN)) === 'Argos Pack -7101 12' && (await rest(a1)) === 14 && (await leftN(a1)).n === '14/26' && (await chip()) === '' && (await tabA()) === tab0 - 12 && (await lost()) === 0, [await lines(FN), await chip()]);
+    await page.keyboard.press('Control+z'); await page.waitForTimeout(90);
+    ok('one step back unties it: the line is without an order again, and the 26 wait again', (await lines(FN)) === 'Argos Pack — 12' && (await rest(a1)) === 26 && /1$/.test(await chip()));
+    const fk = (await freeOf(FN)).split(':')[0]; await typeN(FN, fk, 30);
+    await page.click(FR(FN) + ' .row.free .rf'); await page.waitForSelector('.lk'); await page.click('.lk .lkrow'); await page.waitForTimeout(140);
+    ok('a line with more pallets than the order has left (30 against 26) is tied for as many as the order has; the 4 that are over stay a line without an order, and the board says so', (await lines(FN)) === 'Argos Pack -7101 26 | Argos Pack — 4' && (await rest(a1)) === 0 && /δέθηκαν αυτές, 4 μένουν χωρίς παραγγελία/.test(await msg()) && (await tot(FN)) === 30, [await lines(FN), await msg()]);
+    const before = await onBoard();
+    await page.click(FR(FN) + ' .row.free .rf'); await page.waitForSelector('.lk'); await page.click('.lk .lkin'); await page.keyboard.type('x'); await page.keyboard.press('Enter'); await page.waitForTimeout(80); l0 = await lk();
+    ok('a reference that cannot be one is not accepted: the field stays open, marked, and no order was made', !!l0 && l0.bad && (await onBoard()) === before);
+    await page.keyboard.press('Backspace'); await page.keyboard.type('4500127102'); await page.keyboard.press('Enter'); await page.waitForTimeout(90); l0 = await lk();
+    ok('a reference that already exists does not make a second order: the board says to tie the line to that one', !!l0 && l0.bad && (await onBoard()) === before && /Υπάρχει ήδη παραγγελία 4500127102/.test(await msg()), await msg());
+    await page.keyboard.press('Control+a'); await page.keyboard.press('Backspace'); await ev(() => { document.querySelector('.lkin').value = ''; }); await page.keyboard.type('4500129001'); await page.keyboard.press('Enter'); await page.waitForTimeout(140);
+    const no = await ev(() => { const o = LB.S.orders.find((o) => o.full === '4500129001'); return o ? { day: o.day, kind: o.kind, ships: o.ships.map((s) => s.place + ' ' + s.n).join(), rest: LB.rest(o.ships[0].id), onLeft: [...document.querySelectorAll('#left .oh .ref')].some((r) => r.textContent === '4500129001') } : null; });
+    ok('or it becomes a new order in two steps (its «—», the reference, Enter): the order is on the left under the day of the load, with that place and those 4 pallets, all of them in the load', !!no && no.day === TH && no.kind === 'A' && no.ships === 'Argos Pack 4' && no.rest === 0 && no.onLeft && (await onBoard()) === before + 1 && (await lines(FN)) === 'Argos Pack -7101 26 | Argos Pack -9001 4' && (await chip()) === '' && (await lk()) === null, [no, await lines(FN)]);
+    await page.screenshot({ path: path.join(SHOTS, 'p-22-first-load.png') });
+    await page.keyboard.press('Control+z'); await page.waitForTimeout(90);
+    ok('a step back unties the line but does not take the order away (the order form wrote it, not the board): it waits on the left with its 4, and the line counts again as «Χωρίς παραγγελία»', (await lines(FN)) === 'Argos Pack -7101 26 | Argos Pack — 4' && (await ev(() => { const o = LB.S.orders.find((o) => o.full === '4500129001'); return !!o && LB.rest(o.ships[0].id) === 4; })) && /1$/.test(await chip()) && (await lost()) === 0);
+    await scen('W'); await page.click(SLOT(W)); await page.waitForSelector('.frame.typing .addin'); await page.keyboard.type('Tripoli Agro'); await page.keyboard.press('Tab'); await page.keyboard.type('7'); await page.keyboard.press('Enter'); await page.waitForTimeout(130);
+    const FP2 = await ev(() => LB.S.frames.find((f) => f.items.some((it) => it.free)).id);
+    await page.click('[data-h="tomorrow"]'); await page.waitForTimeout(90);
+    ok('the next day that load has left the board like every other, and it is still counted: «Χωρίς παραγγελία 1» stays in the head until the line has an order', (await ev((f) => !document.querySelector('.frame[data-frame="' + f + '"]'), FP2)) && /^Χωρίς παραγγελία\s*1$/.test(await chip()), await chip());
+    await page.click('[data-noord]'); await page.waitForSelector('.lpop .lrow'); const lr1 = await ev(() => document.querySelector('.lpop .lrow').textContent); await page.screenshot({ path: path.join(SHOTS, 'p-24-no-order-list.png') });
+    ok('the count opens as a list: the day, the direction, the place and the pallets of each', /Τετ 25\/11/.test(lr1) && /Άνοδος/.test(lr1) && /Tripoli Agro/.test(lr1) && /7$/.test(lr1), lr1);
+    await page.click('.lpop .lrow'); await page.waitForTimeout(120);
+    ok('a click on one shows its load, even when the load has left: «Περασμένα» opens by itself and the load is there', (await ev((f) => !!document.querySelector('.frame[data-frame="' + f + '"]'), FP2)) && (await ev(() => document.querySelector('[data-past]').classList.contains('on'))));
+    await scen('W'); await page.click(SLOT(TH)); await page.waitForSelector('.frame.typing .addin'); await page.keyboard.type('Argos'); await page.screenshot({ path: path.join(SHOTS, 'p-25-typed-load.png') }); for (let i = 0; i < 5; i++) await page.keyboard.press('Backspace'); await page.keyboard.press('Escape'); await page.waitForTimeout(90);
+    ok('a «+» he opened and left empty makes nothing: no load, no move', (await ev(() => LB.S.frames.length)) === 0 && (await moves()) === 0 && (await ev(() => !document.querySelector('.frame.typing')))); }
+
+  // ---------- hours: a note he may write on a stop. Never asked for, stops nothing; the board offers the last one it knows for that place (owner 29/11: «Δίνουμε απλά δυνατότητα να σημειώσει ώρες. Όχι δεσμευτικό ή υποχρεωτικό. Μπορεί απλά να κάνει σύσταση το σύστημα την επόμενη φορά εκ μνήμης»)
+  await scen('W'); { const a1 = await ship('7101', 'Argos Pack'), a2 = await ship('7102', 'Argos Pack'), sk = await ship('7102', 'Skydra Agro');
+    await drag(L(a1), SLOT(W)); const FH = await frameOf(a1);
+    const hr = (f, id) => ev(([f, id]) => { const r = document.querySelector('.frame[data-frame="' + f + '"] .row[data-ship="' + id + '"]'), h = r && r.querySelector('.hr'); if (!h) return null; const i = h.querySelector('i');
+      return { text: h.textContent, none: h.classList.contains('none'), w: Math.round(h.getBoundingClientRect().width), shown: i ? +getComputedStyle(i).opacity : 1, col: getComputedStyle(h).color, tip: h.dataset.tip, st: (LB.S.frames.find((x) => x.id === f).items.find((it) => it.ship === id) || {}).h || '' }; }, [f, id]);
+    const openH = async (f, id) => { await page.hover(IN(f, id)); await page.waitForTimeout(150); await page.click(IN(f, id) + ' .hr' + ((await hr(f, id)).none ? ' i' : '')); await page.waitForSelector('.hin'); };
+    const typeH = async (f, id, v, key) => { await openH(f, id); if (v === '') await page.keyboard.press('Backspace'); else if (v != null) await page.keyboard.type(v); await page.keyboard.press(key || 'Enter'); await page.mouse.move(1300, 760); await page.waitForTimeout(130); };
+    const field = () => ev(() => { const i = document.querySelector('.hin'); return i ? { v: i.value, sel: i.selectionEnd - i.selectionStart, bad: i.classList.contains('bad') } : null; });
+    let h0 = await hr(FH, a1);
+    ok('a line of a load has no hour unless he writes one: nothing is shown, and nothing takes room in the line', h0.none && h0.text === '' && h0.w === 0 && h0.shown === 0, h0);
+    await page.hover(IN(FH, a1)); await page.waitForTimeout(170); h0 = await hr(FH, a1);
+    ok('with the pointer on the line a small clock shows: that is where an hour is written', h0.shown === 1 && /Ώρα, αν θέλεις\./.test(h0.tip), h0);
+    await typeH(FH, a1, '8'); h0 = await hr(FH, a1);
+    ok('«8» and Enter: the line says 08:00 beside the name, small and grey; the pallets and the total did not move', h0.text === '08:00' && h0.st === '08:00' && !h0.none && h0.col === 'rgb(102, 104, 115)' && (await tot(FH)) === 26 && (await rest(a1)) === 0, h0);
+    await typeH(FH, a1, '830'); const f1 = (await hr(FH, a1)).text; await typeH(FH, a1, '8.15'); const f2 = (await hr(FH, a1)).text; await typeH(FH, a1, '8-10'); const f3 = (await hr(FH, a1)).text;
+    ok('he jots it as he likes: «830» → 08:30, «8.15» → 08:15, «8-10» → 08:00–10:00', f1 === '08:30' && f2 === '08:15' && f3 === '08:00–10:00', [f1, f2, f3]);
+    const fitsName = (f, id) => ev(([f, id]) => { const r = document.querySelector('.frame[data-frame="' + f + '"] .row[data-ship="' + id + '"]'), nm = r.querySelector('.nm'), h = r.querySelector('.hr'), rg = document.createRange(); rg.selectNodeContents(nm); const nr = nm.getBoundingClientRect(), hb = h.getBoundingClientRect();
+      return { lines: rg.getClientRects().length, under: hb.top >= nr.bottom - 1, beside: Math.abs((hb.top + hb.bottom) / 2 - (nr.top + nr.bottom) / 2) < 3 && hb.left >= nr.right, rowH: Math.round(r.getBoundingClientRect().height) }; }, [f, id]);
+    const fn = await fitsName(FH, a1);
+    ok('a long hour never squeezes the name: «Argos Pack» is still on one line, and the hour stands beside it or, when the line has no room, under it', fn.lines === 1 && (fn.beside || fn.under), fn);
+    await openH(FH, a1); await page.keyboard.type('πρωί'); await page.keyboard.press('Enter'); await page.waitForTimeout(80); const fb = await field();
+    ok('something that is not an hour is not turned into one: the field stays open, marked', !!fb && fb.bad && fb.v === 'πρωί', fb);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(90);
+    ok('Esc leaves the hour as it was', (await hr(FH, a1)).text === '08:00–10:00' && (await field()) === null);
+    ok('the text for the driver carries the hour beside the place', /ARGOS PACK \(-7101\) 08:00–10:00\t26/.test(await ev((f) => LB.sheet(f), FH)), await ev((f) => LB.sheet(f), FH));
+    await drag(L(a2), SLOT(TH)); const FH2 = await frameOf(a2); await drag(L(sk), FR(FH2));
+    await page.hover(IN(FH2, a2)); await page.waitForTimeout(160);
+    ok('the next time the same place goes into a load, nothing is written by itself: the line has no hour, and the clock says what he wrote there last', (await hr(FH2, a2)).st === '' && /Την προηγούμενη φορά εδώ: 08:00–10:00\./.test((await hr(FH2, a2)).tip), await hr(FH2, a2));
+    await openH(FH2, a2); let fo = await field();
+    ok('when he goes to write the hour there, the board offers it inside the field, selected', !!fo && fo.v === '08:00–10:00' && fo.sel === fo.v.length, fo);
+    await page.mouse.click(1300, 700); await page.waitForTimeout(110);
+    ok('leaving the field does not write what the board offered: an hour is his word, never the board\'s', (await hr(FH2, a2)).st === '' && (await field()) === null, await hr(FH2, a2));
+    await typeH(FH2, a2, null);
+    ok('one Enter takes it', (await hr(FH2, a2)).st === '08:00–10:00');
+    await openH(FH2, sk); fo = await field(); await page.keyboard.press('Escape'); await page.waitForTimeout(80);
+    ok('a place he never wrote an hour for is offered nothing: the field is empty', !!fo && fo.v === '', fo);
+    await page.screenshot({ path: path.join(SHOTS, 'p-21-hours.png') });
+    { const hb = await box(IN(FH2, a2) + ' .hr'), tb = await box(FR(FH)); await page.mouse.move(hb.x + hb.w / 2, hb.y + hb.h / 2); await page.mouse.down(); await page.mouse.move(hb.x + 40, hb.y + 30, { steps: 4 }); await page.mouse.move(tb.x + tb.w / 2, tb.y + tb.h / 2, { steps: 8 }); await page.mouse.up(); await page.waitForTimeout(140); }
+    const fm = await frameOf(a2);
+    ok('pressed on its hour and dragged, the line goes to another load like from anywhere else on it, and the hour travels with it', fm === FH && (await hr(FH, a2)).st === '08:00–10:00' && (await field()) === null, [fm, await hr(FH, a2)]);
+    await typeH(FH, a2, '');
+    ok('an empty field and Enter takes the hour away', (await hr(FH, a2)).st === '' && (await hr(FH, a2)).none);
+    await page.keyboard.press('Control+z'); await page.waitForTimeout(90);
+    ok('and it is one step back like everything else he does', (await hr(FH, a2)).st === '08:00–10:00' && (await lost()) === 0);
+    ok('an hour raised no sign and no message anywhere: it is a note, no rule reads it', (await ev(() => document.querySelectorAll('.frame .nt').length)) === 0 && !/ώρα/i.test((await msg()).replace(/, ώρα [0-9:–]+/g, '')), await msg()); }
+
+  // ---------- an order is deleted outside while pallets of it are in a load (owner 30/11, of the list of what was still missing: «Παραγγελία που σβήνεται από αλλού ενώ είναι ήδη σε φορτίο» … «κάνε αυτά»)
+  await scen('W'); { const a1 = await ship('7101', 'Argos Pack'), n1 = await ship('7101', 'Nafplio Coop'), s2 = await ship('7102', 'Skydra Agro');
+    await drag(L(a1), SLOT(W)); const FD = await frameOf(a1); await drag(L(s2), FR(FD));
+    const tabA = () => ev(() => +document.querySelector('[data-kind="A"] b').textContent), tab0 = await tabA(), mine0 = await ev(() => JSON.stringify(LB.mine()));
+    await ev(() => { LB.extDelete(LB.S.orders.find((o) => o.ref === '7101').id); }); await page.waitForTimeout(80);
+    const lostRow = () => ev(([f, id]) => { const r = document.querySelector('.frame[data-frame="' + f + '"] .row[data-ship="' + id + '"]'); if (!r) return null; const rf = r.querySelector('.rf'), nt = r.querySelector('.nt');
+      return { lost: r.classList.contains('lost'), n: r.querySelector('.n b').textContent, ref: rf.textContent, struck: getComputedStyle(rf).textDecorationLine === 'line-through', refCol: getComputedStyle(rf).color, mark: getComputedStyle(r.querySelector('.mk')).backgroundColor, tip: nt ? nt.dataset.tip : '' }; }, [FD, a1]);
+    let lr = await lostRow();
+    ok('an order deleted outside: the load is not emptied. Its 26 pallets stay where he put them, the load still says 29, and nothing of his own work changed', (await tot(FD)) === 29 && !!lr && lr.n === '26' && (await ev((m) => JSON.stringify(LB.mine()) === m, mine0)), lr);
+    ok('the line says its order is gone: no colour, the reference still there to read but struck, and the «!» names the order and the two ways out', lr.lost && lr.struck && lr.ref === '-7101' && lr.refCol === 'rgb(102, 104, 115)' && lr.mark === 'rgb(201, 205, 212)' && /4500127101 σβήστηκε/.test(lr.tip) && /×/.test(lr.tip), lr);
+    ok('the order has left the left column with what was still waiting of it (6), and the tab counts 6 fewer', !(await ev(() => [...document.querySelectorAll('#left .oh .ref')].some((r) => r.textContent.endsWith('7101')))) && !(await ev((id) => !!document.querySelector('#left .row[data-ship="' + id + '"]'), n1)) && (await tabA()) === tab0 - 6, [tab0, await tabA()]);
+    ok('a notice says it in words', /Η παραγγελία 4500127101 σβήστηκε\. 26 παλέτες της μένουν στα φορτία σου/.test(await msg()), await msg());
+    await drag(L(await ship('7102', 'Nafplio Coop')), SLOT(TH));
+    ok('and his next move does not take the notice away: it stays until he closes it', /4500127101 σβήστηκε/.test(await msg()), await msg());
+    await drag(IN(FD, a1), '#left');
+    ok('a drop on the left does not lose that line (its order is not there to take it back)', (await lostRow()) !== null && (await tot(FD)) === 29 && (await lost()) === 0);
+    await typeN(FD, a1, 30); lr = await lostRow();
+    ok('its number cannot go up: there is no order to take more from', lr.n === '26' && (await tot(FD)) === 29, lr);
+    await typeN(FD, a1, 20); lr = await lostRow();
+    ok('it can go down (20), as he corrects what was really loaded', lr.n === '20' && (await tot(FD)) === 23, lr);
+    ok('the text for the driver still lists it: the pallets are on the truck', /ARGOS PACK \(-7101\)\t20/.test(await ev((f) => LB.sheet(f), FD)), await ev((f) => LB.sheet(f), FD));
+    await page.hover(IN(FD, a1)); await page.click(IN(FD, a1) + ' .x'); await page.waitForTimeout(110);
+    ok('its × takes it out of the load (3 left)', (await lostRow()) === null && (await tot(FD)) === 3);
+    await page.keyboard.press('Control+z'); await page.waitForTimeout(90); lr = await lostRow();
+    ok('one step back brings it back as it was, still marked: no step back or forward can lose it', !!lr && lr.lost && lr.n === '20' && (await lost()) === 0, lr);
+    await page.screenshot({ path: path.join(SHOTS, 'p-20-order-deleted.png') });
+    await page.click('[data-h="tomorrow"]'); await page.waitForTimeout(90);
+    ok('the next day that load has left like every other, and the word «Περασμένα» carries the «!»: something in there still asks for him', (await ev((f) => !document.querySelector('.frame[data-frame="' + f + '"]'), FD)) && (await ev(() => !!document.querySelector('[data-past] .nt'))));
+    await scen('W'); const before = await onBoard(); await ev(() => { LB.extDelete(LB.S.orders.find((o) => o.ref === '7104').id); }); await page.waitForTimeout(80);
+    ok('an order deleted outside with nothing of it in a load simply leaves the left, and the notice says only that', (await onBoard()) === before - 1 && /Η παραγγελία 4500127104 σβήστηκε\.$/.test((await msg()).replace(/×\s*$/, '').trim()), await msg());
+    await scen('W'); await drag(L(await ship('7102', 'Skydra Agro')), SLOT(W)); await page.click('[data-h="delete"]'); await page.waitForTimeout(90);
+    ok('the button of the test strip deletes the first order that has pallets in a load', (await ev(() => document.querySelectorAll('.frame .row.lost').length)) === 1 && /4500127102 σβήστηκε/.test(await msg())); }
 
   // ---------- the two kinds never mix; closing and opening
   await scen('W'); await page.click('[data-kind="K"]'); await page.waitForTimeout(100);
