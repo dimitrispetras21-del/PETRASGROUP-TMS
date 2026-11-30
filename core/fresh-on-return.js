@@ -7,11 +7,13 @@
 // (localStorage tiers in core/api.js, and a name map that only ever added names).
 // What this file does, and only this:
 //   - while the tab is visible it asks the Worker every 30 s whether SOMEONE ELSE changed a table the current page
-//     shows (POST /changes, one small request: table names and counts, never data). If so, the page is drawn again
-//     once the user has been idle (no click, key, wheel or mouse move) for 20 s, 2 min on the two heavy pages (Orders,
-//     Weekly Διεθνών: a draw there resets their own scroller), and at most every 2 min; until then the top bar says
-//     «N αλλαγές · ↻»;
-//   - the tab was hidden for at least 30 s and the page is over 60 s old → it is drawn again on the return;
+//     shows (POST /changes, one small request: table names and counts, never data). If so, the top bar says
+//     «N αλλαγές · ↻». On Orders, Weekly Διεθνών, Expenses, Payroll and Pallets the page is then drawn only when the
+//     user presses ↻ (or comes back to the tab, below); on every other page it is drawn by itself once the user has
+//     been idle (no click, key, wheel or mouse move) for 2 min, and at most every 10 min. Why: with seven users at
+//     work the first version (20 s idle, 2 min on those five, at most every 2 min) redrew the busy pages under people
+//     reading them, and the users said the app «κάνει πολλά refresh» (owner, WhatsApp 30/11/2026; T218);
+//   - the tab was hidden for at least 5 min and the page is over 60 s old → it is drawn again on the return;
 //   - a draw drops the out-of-date cached reads first (core/api.js cacheDropForReturn) and draws the page as a menu
 //     click draws it (navigate); the national v5 board through its own «Ανανέωση» (WN5.reload), so week and scroll
 //     stay; at most every 10 min (or when someone changed a reference table) the reference lists are read first
@@ -32,21 +34,21 @@
 (function () {
 'use strict';
 
-const AWAY_MIN_MS = 30 * 1000;          // a glance at another tab and back does not re-read the page
+const AWAY_MIN_MS = 5 * 60 * 1000;      // a look at another tab or window and back does not re-read the page
 const PAGE_MIN_AGE_MS = 60 * 1000;      // nor does a page drawn a minute ago (on a return)
 const REF_MIN_AGE_MS = 10 * 60 * 1000;  // the six reference lists are ~40 requests (measured 26/11): not every draw
 const WAIT_RECHECK_MS = 5000;
 const POLL_MS = 30 * 1000;              // POST /changes while visible: ~960 requests per user per 8-h day (one URL,
                                         // so the CORS preflight is cached by its Max-Age, not sent per ask)
 const ASK_TIMEOUT_MS = 8000;            // a hung ask must not hold every draw (presence does the same)
-const SLEEP_GAP_MS = 5 * 30 * 1000;     // no ask for this long while visible (a laptop asleep): treat it as a return
+const SLEEP_GAP_MS = AWAY_MIN_MS;       // no ask for this long while visible (a laptop asleep): treat it as a return
 const POLL_RETRY_MS = 2 * 60 * 1000;    // after a failed ask
-const IDLE_MS = 20 * 1000;              // a change is drawn only once the user has not touched the page for this long
-const IDLE_HEAVY_MS = 2 * 60 * 1000;    // on the pages whose draw resets their own scroller, and the reading pages
-                                        // that every order change reaches (Expenses, Payroll, Pallets)
+const IDLE_MS = 2 * 60 * 1000;          // a change is drawn only once the user has not touched the page for this long
+// Pages where another user's change is never drawn by itself, only by ↻: a draw there resets their own scroller
+// (Orders, Weekly Διεθνών), and every order change reaches the reading pages (Expenses, Payroll, Pallets)
 const HEAVY = { orders: true, weekly_intl: true, expenses: true, payroll: true, pallet_ledger: true };
 const QUEUE_HOLD_MS = 60 * 1000;        // after the network returns, the offline writes get this long to go out
-const CHANGE_DRAW_MIN_MS = 2 * 60 * 1000;   // and at most this often (each draw is 4 to 20 requests, measured 26/11)
+const CHANGE_DRAW_MIN_MS = 10 * 60 * 1000;  // and at most this often (each draw is 4 to 20 requests, measured 26/11)
 const MORE_MAX = 5;                     // `more` pages read back to back before waiting for the next tick
 // pages that already print their own «Ενημερώθηκε» (the boards, the ramp's 2-min refresh): one clock per screen
 const OWN_LABEL = { weekly_intl: true, weekly_natl: true, daily_ramp: true };
@@ -190,12 +192,16 @@ function _holdReason() {
   return _filtered() ? 'filtered' : null;
 }
 
-// A change-caused draw also waits for the user to stop for a moment, and comes at most every 2 min.
+// A change-caused draw also waits for the user to stop for a moment, and comes at most every 10 min; on the HEAVY
+// pages it never comes by itself ('manual': the count stays in the top bar until ↻ or a return).
 function _changeHold() {
-  if (_now() - _actAt < (HEAVY[_page()] ? IDLE_HEAVY_MS : IDLE_MS)) return 'active';
+  if (HEAVY[_page()]) return 'manual';
+  if (_now() - _actAt < IDLE_MS) return 'active';
   if (_now() - _changeDrawAt < CHANGE_DRAW_MIN_MS) return 'recent';
   return null;
 }
+// What waits is only other users' changes on a HEAVY page: nothing but ↻ or a real return draws it
+function _manualOnly() { return _pendingN > 0 && !!HEAVY[_page()]; }
 
 function _wait() {
   if (_pendingT) return;
@@ -203,7 +209,10 @@ function _wait() {
     _pendingT = null;
     if (!_pending || document.visibilityState !== 'visible') return;   // the next return starts it again
     if (!_pendingN && _now() - _drawnAt < PAGE_MIN_AGE_MS) { _pending = false; _label(); return; }   // drawn meanwhile
-    if (_holdReason() || (_pendingN && _changeHold())) { _wait(); return; }
+    if (_holdReason()) { _wait(); return; }
+    const ch = _pendingN ? _changeHold() : null;
+    if (ch === 'manual') return;   // no more checks: the label waits for ↻ or a return
+    if (ch) { _wait(); return; }
     tmsFreshNow(_pendingN ? 'changes' : 'after-wait');
   }, WAIT_RECHECK_MS);
 }
@@ -384,7 +393,7 @@ function _onVisibility() {
     return;
   }
   const away = _hiddenAt ? _now() - _hiddenAt : 0;
-  if (!_pending && (away < AWAY_MIN_MS || _now() - _drawnAt < PAGE_MIN_AGE_MS)) {
+  if ((!_pending || _manualOnly()) && (away < AWAY_MIN_MS || _now() - _drawnAt < PAGE_MIN_AGE_MS)) {
     if (_polling) _schedulePoll(0);   // a short absence: what changed meanwhile is asked at once
     return;
   }
@@ -395,7 +404,7 @@ function _onVisibility() {
 
 function _onOnline() {
   _onlineAt = _now();
-  if (_pending && document.visibilityState === 'visible') tmsFreshNow('online');
+  if (_pending && !_manualOnly() && document.visibilityState === 'visible') tmsFreshNow('online');
 }
 
 function tmsFreshWatch() {
