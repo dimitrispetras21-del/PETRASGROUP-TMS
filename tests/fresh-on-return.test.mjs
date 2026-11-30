@@ -1,5 +1,5 @@
 // T188 (ValueDriven 26/11/2026): the REAL core/fresh-on-return.js in a vm sandbox with a fake clock, document and
-// window. A return to the tab (hidden ≥ 30 s, page ≥ 60 s old) must drop the cached reads and draw the page again
+// window. A return to the tab (hidden ≥ 5 min, page ≥ 60 s old) must drop the cached reads and draw the page again
 // (navigate, or the v5 board's own reload); never on window focus, never over a form, a typed search or offline,
 // and the reference lists at most every 10 min. Nothing may run at load.
 // Run: node --test tests/fresh-on-return.test.mjs
@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+const AWAY = 5 * 60_000;   // core/fresh-on-return.js AWAY_MIN_MS: a shorter absence never draws
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = fs.readFileSync(path.join(ROOT, 'core/fresh-on-return.js'), 'utf8');
@@ -104,11 +105,11 @@ test('nothing happens at load: no listener, no DOM, until tmsFreshWatch', () => 
   assert.strictEqual(s.els.tmsFresh, undefined);
 });
 
-test('a return after 30 s away to a page over 60 s old drops the cached reads, then draws the page once', async () => {
+test('a return after 5 min away to a page over 60 s old drops the cached reads, then draws the page once', async () => {
   const s = sandbox();
   ready(s);
   await s.advance(40_000);
-  await s.away(30_000);
+  await s.away(AWAY);
   assert.deepStrictEqual(s.calls.navigate, ['orders']);
   assert.strictEqual(s.calls.drop, 1);
   assert.match(s.els.tmsFresh.textContent, /^Ενημερώθηκε \d\d:\d\d · ↻$/);
@@ -143,7 +144,7 @@ test('an open form holds the draw; it runs once the form is closed, and the labe
   const s = sandbox({ busy: 'open' });
   ready(s);
   await s.advance(60_000);
-  await s.away(30_000);
+  await s.away(AWAY);
   assert.deepStrictEqual(s.calls.navigate, []);
   assert.match(s.els.tmsFresh.textContent, /^Δεδομένα από /);
   await s.advance(5_000);
@@ -159,7 +160,7 @@ test('a search the user typed holds the draw (a redraw would clear it); clearing
   const search = s.field({ tagName: 'INPUT', type: 'search', value: 'Ital' });
   s.touch(search);
   await s.advance(60_000);
-  await s.away(30_000);
+  await s.away(AWAY);
   assert.deepStrictEqual(s.calls.navigate, []);
   search.value = '';
   await s.advance(5_000);
@@ -172,13 +173,13 @@ test('a filter the user picked in a select holds the draw; an untrusted change d
   const sel = s.field({ tagName: 'SELECT', selectedIndex: 1 });
   s.touch(sel, false);
   await s.advance(60_000);
-  await s.away(30_000);
+  await s.away(AWAY);
   assert.deepStrictEqual(s.calls.navigate, ['clients'], 'a script-set value is not the user\'s filter');
   const t = sandbox({ page: 'clients' });
   ready(t);
   t.touch(t.field({ tagName: 'SELECT', selectedIndex: 1 }));
   await t.advance(60_000);
-  await t.away(30_000);
+  await t.away(AWAY);
   assert.deepStrictEqual(t.calls.navigate, []);
 });
 
@@ -186,7 +187,7 @@ test('fields the user never touched never hold the draw (selects drawn without a
   const s = sandbox({ page: 'orders' });
   ready(s);
   await s.advance(60_000);
-  await s.away(30_000);
+  await s.away(AWAY);
   assert.deepStrictEqual(s.calls.navigate, ['orders']);
 });
 
@@ -196,7 +197,7 @@ test('a draw forgets the fields touched on the page before it', async () => {
   s.touch(s.field({ tagName: 'INPUT', type: 'search', value: 'Ital' }));
   s.ctx.tmsFreshDrawn();   // the user went to another page and back
   await s.advance(60_000);
-  await s.away(30_000);
+  await s.away(AWAY);
   assert.deepStrictEqual(s.calls.navigate, ['clients']);
 });
 
@@ -206,7 +207,7 @@ test('a filter on Orders never holds the draw: Orders keeps its filters across a
   s.touch(s.field({ tagName: 'SELECT', selectedIndex: 2 }));
   s.touch(s.field({ tagName: 'INPUT', type: 'search', value: 'IAB' }));
   await s.advance(60_000);
-  await s.away(30_000);
+  await s.away(AWAY);
   assert.deepStrictEqual(s.calls.navigate, ['orders']);
 });
 
@@ -214,7 +215,7 @@ test('a page drawn by the user meanwhile answers the wait: no second draw', asyn
   const s = sandbox({ busy: 'open' });
   ready(s);
   await s.advance(60_000);
-  await s.away(30_000);
+  await s.away(AWAY);
   s.setBusy(null);
   s.ctx.tmsFreshDrawn();      // the user saved and the module drew its page
   await s.advance(10_000);
@@ -227,7 +228,7 @@ test('offline: the old page stays; the draw comes with the online event', async 
   ready(s);
   s.ctx.navigator.onLine = false;
   await s.advance(60_000);
-  await s.away(30_000);
+  await s.away(AWAY);
   assert.deepStrictEqual(s.calls.navigate, []);
   assert.strictEqual(s.calls.drop, 0);
   s.ctx.navigator.onLine = true;
@@ -248,11 +249,11 @@ test('the user\'s ↻ reads now, form or not, and reads the reference lists too'
 test('the reference lists are read at most every 10 minutes on returns', async () => {
   const s = sandbox();
   ready(s);
-  await s.advance(60_000); await s.away(30_000);
+  await s.advance(60_000); await s.away(AWAY);
   assert.strictEqual(s.calls.ref, 0, 'the page load read them 90 s ago');
-  await s.advance(10 * 60_000); await s.away(30_000);
+  await s.advance(10 * 60_000); await s.away(AWAY);
   assert.strictEqual(s.calls.ref, 1);
-  await s.advance(60_000); await s.away(30_000);
+  await s.advance(60_000); await s.away(AWAY);
   assert.strictEqual(s.calls.ref, 1);
   assert.strictEqual(s.calls.navigate.length, 3);
 });
@@ -261,7 +262,7 @@ test('the national v5 board reloads through its own reload, and pages with their
   const s = sandbox({ page: 'weekly_natl', wn5: true });
   ready(s);
   await s.advance(60_000);
-  await s.away(30_000);
+  await s.away(AWAY);
   assert.deepStrictEqual(s.calls.navigate, []);
   assert.deepStrictEqual(s.calls.wn5, ['return']);
   assert.strictEqual(s.els.tmsFresh.style.display, 'none');
@@ -300,18 +301,18 @@ function logWorker() {
   };
   return { log, fn };
 }
-const idle = async (s) => { await s.advance(21_000); };
+const idle = async (s) => { await s.advance(121_000); };
 
 test('the first ask only finds where the log is; a later ask with another user\'s change to this page\'s tables draws it', async () => {
   const w = logWorker();
-  const s = sandbox({ worker: w.fn });
+  const s = sandbox({ page: 'dashboard', worker: w.fn });
   ready(s);
   await s.advance(0);
   assert.deepStrictEqual(s.calls.asks, [null]);
   assert.deepStrictEqual(s.calls.navigate, []);
   w.log.next = { orders: 2 };
   await s.advance(30_000);
-  assert.deepStrictEqual(s.calls.navigate, ['orders']);
+  assert.deepStrictEqual(s.calls.navigate, ['dashboard']);
   assert.strictEqual(s.calls.drop, 1, 'once, before the draw');
   // the draw first moved the cursor (an ask with no since), then the asking goes on from there
   assert.deepStrictEqual(s.calls.asks, [null, 1000, null]);
@@ -329,7 +330,7 @@ test('a change to a table the page does not show draws nothing', async () => {
   assert.deepStrictEqual(s.calls.navigate, []);
 });
 
-test('while the user is working the change waits, the top bar says how many; it is drawn once they stop for 20 s', async () => {
+test('while the user is working the change waits, the top bar says how many; it is drawn once they stop for 2 min', async () => {
   const w = logWorker();
   const s = sandbox({ page: 'dashboard', worker: w.fn });
   ready(s);
@@ -340,30 +341,221 @@ test('while the user is working the change waits, the top bar says how many; it 
   await s.advance(5_000);
   assert.deepStrictEqual(s.calls.navigate, []);
   assert.strictEqual(s.els.tmsFresh.textContent, '3 αλλαγές · ↻');
-  await s.advance(20_000);
+  await s.advance(110_000);
+  assert.deepStrictEqual(s.calls.navigate, [], '1 min 50 s after the click: still waiting');
+  await s.advance(10_000);
   assert.deepStrictEqual(s.calls.navigate, ['dashboard']);
   assert.match(s.els.tmsFresh.textContent, /^Ενημερώθηκε /);
 });
 
-test('Orders, Weekly Διεθνών and the reading pages every order change reaches wait for 2 min without a click, key or mouse move', async () => {
+test('Orders, Weekly Διεθνών, Expenses, Payroll and Pallets never draw another user\'s change by themselves: the count waits for ↻', async () => {
   for (const page of ['orders', 'weekly_intl', 'expenses', 'payroll', 'pallet_ledger']) {
     const w = logWorker();
     const s = sandbox({ page, worker: w.fn });
     ready(s);
     await s.advance(0);
-    s.fire('doc', 'mousemove', { isTrusted: true });   // reading, mouse on the board
     w.log.next = { orders: 1 };
     await s.advance(30_000);
-    await s.advance(60_000);
+    await s.advance(60 * 60_000);   // an hour, untouched
     assert.deepStrictEqual(s.calls.navigate, [], page);
-    await s.advance(40_000);
+    assert.strictEqual(s.els.tmsFresh.textContent, '1 αλλαγή · ↻', page);
+    s.els.tmsFresh.onclick();       // the user's ↻
+    await s.advance(0);
     assert.deepStrictEqual(s.calls.navigate, [page], page);
   }
 });
 
-test('change draws come at most every 2 minutes', async () => {
+test('on a busy page with changes waiting, a short look at another tab draws nothing; a return after 5 min draws', async () => {
   const w = logWorker();
-  const s = sandbox({ worker: w.fn });
+  const s = sandbox({ page: 'orders', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  w.log.next = { orders: 1 };
+  await s.advance(30_000);
+  await s.away(60_000);
+  await s.advance(0);
+  assert.deepStrictEqual(s.calls.navigate, [], 'a 1-min look away');
+  await s.away(AWAY);
+  await s.advance(0);
+  assert.deepStrictEqual(s.calls.navigate, ['orders']);
+});
+
+test('on a busy page with changes waiting, the network coming back draws nothing', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'weekly_intl', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  w.log.next = { orders: 2 };
+  await s.advance(30_000);
+  s.fire('win', 'online');
+  await s.advance(0);
+  assert.deepStrictEqual(s.calls.navigate, []);
+});
+
+test('on a busy page with changes waiting, a return held by a form still draws once the form closes', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'orders', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  w.log.next = { orders: 1 };
+  await s.advance(30_000);
+  s.setBusy('open');
+  await s.away(6 * 60_000);
+  await s.advance(2 * 60_000);
+  assert.deepStrictEqual(s.calls.navigate, [], 'held while the form is open');
+  s.setBusy(null);
+  await s.advance(5_000);
+  assert.deepStrictEqual(s.calls.navigate, ['orders']);
+});
+
+test('on a busy page the user\'s ↻ draws at once, form or not', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'orders', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  w.log.next = { orders: 1 };
+  await s.advance(30_000);
+  s.setBusy('open');
+  s.els.tmsFresh.onclick();
+  await s.advance(0);
+  assert.deepStrictEqual(s.calls.navigate, ['orders']);
+});
+
+test('on the other pages, a short look at another tab with a change waiting draws nothing; the 2-min idle still does', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'dashboard', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  w.log.next = { orders: 1 };
+  await s.advance(25_000);
+  s.fire('doc', 'pointerdown', { isTrusted: true });
+  await s.advance(5_000);                // counted, held: the user is working
+  await s.away(10_000);
+  await s.advance(0);
+  assert.deepStrictEqual(s.calls.navigate, [], 'a 10-s look away');
+  await s.advance(2 * 60_000);
+  assert.deepStrictEqual(s.calls.navigate, ['dashboard']);
+});
+
+test('an absence just under 5 min is never read as a laptop asleep', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'orders', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  await s.advance(60_000);               // asks at 30 s and 60 s
+  await s.advance(25_000);               // hidden 25 s after the last ask
+  await s.away(4 * 60_000 + 50_000);
+  await s.advance(60_000);
+  assert.deepStrictEqual(s.calls.navigate, []);
+});
+
+test('a return after 4 min 59 s draws nothing; after 5 min it draws', async () => {
+  const s = sandbox({ page: 'orders' });
+  ready(s);
+  await s.advance(60_000);
+  await s.away(AWAY - 1_000);
+  await s.advance(0);
+  assert.deepStrictEqual(s.calls.navigate, []);
+  await s.away(AWAY);
+  await s.advance(0);
+  assert.deepStrictEqual(s.calls.navigate, ['orders']);
+});
+
+test('after an owed return is drawn on a busy page, the next change waits for ↻ again', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'orders', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  w.log.next = { orders: 1 };
+  await s.advance(30_000);
+  s.setBusy('open');
+  await s.away(6 * 60_000);
+  s.setBusy(null);
+  await s.advance(5_000);
+  assert.deepStrictEqual(s.calls.navigate, ['orders'], 'the owed return');
+  w.log.next = { orders: 1 };
+  await s.advance(30 * 60_000);
+  assert.deepStrictEqual(s.calls.navigate, ['orders'], 'the next change stays in the count');
+});
+
+test('a return held by offline on a busy page with changes waiting is drawn when the network comes back', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'orders', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  w.log.next = { orders: 1 };
+  await s.advance(30_000);
+  s.ctx.navigator.onLine = false;
+  await s.away(6 * 60_000);
+  assert.deepStrictEqual(s.calls.navigate, []);
+  s.ctx.navigator.onLine = true;
+  s.fire('win', 'online');
+  await s.advance(0);
+  assert.deepStrictEqual(s.calls.navigate, ['orders']);
+});
+
+test('a visible tab offline for 6 min is not a laptop asleep: the network back draws nothing', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'orders', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  s.ctx.navigator.onLine = false;
+  await s.advance(6 * 60_000);
+  s.ctx.navigator.onLine = true;
+  s.fire('win', 'online');
+  await s.advance(60_000);
+  assert.deepStrictEqual(s.calls.navigate, []);
+});
+
+test('a laptop that wakes before its Wi-Fi draws the page once the network is back', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'orders', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  await s.advance(30_000);
+  s.jump(8 * 60 * 60_000);               // asleep with the tab visible: no timer ran
+  s.ctx.navigator.onLine = false;
+  await s.advance(0);                    // the overdue ask fires, offline
+  assert.deepStrictEqual(s.calls.navigate, []);
+  s.ctx.navigator.onLine = true;
+  s.fire('win', 'online');
+  await s.advance(0);
+  assert.deepStrictEqual(s.calls.navigate, ['orders']);
+});
+
+test('on the other pages, a change made while the user was away 3 min waits 2 min from the return', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'dashboard', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  w.log.next = { orders: 1 };            // reported to the first ask after the return
+  await s.away(3 * 60_000);
+  await s.advance(60_000);
+  assert.deepStrictEqual(s.calls.navigate, [], 'a minute after the return');
+  await s.advance(65_000);
+  assert.deepStrictEqual(s.calls.navigate, ['dashboard']);
+});
+
+test('on the other pages, the network coming back does not draw a waiting change under an active user', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'dashboard', worker: w.fn });
+  ready(s);
+  await s.advance(0);
+  w.log.next = { orders: 1 };
+  await s.advance(25_000);
+  s.fire('doc', 'pointerdown', { isTrusted: true });
+  await s.advance(5_000);                // counted, held: the user is working
+  s.ctx.navigator.onLine = false;
+  await s.advance(3_000);
+  s.ctx.navigator.onLine = true;
+  s.fire('win', 'online');
+  await s.advance(0);
+  assert.deepStrictEqual(s.calls.navigate, []);
+});
+
+test('change draws come at most every 10 minutes', async () => {
+  const w = logWorker();
+  const s = sandbox({ page: 'dashboard', worker: w.fn });
   ready(s);
   await s.advance(0);
   w.log.next = { orders: 1 };
@@ -372,7 +564,9 @@ test('change draws come at most every 2 minutes', async () => {
   w.log.next = { orders: 1 };
   await s.advance(30_000);
   assert.strictEqual(s.calls.navigate.length, 1, 'a second change 30 s later waits');
-  await s.advance(90_000);
+  await s.advance(8 * 60_000);
+  assert.strictEqual(s.calls.navigate.length, 1, '8 min 30 s after the first draw');
+  await s.advance(2 * 60_000);
   assert.strictEqual(s.calls.navigate.length, 2);
 });
 
@@ -525,7 +719,7 @@ test('after the network returns, writes waiting in the offline queue hold the dr
   await s.advance(60_000);
   s.ctx.__queue = '[{"op":"patch"}]';
   s.ctx.navigator.onLine = false;
-  await s.away(30_000);                 // a return while offline: held
+  await s.away(AWAY);                 // a return while offline: held
   s.ctx.navigator.onLine = true;
   s.fire('win', 'online');              // the queue starts to go out
   await s.advance(0);
@@ -542,7 +736,7 @@ test('an item stuck in the offline queue holds the draw for 60 s at most, never 
   await s.advance(60_000);
   s.ctx.__queue = '[{"op":"patch"}]';
   s.ctx.navigator.onLine = false;
-  await s.away(30_000);
+  await s.away(AWAY);
   s.ctx.navigator.onLine = true;
   s.fire('win', 'online');
   await s.advance(55_000);
@@ -612,7 +806,7 @@ test('a change counted while the v5 board reloads is kept and drawn after it, ne
 test('rows committed after a draw moved the cursor are still counted when a slow ask lands late', async () => {
   // log at 2000; rows 2001-2003 land, the user's ↻ draw reads up to 2003; rows 2004-2005 land after it
   let baselines = 0, hold = null;
-  const s = sandbox({ worker: (since) => {
+  const s = sandbox({ page: 'dashboard', worker: (since) => {
     if (since === null) return answer(baselines++ === 0 ? 2000 : 2003);
     if (since < 2003) return answer(2005, { orders: 5 });
     if (since < 2005) return answer(2005, { orders: 2 });
@@ -629,6 +823,6 @@ test('rows committed after a draw moved the cursor are still counted when a slow
   await s.advance(0);
   await s.advance(1_000);
   // the 2 rows after the draw are counted (the user is idle, so they are drawn at once): a second draw
-  assert.deepStrictEqual(s.calls.navigate, ['orders', 'orders']);
+  assert.deepStrictEqual(s.calls.navigate, ['dashboard', 'dashboard']);
   assert.ok(s.calls.asks.includes(2003), 'asked again from the draw\'s cursor');
 });
