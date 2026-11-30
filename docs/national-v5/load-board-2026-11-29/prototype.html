@@ -54,7 +54,6 @@ h1,h2,h3{margin:0}
 .tabs button{height:32px;padding:0 14px;border-radius:999px;display:inline-flex;align-items:center;gap:8px;font-weight:500;color:var(--help);transition:color 120ms}
 .tabs button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .tabs b{font-weight:600;font-variant-numeric:tabular-nums}
-.tabs i{width:7px;height:7px;border-radius:50%;background:var(--red)}
 .bad{color:var(--red);font-weight:600}
 /* the list of the local loads that are not done yet: a quiet word and a count in the head; the list opens under it */
 .lwrap{position:relative;flex:none}
@@ -93,7 +92,7 @@ h1,h2,h3{margin:0}
 .dayh,.rday{display:flex;align-items:baseline;gap:10px;font-size:14.5px;font-weight:600;color:var(--ink)}
 .dayh{padding:9px 60px 3px 16px}
 .dayh b,.rday b{font-weight:500;font-size:13px;color:var(--help);font-variant-numeric:tabular-nums}
-.dayh.late,.dayh.late b{color:var(--red)}
+.dayh.past,.dayh.past b{color:var(--help)}      /* a day that has passed steps back, on both sides. What still waits under it keeps its ink. Nothing on this board is red: owner 30/11, «δεν μου άρεσε αυτό με το κόκκινο» */
 .empty{padding:26px 16px;color:var(--help);text-align:center}
 /* a load: one spine in its colour runs along everything that belongs to it, and the end of its reference is written in the same colour.
    The colour is never alone: the reference is always there to read */
@@ -123,7 +122,6 @@ h1,h2,h3{margin:0}
 .n small{font-size:12px;color:var(--help)}
 .n s{color:var(--help)}                                                                               /* the one struck number on the board: what the order said, when he marked that some of it does not exist */
 .left .n small{width:24px}
-.row.late .n b{color:var(--red)}                                                                    /* its day has passed and it is in no load: the only red on this board */
 .row.over .n b{color:var(--amber)} .left .row.over{cursor:default}                                                                  /* the loads hold more of it than the order now says */
 /* ONE sign for «look here» (owner 14/11: a small circle with «!», the message when the pointer is on it, no explanations standing on the screen).
    Amber: worth a look. Red is kept for the one thing that may shout on this board */
@@ -238,6 +236,7 @@ body.carrying .loc:not(.on),body.carrying .cp,body.carrying .add,body.carrying .
 .hx em{font-style:normal;margin:0 2px 0 8px;opacity:.7} .hx em:first-child{margin-left:0}
 .hx button{height:24px;padding:0 9px;border-radius:6px;background:#1E293B;color:#E2E8F0;font-size:12px}
 .hx button.on{background:var(--accent);color:#fff}
+.hx .tst{flex:none;padding:2px 8px;border-radius:4px;background:#FACC15;color:#0B1220;font-size:11px;font-weight:700;letter-spacing:.06em}
 .hx .cnt{margin-left:auto;color:#E2E8F0} .hx .cnt b{font-size:14px;margin-left:4px}
 @media (prefers-reduced-motion:reduce){ *{transition:none!important;animation:none!important} }
 </style>
@@ -501,7 +500,7 @@ function bang(t, ack) { return '<em class="nt"' + (ack ? ' data-ack="' + ack + '
 function rowL(o, s) { var g = goneOf(s), r = rest(s.id), done = r === 0, over = r < 0, late = r > 0 && o.day < ui.today, part = !done && r !== s.n, p = placed(s.id);
   var tip = s.place + ' · -' + o.ref + ' · ' + (over ? 'τα φορτία έχουν ' + p + ', η παραγγελία λέει ' + s.n + ': ' + (-r) + ' παραπάνω' : done ? (p ? pals(p) + ', όλες σε φορτίο' : 'καμία παλέτα σε φορτίο') : r + (part ? ' από ' + s.n : '') + ' παλέτες περιμένουν')
     + (s.from ? ' · παραλαβή από ' + s.from : '') + (g ? ' · ' + g + ' δεν υπάρχουν' : '') + (s.was ? ' · η παραγγελία άλλαξε, ήταν ' + s.was : '') + (late ? ' · περιμένει από ' + dShort(o.day) : '');
-  return '<div class="row' + (done ? ' done' : '') + (late ? ' late' : '') + (over ? ' over' : '') + (ui.sel[s.id] ? ' sel' : '') + (ui.cur === s.id ? ' cur' : '') + (done && prevDone[s.id] === false && !quiet ? ' just' : '')
+  return '<div class="row' + (done ? ' done' : '') + (over ? ' over' : '') + (ui.sel[s.id] ? ' sel' : '') + (ui.cur === s.id ? ' cur' : '') + (done && prevDone[s.id] === false && !quiet ? ' just' : '')
     + '" style="' + vars(o) + '" data-ship="' + s.id + '" title="' + esc(tip) + '">'
     + '<span class="pl"><span class="nm">' + esc(s.place) + '</span>' + (s.from ? '<small>από ' + esc(s.from) + '</small>' : '') + '</span>'
     + (s.was && ui.ack[s.id] !== s.n ? bang('Η παραγγελία άλλαξε: έλεγε ' + (ui.ack[s.id] != null ? ui.ack[s.id] : s.was) + ', τώρα λέει ' + s.n + '.' + (over ? ' Τα φορτία έχουν ' + (-r) + ' παραπάνω.' : '') + (g ? ' ' + g + ' δεν υπάρχουν.' : '') + ' Κλικ: το είδα.', s.id) : '')
@@ -532,15 +531,13 @@ function dayList(kind) { var a = ui.today, b = null, days = {};
 /* the days a load can be moved to by its calendar: a week back from today, to a week after the last day on the board; never a fixed week */
 function calDays(kind, own) { var m = {}, last = ui.today, d; dayList(kind).forEach(function (x) { m[x] = 1; if (x > last) last = x; }); for (d = dAdd(ui.today, -7); d <= dAdd(last, 7); d = dAdd(d, 1)) m[d] = 1; m[own] = 1; return Object.keys(m).sort(); }
 function waits(kind, day) { var t = 0; S.orders.forEach(function (o) { if (o.kind === kind && o.sent && (!day || o.day === day)) o.ships.forEach(function (s) { t += Math.max(0, rest(s.id)); }); }); return t; }
-/* only what waits with no plan may shout: something of a past day that is in no load */
-function overdue(kind) { return S.orders.some(function (o) { return o.kind === kind && o.sent && o.day < ui.today && o.ships.some(function (s) { return rest(s.id) > 0; }); }); }
 function render() { if (tipEl) tipEl.hidden = true; var k = S.kind, bad = check().length, keepL = $('#left').scrollTop, keepR = $('#right').scrollTop, ink = inkIds(), nowDone = {};
   Object.keys(ui.sel).forEach(function (id) { if (!find(id) || rest(id) <= 0) delete ui.sel[id]; }); if (ui.cur && ink.indexOf(ui.cur) < 0) ui.cur = null;
   var sel = selIds(), pick = kb ? kb.ids : sel, sum = pick.reduce(function (a, id) { return a + Math.max(0, rest(id)); }, 0);
   $('#ov').hidden = !S.open; $('#wkno').textContent = SC[scen].wk;
   $('#ph').innerHTML = '<h2>Φορτία</h2><div class="tabs" role="tablist">'
-    + '<button role="tab" data-kind="A" class="' + (k === 'A' ? 'on' : '') + '" title="Παλέτες που δεν μπήκαν ακόμη σε φορτίο' + (overdue('A') ? ' · κάτι περιμένει από προηγούμενη ημέρα' : '') + '">Άνοδος <b>' + waits('A') + '</b>' + (overdue('A') ? '<i></i>' : '') + '</button>'
-    + '<button role="tab" data-kind="K" class="' + (k === 'K' ? 'on' : '') + '" title="Παλέτες που δεν μπήκαν ακόμη σε φορτίο' + (overdue('K') ? ' · κάτι περιμένει από προηγούμενη ημέρα' : '') + '">Κάθοδος <b>' + waits('K') + '</b>' + (overdue('K') ? '<i></i>' : '') + '</button></div>'
+    + '<button role="tab" data-kind="A" class="' + (k === 'A' ? 'on' : '') + '" title="Παλέτες που δεν μπήκαν ακόμη σε φορτίο">Άνοδος <b>' + waits('A') + '</b></button>'
+    + '<button role="tab" data-kind="K" class="' + (k === 'K' ? 'on' : '') + '" title="Παλέτες που δεν μπήκαν ακόμη σε φορτίο">Κάθοδος <b>' + waits('K') + '</b></button></div>'
     + (bad ? '<span class="bad">Οι παλέτες δεν συμφωνούν</span>' : '')
     + (pick.length ? '<span class="selp" title="Όσα έχεις επιλέξει"><span><b>' + sum + '</b> ' + (sum === 1 ? 'παλέτα' : 'παλέτες') + ' · ' + pick.length + (pick.length === 1 ? ' γραμμή' : ' γραμμές') + '</span>' + (kb ? '<kbd>← →</kbd><kbd>Enter</kbd>' : '') + '<button data-unsel="1" aria-label="Καμία επιλογή">×</button></span>' : '')
     + (gone(k) || ui.past ? '<button class="lchip' + (ui.past ? ' on' : '') + '" data-past="1" aria-pressed="' + (ui.past ? 'true' : 'false') + '" title="Φορτία και παραγγελίες που η ημέρα τους πέρασε">Περασμένα' + (Math.floor(gone(k)) ? ' <b>' + Math.floor(gone(k)) + '</b>' : '') + '</button>' : '')
@@ -560,7 +557,7 @@ function render() { if (tipEl) tipEl.hidden = true; var k = S.kind, bad = check(
   /* a card per day; in it every load of that day, with one spine in its colour along all its lines */
   S.orders.forEach(function (o) { o.ships.forEach(function (s) { nowDone[s.id] = rest(s.id) === 0; }); });
   shown(k).forEach(function (o) {
-    if (o.day !== last) { var w = waits(k, o.day); lh += (last ? '</section>' : '') + '<section class="day"><h3 class="dayh' + (o.day < ui.today && w > 0 ? ' late' : '') + '"><span>' + dLong(o.day) + '</span><span class="sp"></span><b title="Παλέτες της ημέρας που δεν μπήκαν ακόμη σε φορτίο">' + w + '</b></h3>'; last = o.day; }
+    if (o.day !== last) { var w = waits(k, o.day); lh += (last ? '</section>' : '') + '<section class="day"><h3 class="dayh' + (o.day < ui.today ? ' past' : '') + '"><span>' + dLong(o.day) + '</span><span class="sp"></span><b title="Παλέτες της ημέρας που δεν μπήκαν ακόμη σε φορτίο">' + w + '</b></h3>'; last = o.day; }
     var tot = 0, rem = 0; o.ships.forEach(function (s) { tot += s.n; rem += Math.max(0, rest(s.id)); });
     lh += '<div class="ord' + (rem === 0 ? ' done' : '') + '" style="' + vars(o) + '"><div class="oh' + (rem === 0 ? ' done' : '') + '" data-order="' + o.id + '" title="' + esc('Παραγγελία ' + o.full + ': ' + pals(tot) + (rem < tot ? ', περιμένουν ' + rem : '')) + '"><span class="ref">' + (o.full.length > 4 ? '<i>' + esc(o.full.slice(0, -4)) + '</i>' : '') + esc(o.ref) + '</span><span class="sp"></span>'
       + '<span class="ot">' + (rem > 0 && rem < tot ? rem + '/' + tot : tot) + '</span>' + (untouched(o) ? '<span class="back" data-unsend="' + o.id + '" title="Εκτός πίνακα">×</span>' : '') + '</div>'
@@ -596,8 +593,9 @@ function render() { if (tipEl) tipEl.hidden = true; var k = S.kind, bad = check(
         return '<div class="ld' + (f.truck ? ' has' : '') + '"><span class="tile">' + IC.truck + '</span><span>' + esc(pl.join(' · ') || '—') + ' <small>' + total(f) + ' παλ. · ' + (f.local ? 'τοπικό · ' : '') + (f.truck ? esc(f.truck[0] + ' · ' + f.truck[1]) : 'χωρίς φορτηγό') + '</small></span></div>'; }).join(''); }
     wk += '<div class="wday"><h3>' + dLong(d) + '</h3><div class="cols"><div><div class="lbl">Κάθοδος</div>' + cell('K') + '</div><div><div class="lbl">Άνοδος</div>' + cell('A') + '</div></div></div>'; });
   $('#wkrows').innerHTML = wk;
-  $('#hx').innerHTML = '<em>Πρωτότυπο</em>' + Object.keys(SC).map(function (x) { return '<button data-scen="' + x + '" class="' + (x === scen ? 'on' : '') + '">' + SC[x].name + '</button>'; }).join('')
-    + '<em>Από έξω</em><button data-h="arrive"' + (ui.arrive.length ? '' : ' disabled style="opacity:.4"') + '>Νέα παραγγελία</button><button data-h="change">Παραγγελία +2</button><button data-h="less">Παραγγελία −3</button><button data-h="truck">Φορτηγό από το Εβδομαδιαίο</button><button data-h="tomorrow">Αύριο</button>'
+  /* the strip must read as a test tool, never as part of the board: the owner pressed «Αύριο» and asked why pallets and days turned red */
+  $('#hx').innerHTML = '<b class="tst">ΔΟΚΙΜΗ</b><em>όχι μέρος του πίνακα · σενάριο</em>' + Object.keys(SC).map(function (x) { return '<button data-scen="' + x + '" class="' + (x === scen ? 'on' : '') + '">' + SC[x].name + '</button>'; }).join('')
+    + '<em>Από έξω</em><button data-h="arrive"' + (ui.arrive.length ? '' : ' disabled style="opacity:.4"') + '>Νέα παραγγελία</button><button data-h="change">Παραγγελία +2</button><button data-h="less">Παραγγελία −3</button><button data-h="truck">Φορτηγό από το Εβδομαδιαίο</button><button data-h="tomorrow">Πέρασε μία ημέρα</button><em>σήμερα: ' + dShort(ui.today) + '</em>'
     + '<em>Εγγραφή</em><button data-h="fail" class="' + (ui.failNext ? 'on' : '') + '">Η επόμενη αποτυγχάνει</button><button data-h="slow" class="' + (ui.slow ? 'on' : '') + '">Αργή</button>'
     + '<span class="cnt">Κινήσεις <b id="moves">' + ui.moves + '</b></span>';
   status(); if (carry) relift(); if (kb) markKb(); }

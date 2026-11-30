@@ -47,7 +47,7 @@ const ok = (name, cond, detail) => { count++; if (!cond) fails++; console.log((c
   console.log('   1440×900, nothing built: ' + seenOrders + ' of ' + (await ev(() => document.querySelectorAll('#left .ord').length)) + ' loads and ' + seenRows + ' of ' + (await ev(() => document.querySelectorAll('#left .row').length)) + ' shipments are fully on the screen without scrolling');
   await shot('p-01-opens');
 
-  // ---------- only what he sends is on the board; what is left from last week is there, in red; nothing else is red
+  // ---------- only what he sends is on the board; what is left from last week is there, in ink under a grey day; nothing is red
   const outside = () => ev(() => { const b = document.querySelector('.outh b'); return b ? +b.textContent : 0; }), onBoard = () => ev(() => document.querySelectorAll('#left .ord').length);
   ok('two loads of the week are not on the board: one quiet line says so', (await outside()) === 2);
   await page.click('.outh'); await page.click('.orow'); await page.waitForTimeout(100);
@@ -56,10 +56,12 @@ const ok = (name, cond, detail) => { count++; if (!cond) fails++; console.log((c
   ok('the × on a load with nothing placed sends it back out', (await outside()) === 2 && (await onBoard()) === 10);
   await page.click('[data-h="arrive"]'); await page.waitForTimeout(100);
   ok('a new load from outside does not land on the board by itself: it waits outside (3), and nothing on the board moved', (await outside()) === 3 && (await onBoard()) === 10);
-  const red = () => ev(() => ({ rows: [...document.querySelectorAll('#left .row.late')].map((r) => r.querySelector('.nm').textContent), days: document.querySelectorAll('#left .dayh.late').length, dot: !!document.querySelector('.tabs .on i'),
-    other: [...document.querySelectorAll('.panel *')].filter((e) => !e.closest('.late') && !e.closest('.tabs') && getComputedStyle(e).color === 'rgb(201, 42, 49)').length }));
+  // what waits from a past day: the lines in ink under a day whose name is stepped back in grey; nothing on the board is red (owner 30/11: «δεν μου άρεσε αυτό με το κόκκινο»)
+  const red = () => ev(() => ({ rows: [...document.querySelectorAll('#left .dayh.past')].flatMap((h) => [...h.parentNode.querySelectorAll('.row:not(.done)')].map((r) => r.querySelector('.nm').textContent)), days: document.querySelectorAll('#left .dayh.past').length,
+    grey: [...document.querySelectorAll('#left .dayh.past')].every((h) => getComputedStyle(h).color === 'rgb(102, 104, 115)'), ink: [...document.querySelectorAll('#left .dayh.past')].every((h) => [...h.parentNode.querySelectorAll('.row:not(.done) .n b')].every((b) => getComputedStyle(b).color === 'rgb(0, 0, 16)')),
+    anyRed: [...document.querySelectorAll('.panel *')].filter((e) => getComputedStyle(e).color === 'rgb(201, 42, 49)' || getComputedStyle(e).backgroundColor === 'rgb(201, 42, 49)').length }));
   let r0 = await red();
-  ok('what is left from last week is on the board under its own day, in red, and the tab carries a red dot; nothing else is red', r0.rows.join() === 'Kiato Pack' && r0.days === 1 && r0.dot && r0.other === 0, r0);
+  ok('what is left from last week is on the board under its own day: the day\'s name steps back in grey, the line keeps its ink, and nothing on the board is red', r0.rows.join() === 'Kiato Pack' && r0.days === 1 && r0.grey && r0.ink && r0.anyRed === 0, r0);
   await scen('W');
 
   // ---------- the real Wednesday, one line at a time: 32 · 31 · 32 · 14 · 10 · 1 on Wednesday and 6 held under Thursday
@@ -71,7 +73,7 @@ const ok = (name, cond, detail) => { count++; if (!cond) fails++; console.log((c
   ok('in a frame each line carries the reference of its load, in the colour that load has on the left', (await ev((f) => [...document.querySelectorAll('.frame[data-frame="' + f + '"] .row')].every((r) => { const o = document.querySelector('#left .row[data-ship="' + r.dataset.ship + '"]').closest('.ord'); return getComputedStyle(r.querySelector('.rf')).color === getComputedStyle(o.querySelector('.oh .ref')).color && r.querySelector('.rf').textContent === '-' + o.querySelector('.oh .ref').textContent.slice(-4); }), F1)));
   await drag(L(a26), SLOT(W)); const F2 = await frameOf(a26); const a15 = await ship('7104', 'Argos Pack'); await drag(L(a15), FR(F2));
   const over = await ev((f) => { const t = document.querySelector('.frame[data-frame="' + f + '"] .tot'); return { text: t.textContent, col: getComputedStyle(t).color }; }, F2);
-  ok('over the truck it is said in amber, with how many too many («41+8»), and never refused; red is kept for what has no plan', (await tot(F2)) === 41 && over.text === '41+8' && over.col === AMBER, over);
+  ok('over the truck it is said in amber, with how many too many («41+8»), and never refused', (await tot(F2)) === 41 && over.text === '41+8' && over.col === AMBER, over);
   await shot('p-02-over-33');
   await typeN(F2, a15, 5);
   let pn = await leftN(a15);
@@ -149,7 +151,7 @@ const ok = (name, cond, detail) => { count++; if (!cond) fails++; console.log((c
   // ---------- the next day: only what has no plan shouts; a day that has passed says so
   await scen('W'); await drag(L(await ship('7101', 'Argos Pack')), SLOT(W)); await page.click('[data-h="tomorrow"]'); await page.waitForTimeout(100);
   r0 = await red();
-  ok('the next day: every line of Wednesday that is in no load is red (10, and the one from last week), what was placed stays quiet', r0.rows.length === 11 && r0.days === 2 && r0.dot && !(await ev((id) => document.querySelector('#left .row[data-ship="' + id + '"]').classList.contains('late'), await ship('7101', 'Argos Pack'))), r0);
+  ok('the next day: every line of Wednesday that is in no load is still there in ink (10, and the one from last week) under days stepped back in grey; nothing turned red', r0.rows.length === 11 && r0.days === 2 && r0.grey && r0.ink && r0.anyRed === 0, r0);
   ok('on the right, the day that has passed steps back (grey); it is still there, and a load can still be written under it', (await ev(() => { const d = document.querySelector('.rday.past'); return !!d && getComputedStyle(d).color === 'rgb(102, 104, 115)' && !!d.querySelector('[data-slot]'); })));
   ok('the load he built yesterday has left the board by itself: its day has passed and nothing on it asks for him', (await ev(() => document.querySelectorAll('.frame[data-frame]').length)) === 0 && (await ev(() => (document.querySelector('[data-past]') || {}).textContent)) === 'Περασμένα 1');
   await page.click('[data-past]'); await page.waitForTimeout(80);
@@ -447,17 +449,17 @@ const ok = (name, cond, detail) => { count++; if (!cond) fails++; console.log((c
     ok('today nothing has left: three loads on the board and no «Περασμένα»', (await onRight()) === 1 + 1 + 1 && (await door()) === '');
     await page.click('[data-h="tomorrow"]'); await page.waitForTimeout(80);
     ok('the next day, the load of yesterday has left by itself and so has its order (all of it was placed): one word in the head says where they are, «Περασμένα 1»', (await ev((f) => !document.querySelector('.frame[data-frame="' + f + '"]'), FW)) && !(await ordersLeft()).includes('7101') && (await door()) === 'Περασμένα 1', [await ordersLeft(), await door()]);
-    ok('what still waits has NOT left: the other orders of Wednesday are there, in red', (await ordersLeft()).includes('7102') && (await ev(() => document.querySelectorAll('#left .row.late').length)) > 0);
+    ok('what still waits has NOT left: the other orders of Wednesday are there, in ink, under a day stepped back in grey', (await ordersLeft()).includes('7102') && (await ev(() => document.querySelectorAll('#left .dayh.past').length)) > 0 && (await ev(() => [...document.querySelectorAll('.panel *')].filter((e) => getComputedStyle(e).color === 'rgb(201, 42, 49)').length)) === 0);
     for (let i = 0; i < 4; i++) await page.click('[data-h="tomorrow"]'); await page.waitForTimeout(80);      // Monday 30/11: the office was away on Saturday and Sunday
     ok('Monday, after a weekend away: the loads of Saturday and Sunday are not piled on the board («Περασμένα 3»)', (await ev(([a, b]) => !document.querySelector('.frame[data-frame="' + a + '"]') && !document.querySelector('.frame[data-frame="' + b + '"]'), [FSA, FSU])) && (await door()) === 'Περασμένα 3', await door());
     await page.click('[data-past]'); await page.waitForTimeout(80);
     ok('one click on «Περασμένα» brings them back under their own days, stepped back in grey', (await ev(([a, b]) => { const x = document.querySelector('.frame[data-frame="' + a + '"]'), y = document.querySelector('.frame[data-frame="' + b + '"]'); return !!x && !!y && document.querySelectorAll('.rday.past').length >= 3; }, [FSA, FSU])));
     await typeN(FSA, sa, 15); await page.screenshot({ path: path.join(SHOTS, 'p-19-past-door.png') });
-    ok('he corrects there what really happened on Saturday (15 went, not 17): allowed, and the 2 that did not go wait again, in red', (await tot(FSA)) === 15 && (await rest(sa)) === 2 && (await lost()) === 0);
+    ok('he corrects there what really happened on Saturday (15 went, not 17): allowed, and the 2 that did not go wait again', (await tot(FSA)) === 15 && (await rest(sa)) === 2 && (await lost()) === 0);
     await page.click('[data-past]'); await page.waitForTimeout(80);
     ok('he closes «Περασμένα»: the load he has just corrected stays in front of him for the rest of the day; the others are away again', (await ev((f) => !!document.querySelector('.frame[data-frame="' + f + '"]'), FSA)) && (await ev((f) => !document.querySelector('.frame[data-frame="' + f + '"]'), FSU)) && (await door()) === 'Περασμένα 2', await door());
     await page.hover(L(sa)); await page.click(L(sa) + ' .x'); await page.waitForTimeout(100); await page.click('[data-h="tomorrow"]'); await page.waitForTimeout(80);
-    ok('the day after, with the 2 marked «δεν υπάρχουν», that load asks for nothing any more and has left; its order is still there only because two other lines of it still wait, in red', (await ev((f) => !document.querySelector('.frame[data-frame="' + f + '"]'), FSA)) && (await ordersLeft()).includes('7107') && (await rest(await ship('7107', 'Argos Pack'))) === 14, await ordersLeft()); }
+    ok('the day after, with the 2 marked «δεν υπάρχουν», that load asks for nothing any more and has left; its order is still there only because two other lines of it still wait', (await ev((f) => !document.querySelector('.frame[data-frame="' + f + '"]'), FSA)) && (await ordersLeft()).includes('7107') && (await rest(await ship('7107', 'Argos Pack'))) === 14, await ordersLeft()); }
   await scen('W'); { const b1 = await ship('7101', 'Argos Pack'); await drag(L(b1), SLOT(W)); const FB = await frameOf(b1); await page.click('[data-h="tomorrow"]'); await page.waitForTimeout(60); await page.click('[data-past]'); await page.waitForTimeout(60);
     await page.click('[data-h="fail"]'); await page.hover(IN(FB, b1)); await page.click(IN(FB, b1) + ' .x'); await page.waitForTimeout(60); await page.click('[data-past]'); await page.waitForTimeout(420);
     ok('a write fails on a correction of a past load, with «Περασμένα» closed again: the load that came back is in front of him, not restored out of sight', (await ev((f) => !!document.querySelector('.frame[data-frame="' + f + '"]'), FB)) && (await tot(FB)) === 26 && /Δεν γράφτηκε: Argos Pack -7101/.test(await msg()), await msg()); }
@@ -465,6 +467,15 @@ const ok = (name, cond, detail) => { count++; if (!cond) fails++; console.log((c
     await page.hover(FR(FA)); await page.click(FR(FA) + ' .add'); await page.waitForSelector('.addin'); await page.keyboard.type('Kiato Pack'); await page.keyboard.press('Enter'); await page.keyboard.type('4'); await page.keyboard.press('Enter'); await page.waitForTimeout(120);
     await page.click('[data-h="tomorrow"]'); await page.click('[data-h="tomorrow"]'); await page.waitForTimeout(80);
     ok('a load that holds a line without an order does not leave with its day: it stays under its day with its «!», until the line has an order', (await ev((f) => { const fr = document.querySelector('.frame[data-frame="' + f + '"]'); return !!fr && !!fr.querySelector('.row.free .nt'); }, FA))); }
+  // owner 30/11: «ίσως χρειάζεται να διορθώσουμε φορτία με διαφορετικά shipments»: on Monday a load of the weekend turns out to have carried other shipments than the ones he had written
+  await scen('W'); { const SAT = '2026-11-28', SUN = '2026-11-29', ai = await ship('7107', 'Aigio Fresh'), py = await ship('7108', 'Pyrgos Coop'), ar = await ship('7108', 'Argos Pack'), s9 = await ship('7109', 'Sparti Coop');
+    await drag(L(ai), SLOT(SAT)); const FS = await frameOf(ai); await drag(L(py), SLOT(SUN)); const FU = await frameOf(py); await drag(L(ar), FR(FU));      // written on Friday: Saturday = Aigio 17; Sunday = Pyrgos 21 + Argos 11
+    for (let i = 0; i < 5; i++) await page.click('[data-h="tomorrow"]'); await page.waitForTimeout(80); await page.click('[data-past]'); await page.waitForTimeout(80);      // Monday: he opens «Περασμένα»
+    await drag(IN(FU, ar), FR(FS)); await drag(L(s9), FR(FU)); await page.hover(IN(FS, ai)); await page.click(IN(FS, ai) + ' .x'); await page.waitForTimeout(110);
+    const fixd = await ev(([a, b]) => { const places = (id) => LB.S.frames.find((f) => f.id === id).items.map((it) => LB.S.orders.flatMap((o) => o.ships).find((s) => s.id === it.ship).place + ' ' + it.n).join(' + '); return [places(a), places(b)]; }, [FS, FU]);
+    ok('a past load is corrected to the shipments it really carried: a line moves from the Sunday load to the Saturday one, another line goes into Sunday, one comes out of Saturday; all of it as on a load of today', fixd[0] === 'Argos Pack 11' && fixd[1] === 'Pyrgos Coop 21 + Sparti Coop 2' && (await rest(ai)) === 17 && (await lost()) === 0, fixd);
+    await page.click('[data-past]'); await page.waitForTimeout(80);
+    ok('with «Περασμένα» closed again, both corrected loads are still in front of him for the rest of the day, and the line that came out waits in ink (not in red)', (await ev(([a, b]) => !!document.querySelector('.frame[data-frame="' + a + '"]') && !!document.querySelector('.frame[data-frame="' + b + '"]'), [FS, FU])) && (await ev((id) => getComputedStyle(document.querySelector('#left .row[data-ship="' + id + '"] .n b')).color, ai)) === 'rgb(0, 0, 16)'); }
 
   // ---------- what the fourth critic broke
   const ids = () => ev(() => LB.S.frames.map((f) => f.id));
