@@ -443,6 +443,9 @@ const _opsIsFuture=()=>_opsTgt()>localToday();
 // ISO timestamp for «now» on the viewed day: today = real now; a past day =
 // that date with the current wall-clock time (the minute is not a fact we
 // have, the day is).
+// T227: an order finished from its already-stamped points keeps the day they were stamped, not the day of the late
+// click (the VS chain moves the national load to «VS CD Date»). The latest point's day; null without a stamp.
+const _opsPtsDay=pts=>{ const d=pts.map(x=>x.fields['Completed At']).filter(Boolean).sort().pop(); return d?toLocalDate(d):null; };
 const _opsNowOnTgt=()=>{ const t=_opsTgt(); if(t===localToday()) return new Date().toISOString(); return new Date(t+'T'+new Date().toTimeString().slice(0,8)).toISOString(); };
 // The date input hands over an ISO string; fold it back to the keyword so the
 // segmented control lights the right button and the day words stay correct.
@@ -1524,6 +1527,8 @@ async function _opsStat(id,st,delay){
       try{ m=await _opsMarkStop(loads[0], delay?'Delayed':null, delay); }
       catch(e){ if(typeof logError==='function') logError(e,'daily-ops: single load stamp'); toast('Η σφραγίδα φόρτωσης ΔΕΝ γράφτηκε ('+_opsErrWord(e)+') — η παραγγελία έμεινε ως έχει','danger'); return; }
     } else if(delay&&!loads.length) _opsDelayNowhere('φόρτωσης');
+    // T227: several points, all stamped (the guard above): finish from them, on their day.
+    else if(loads.length>1){ OPS._expanded&&OPS._expanded.delete(id); return _opsStatFinal(id,st,m,_opsPtsDay(loads)); }
   }
   return _opsStatFinal(id,st,m);
 }
@@ -1546,12 +1551,12 @@ function _opsVsChainNote(ds){
   if(failed.includes('sync')) return 'Φορτώθηκε — ο συγχρονισμός δεν ολοκληρώθηκε· έλεγξε το Εβδομαδιαίο Εθνικών.'+tail;
   return 'Φορτώθηκε — δεν ενημερώθηκε: '+others.join(', ')+'.';
 }
-async function _opsStatFinal(id,st,stamped){ if(_opsBlockReadOnly()) return; try{
+async function _opsStatFinal(id,st,stamped,day){ if(_opsBlockReadOnly()) return; try{
   const r0=_opsFind(id);
   const patch={'Status':st};
   // VS: το «Σε μεταφορά» σφραγίζει την πραγματική ημέρα αναχώρησης από CD
   if(st==='In Transit'&&r0?.fields['Veroia Switch']&&r0?.fields['Direction']==='Export'&&!r0?.fields['VS CD Date']){
-    patch['VS CD Date']=_opsTgt();
+    patch['VS CD Date']=day||_opsTgt();
   }
   // Η αναβολή τελειώνει μόλις το φορτίο κινηθεί — αλλιώς το σήμα επιβιώνει για πάντα,
   // γιατί ΚΑΝΕΙΣ δεν καθάριζε ποτέ το πεδίο. Η πληροφορία ΔΕΝ χάνεται: κάθε PATCH
@@ -1585,14 +1590,14 @@ async function _opsDel(id,perf,delay){
   // Multi: το κουμπί της σύνοψης ΔΕΝ δηλώνει — ανοίγει τα σημεία (owner 26/8).
   if(dels.length>1&&dels.some(x=>!x.fields['Performance'])){ if(!OPS._expanded?.has(id)) _opsToggleStops(id); return; }
   // T227: every point stamped, the order still open: it closes with the points' result, as _opsMarkStopUI would.
-  if(dels.length>1) perf=dels.some(x=>x.fields['Performance']==='Delayed')?'Delayed':'On Time';
+  if(dels.length>1){ OPS._expanded&&OPS._expanded.delete(id); return _opsDelFinal(id,dels.some(x=>x.fields['Performance']==='Delayed')?'Delayed':'On Time',null,_opsPtsDay(dels)); }
   // Same rule as _opsStat: no stamp, no Delivered (audit 11/9: 282/302/308).
   let m=null;
   if(dels.length===1){ try{ m=await _opsMarkStop(dels[0], perf, delay); }catch(e){ if(typeof logError==='function') logError(e,'daily-ops: single delivery stamp'); toast('Η σφραγίδα παράδοσης ΔΕΝ γράφτηκε ('+_opsErrWord(e)+') — η παραγγελία έμεινε ως έχει','danger'); return; } }
   if(!dels.length&&delay) _opsDelayNowhere('παράδοσης');
   return _opsDelFinal(id,perf,m);
 }
-async function _opsDelFinal(id,perf,stamped){ if(_opsBlockReadOnly()) return; const d=_opsTgt();
+async function _opsDelFinal(id,perf,stamped,day){ if(_opsBlockReadOnly()) return; const d=day||_opsTgt();
   // Ίδιος λόγος με το _opsStat: παραδομένη παραγγελία δεν είναι «αναβεβλημένη».
   const _r0=OPS.intl.find(x=>x.id===id);
   const _p={'Status':'Delivered','Delivery Performance':perf,'Actual Delivery Date':d};
@@ -1883,13 +1888,13 @@ function _opsPrint() {
 async function _opsOvAct(id,perf='Delayed',delay=null){
   const dels=_opsStopsOf(id,'Unloading');
   if(dels.length>1&&dels.some(x=>!x.fields['Performance'])){ if(!OPS._expanded?.has(id)) _opsToggleStops(id); return; }
-  if(dels.length>1) perf=dels.some(x=>x.fields['Performance']==='Delayed')?'Delayed':'On Time';   // T227, as _opsDel
+  if(dels.length>1){ OPS._expanded&&OPS._expanded.delete(id); return _opsOvActFinal(id,dels.some(x=>x.fields['Performance']==='Delayed')?'Delayed':'On Time',null,_opsPtsDay(dels)); }   // T227, as _opsDel
   let m=null;
   if(dels.length===1){ try{ m=await _opsMarkStop(dels[0], perf, delay); }catch(e){ if(typeof logError==='function') logError(e,'daily-ops: overdue stamp'); toast('Η σφραγίδα παράδοσης ΔΕΝ γράφτηκε ('+_opsErrWord(e)+') — η παραγγελία έμεινε ως έχει','danger'); return; } }
   if(!dels.length&&delay) _opsDelayNowhere('παράδοσης');
   return _opsOvActFinal(id,perf,m);
 }
-async function _opsOvActFinal(id,perf='Delayed',stamped=null){ if(_opsBlockReadOnly()) return; const d=localToday();
+async function _opsOvActFinal(id,perf='Delayed',stamped=null,day=null){ if(_opsBlockReadOnly()) return; const d=day||localToday();
   // Ίδιο καθάρισμα με το _opsDel — η καθυστερημένη κλείνει κι αυτή τον κύκλο.
   const _ov=OPS.overdue.find(x=>x.id===id);
   const _p={'Status':'Delivered','Delivery Performance':perf,'Actual Delivery Date':d};

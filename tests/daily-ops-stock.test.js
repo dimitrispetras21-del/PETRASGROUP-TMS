@@ -51,7 +51,8 @@ function fixtures() {
 function load(extra = {}) {
   const fx = fixtures();
   if (extra.day) fx.day.push(...extra.day);
-  if (extra.ovL) fx.ovL.push(...extra.ovL);   // T226: an order in today's list AND the overdue loadings
+  if (extra.ovL) fx.ovL.push(...extra.ovL);
+  if (extra.ov) fx.ov.push(...extra.ov);   // T227: an overdue delivery   // T226: an order in today's list AND the overdue loadings
   // extra.stops: ORDER STOPS records (their order must list them in 'ORDER STOPS');
   // extra.exps: exports answering the pair-inherit query; S.refuse(table, id, fields) → an Error to throw.
   const stops = extra.stops || [], exps = extra.exps || [];
@@ -390,4 +391,35 @@ test('T227: «Καθυστέρηση» on a row with several points still opens 
   const { ctx, S } = load({ day: [o], stops });
   await ctx.renderDailyOps();
   assert.ok(/class="do-late-btn" onclick="event.stopPropagation\(\);_opsToggleStops\('recT227X0000000L'\)"/.test(rowText(S.content.innerHTML, X)), rowText(S.content.innerHTML, X));
+});
+
+test('T227: an overdue delivery, every point stamped: «Παραδόθηκε» closes it with the points\' result, on their day', async () => {
+  const { X, o, stops } = t227('Unloading', ['Delayed', 'On Time'], { 'Delivery DateTime': dayOff(-2) });
+  stops.forEach(x => { x.fields['Completed At'] = dayOff(-2) + 'T09:00:00.000Z'; });
+  const { ctx, S } = load({ ov: [o], stops });
+  await ctx.renderDailyOps();
+  assert.ok(ctx.OPS.overdue.some(r => r.id === X), 'X is in the overdue deliveries');
+  await ctx._opsOvAct(X, 'On Time');
+  assert.deepStrictEqual(S.patches.map(p => p.t + ':' + p.id), ['tblO:' + X], 'one write, the order');
+  assert.strictEqual(S.patches[0].f['Delivery Performance'], 'Delayed');
+  assert.strictEqual(S.patches[0].f['Actual Delivery Date'], dayOff(-2), 'the day the points were stamped, not today');
+});
+
+test('T227: a Veroia Switch export finished from points stamped yesterday gets yesterday as «VS CD Date»', async () => {
+  const { X, o, stops } = t227('Loading', ['On Time', 'On Time'], { 'Veroia Switch': true, 'Loading DateTime': dayOff(-1) });
+  stops.forEach(x => { x.fields['Completed At'] = dayOff(-1) + 'T08:00:00.000Z'; });
+  const { ctx, S } = load({ ovL: [o], stops });
+  await ctx.renderDailyOps();
+  await ctx._opsStat(X, 'In Transit');
+  assert.strictEqual(S.patches.length, 1, JSON.stringify(S.patches));
+  assert.strictEqual(S.patches[0].f.Status, 'In Transit');
+  assert.strictEqual(S.patches[0].f['VS CD Date'], dayOff(-1), 'the points\' day; the VS chain moves the national load to it');
+});
+
+test('T227: a lot with several intake points keeps «Παραλαβή (καθυστέρηση)» opening the points', async () => {
+  const { X, o, stops } = t227('Unloading', ['On Time', 'On Time'], { Direction: 'Import', 'Own Stock Lot': 'recSTOCKLOT1', 'Is Partner Trip': true, Partner: ['recPRT1'], Truck: undefined });
+  const { ctx, S } = load({ day: [o], stops });
+  await ctx.renderDailyOps();
+  const row = rowText(S.content.innerHTML, X);
+  assert.ok(/class="do-late-btn do-2l" onclick="event\.stopPropagation\(\);_opsToggleStops\('recT227X0000000U'\)"/.test(row), row);
 });
