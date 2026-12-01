@@ -216,6 +216,12 @@ async function openApp(browser, origin, opts = {}) {
       if (status >= 400) PLANNED.set(req.url(), [...new Set((PLANNED.get(req.url()) || []).concat(status))]);
       return route.fulfill({ status, contentType: 'application/json', headers: cors, body: JSON.stringify(ans) });
     }
+    // POST /changes (core/fresh-on-return.js): the Worker's «nothing new» answer, counted in S.changes, kept out of
+    // S.facade. The facade's {ok:true} has no `latest`: the app logs «changes: answer 200», a console error every run.
+    if (m === 'POST' && u.pathname === '/changes') {
+      S.changes = (S.changes || 0) + 1;
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ latest: 0, tables: {}, n: 0, more: false }) });
+    }
     const tid = (u.pathname.match(/\/v0\/[^/]+\/([A-Za-z0-9]+)/) || [])[1];
     // opts.facade {'<M> <facade table id>': async (entry, S) => [status, body]}: a scenario that judges a facade write
     // (owner 25/11: «+ Νέος οδηγός» in «Ανάθεση» POSTs DRIVERS) keeps its raw body in S.facade, the table of that write
