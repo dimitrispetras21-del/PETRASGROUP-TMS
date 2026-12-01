@@ -360,39 +360,42 @@ function navigate(page) {
   // deploy, a stale service worker) leaves its render function undefined, so
   // the call below threw a ReferenceError and the page stayed blank with no
   // word. Say so, offer a reload, and log it once per page and session.
+  // T210: what the page's renderer returns (a promise for the async ones), so the top bar's «Ενημερώθηκε» is
+  // stamped when the page's read ends, never before it (core/fresh-on-return.js tmsFreshRead).
+  let _read;
   try {
   switch (page) {
     // Planning
-    case 'dashboard':      renderDashboard();            break;
-    case 'weekly_intl':    renderWeeklyIntl(); break;
-    case 'weekly_natl':    renderWeeklyNatl();       break;
-    case 'daily_ops':      renderDailyOps();                                      break;
-    case 'daily_ramp':     renderDailyRamp(); break;
+    case 'dashboard':      _read = renderDashboard();            break;
+    case 'weekly_intl':    _read = renderWeeklyIntl(); break;
+    case 'weekly_natl':    _read = renderWeeklyNatl();       break;
+    case 'daily_ops':      _read = renderDailyOps();                                      break;
+    case 'daily_ramp':     _read = renderDailyRamp(); break;
     // Orders
-    case 'orders':         renderOrders();                break;
-    case 'locations':      renderLocations();                                     break;
+    case 'orders':         _read = renderOrders();                break;
+    case 'locations':      _read = renderLocations();                                     break;
     // Clients & Partners
-    case 'clients':        renderEntity('clients');       break;
-    case 'partners':       renderEntity('partners');      break;
-    case 'pallet_ledger':  renderPalletLedger();          break;
+    case 'clients':        _read = renderEntity('clients');       break;
+    case 'partners':       _read = renderEntity('partners');      break;
+    case 'pallet_ledger':  _read = renderPalletLedger();          break;
     // Maintenance
-    case 'maint_dash':     renderMaintDash();       break;
-    case 'maint_req':      renderMaintRequests();   break;
-    case 'maint_expiry':   renderExpiryAlerts();    break;
-    case 'maint_svc':      renderServiceRecords();  break;
-    case 'maint_trucks':   renderTrucksHistory();   break;
-    case 'maint_trailers': renderTrailersHistory(); break;
-    case 'workshops':      renderEntity('workshops'); break;
-    case 'trucks':         renderEntity('trucks');        break;
-    case 'trailers':       renderEntity('trailers');      break;
+    case 'maint_dash':     _read = renderMaintDash();       break;
+    case 'maint_req':      _read = renderMaintRequests();   break;
+    case 'maint_expiry':   _read = renderExpiryAlerts();    break;
+    case 'maint_svc':      _read = renderServiceRecords();  break;
+    case 'maint_trucks':   _read = renderTrucksHistory();   break;
+    case 'maint_trailers': _read = renderTrailersHistory(); break;
+    case 'workshops':      _read = renderEntity('workshops'); break;
+    case 'trucks':         _read = renderEntity('trucks');        break;
+    case 'trailers':       _read = renderEntity('trailers');      break;
     // Drivers
-    case 'drivers':        renderEntity('drivers');       break;
+    case 'drivers':        _read = renderEntity('drivers');       break;
     // Gate on ONE key (spec 5/9 §4): costs. owner/accountant 'full',
     // management 'view' — all three may open it; the Worker decides writes.
     // dispatcher has costs:'none' and never sees driver money.
-    case 'payroll':        renderPayroll();                                   break;
+    case 'payroll':        _read = renderPayroll();                                   break;
     // Same gate note as payroll above — perm 'costs', not the section's 'orders'.
-    case 'expenses':       renderExpenses();                                  break;
+    case 'expenses':       _read = renderExpenses();                                  break;
     // Costs
     // Not in NAV — reachable only via ?page= or a stale bookmark. See
     // docs/design/DEEP_AUDIT_2026-08-04/costs.md CO-1. Blocked on the
@@ -402,16 +405,16 @@ function navigate(page) {
       today: 'Δεν υπάρχει συγκεντρωτική εικόνα κόστους. Η σελίδα δεν εμφανίζεται στο μενού — φτάνεις εδώ από παλιό σύνδεσμο.',
       eta: 'Εξαρτάται από τα Κόστη Δρομολογίων, που με τη σειρά τους περιμένουν τον πίνακα TRIP_COSTS.',
     }); break;
-    case 'costs':          renderTripPnl();                                   break;
+    case 'costs':          _read = renderTripPnl();                                   break;
     case 'pl':             c.innerHTML = showComingSoon('Κερδοφορία', {
       icon: 'trending_up',
       today: 'Ο τζίρος φαίνεται στην Τιμολόγηση και στο CEO Dashboard. Το περιθώριο δεν υπολογίζεται πουθενά, γιατί λείπει η πλευρά του κόστους.',
       eta: 'Χρειάζεται πρώτα τα Κόστη Δρομολογίων. Έσοδα χωρίς κόστη δεν είναι κερδοφορία.',
     });      break;
     // CEO
-    case 'ceo_dashboard':  renderCEODashboard();                                  break;
+    case 'ceo_dashboard':  _read = renderCEODashboard();                                  break;
     // HR
-    case 'performance':    renderPerformance();                                   break;
+    case 'performance':    _read = renderPerformance();                                   break;
     // Settings
     case 'settings':
       if (can('settings') !== 'full') { c.innerHTML = showAccessDenied(); break; }
@@ -423,32 +426,32 @@ function navigate(page) {
       break;
     case 'trash':
       if (can('settings') !== 'full') { c.innerHTML = showAccessDenied(); break; }
-      renderTrashViewer();
+      _read = renderTrashViewer();
       break;
     case 'error_log':
       // AD-3: αυτό ήταν το ΜΟΝΟ route του Admin χωρίς gate, ανάμεσα σε
       // settings/trash/metrics_audit που όλα ελέγχουν. Το Error Log δείχνει
       // stack traces, ονόματα πεδίων και περιεχόμενο αιτημάτων.
       if (can('settings') !== 'full') { c.innerHTML = showAccessDenied(); break; }
-      renderErrorLog();
+      _read = renderErrorLog();
       break;
     case 'metrics_audit':
       // MA-4: ήταν σε can('settings'), που το έχει ΚΑΙ το management — ενώ η
       // απόφαση ήταν owner-only. Δείχνει κάθε μέτρηση της επιχείρησης, τζίρο
       // και ανοιχτά υπόλοιπα, μαζί.
       if ((typeof ROLE !== 'undefined' ? ROLE : '') !== 'owner') { c.innerHTML = showAccessDenied(); break; }
-      renderMetricsAudit();
+      _read = renderMetricsAudit();
       break;
     case 'notifications':
       // No can() gate: every role has a bell, and the page lists only that
       // user's own alerts (built by _refreshNotifs from the same reads).
-      renderNotifications();
+      _read = renderNotifications();
       break;
     case 'audit_trail':
       // No can() gate here on purpose: the trail spans every table, so it is
       // not expressible in the per-section PERMS model. The module checks the
       // role itself, and the SERVER is the real boundary (owner + management).
-      renderAuditTrail();
+      _read = renderAuditTrail();
       break;
     default:
       // Unknown route: say so, and show the id as EVIDENCE rather than as a
@@ -465,7 +468,9 @@ function navigate(page) {
     c.innerHTML = showError(`Η σελίδα «${label}» δεν φόρτωσε σωστά: λείπει ένα αρχείο της εφαρμογής. Κάνε ανανέωση με Ctrl+Shift+R· αν μένει, το σφάλμα έχει καταγραφεί.`);
     window._routerMissLogged = window._routerMissLogged || {};
     if (!window._routerMissLogged[page] && typeof logError === 'function') { window._routerMissLogged[page] = true; logError(e, 'router: page module missing: ' + page); }
+    _read = Promise.reject(e);   // the page did not load: the top bar must not say «Ενημερώθηκε»
   }
+  if (typeof tmsFreshRead === 'function') tmsFreshRead(_read);
 
   // Inject footer after page renders (delay for async renderers)
   setTimeout(() => {
