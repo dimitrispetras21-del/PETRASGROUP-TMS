@@ -1532,11 +1532,13 @@ async function scnJoin(browser, origin) {
   const grp = await openMenu(page, 'recWiI014');
   const labels = grp.items.map(i => i.label);
   ok(scn, 'the board no longer offers «Groupage εισαγωγών…» / «Groupage εξαγωγών…»', !labels.some(l => /^Groupage (εισαγωγών|εξαγωγών)…$/.test(l)), labels);
-  ok(scn, 'a groupage (I014+I015) offers «Άνοιγμα στη φόρμα»', labels.includes('Άνοιγμα στη φόρμα'), labels);
+  // The handler too: with the form switched off the same label is drawn disabled, with no handler.
+  const open = grp.items.find(i => i.label === 'Άνοιγμα στη φόρμα') || {};
+  ok(scn, 'a groupage (I014+I015) offers «Άνοιγμα στη φόρμα», enabled (_wiGroupOpen)', /^_wiGroupOpen\(\d+\)$/.test(open.onclick || ''), { labels, onclick: open.onclick || null });
   await page.keyboard.press('Escape'); await page.waitForTimeout(150);
   const one = await openMenu(page, 'recWiE007');
   const make = one.items.find(i => i.label === 'Κάν\' το groupage') || {};
-  ok(scn, 'a single load (E007) offers «Κάν\' το groupage», which opens the form with E007 first', /_wiGroupForm\('recWiE007',false,true\)/.test(make.onclick || ''), { label: make.label || null, onclick: make.onclick || null });
+  ok(scn, 'a single load (E007) offers «Κάν\' το groupage», its handler names E007 first (_wiGroupForm; run in tests/wi-weekly-doors.test.js)', /_wiGroupForm\('recWiE007',false,true\)/.test(make.onclick || ''), { label: make.label || null, onclick: make.onclick || null });
   await page.context().close();
 }
 
@@ -2078,7 +2080,7 @@ async function scnMenu(browser, origin) {
       ok(scn, 'groupage ×3: one «▸» line per member (box icon + chevron), each with its own «Άνοιγμα παραγγελίας»', mem.length === 3 && mem.every(i => i.icon)
         && memberSubs.length === 3 && memberSubs.every(s => /^Άνοιγμα παραγγελίας/.test((s.items[0] || {}).label || '')), { mem, subs: memberSubs.map(s => s.items.map(i => i.label)) });
       // «Groupage εξαγωγών…» left the board with PR #322 (owner 15/11, decision 3): a groupage opens in the form.
-      ok(scn, 'relabels: «Άνοιγμα στη φόρμα», «Εκτύπωση / WhatsApp…»', top.some(i => /^Άνοιγμα στη φόρμα$/.test(i.label)) && top.concat(subItems).some(i => /^Εκτύπωση \/ WhatsApp/.test(i.label)), top.map(i => i.label));
+      ok(scn, 'relabels: «Άνοιγμα στη φόρμα», «Εκτύπωση / WhatsApp…»', top.some(i => /^Άνοιγμα στη φόρμα$/.test(i.label) && /^_wiGroupOpen\(\d+\)$/.test(i.onclick || '')) && top.concat(subItems).some(i => /^Εκτύπωση \/ WhatsApp/.test(i.label)), top.map(i => i.label));
     }
     await page.keyboard.press('Escape'); await page.waitForTimeout(150);
     if (m.how === 'plane') {
@@ -2788,8 +2790,10 @@ async function scnKeys(browser, origin) {
   ok('keys', 'with the command palette open nothing acts', (await st()).focus === f0);
   await page.evaluate(() => { const p = document.getElementById('cmdk-overlay'); if (p) { p.style.display = 'none'; if (p.dataset.rig) p.remove(); } });
   // Weekly National's menu and the arrow keys: since national v5 went on for everyone (28537f32, 28/10, WN_V5 'on')
-  // the old board with its ⋯ (.wk-more-t) is never drawn. v5's ✈ menu (role=menu, ← / → change no week, Esc
-  // closes it) is checked in its own rig, tests/critics/wn5-board-rig.js, against a /plan/board this rig does not stub.
+  // the old board with its ⋯ (.wk-more-t) is never drawn. v5's ✈ menu (role=menu, → under it changes no week, Esc
+  // closes it; ← is checked inside a submenu) is checked in its own rig, tests/critics/wn5-board-rig.js, against a
+  // /plan/board this rig does not stub. The old board stays in the code as the rollback (config.js WN_V5 'pilot'/'off'):
+  // no rig drives its keys any more; the shared wk-more key handling is still checked through «Προβολή» above.
   // Off the page: a v4 key must never act on another page.
   await page.evaluate(() => navigate('dashboard')); await page.waitForTimeout(1200);
   const errs0 = S.pageErrors.length;
