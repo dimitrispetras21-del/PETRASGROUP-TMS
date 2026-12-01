@@ -440,12 +440,12 @@ const _opsTgt=()=>OPS.date==='today'?localToday():OPS.date==='tomorrow'?localTom
 // stamps the VIEWED day (not today), otherwise a Monday click would claim a
 // Saturday delivery happened on Monday.
 const _opsIsFuture=()=>_opsTgt()>localToday();
-// ISO timestamp for «now» on the viewed day: today = real now; a past day =
-// that date with the current wall-clock time (the minute is not a fact we
-// have, the day is).
 // T227: an order finished from its already-stamped points keeps the day they were stamped, not the day of the late
 // click (the VS chain moves the national load to «VS CD Date»). The latest point's day; null without a stamp.
 const _opsPtsDay=pts=>{ const d=pts.map(x=>x.fields['Completed At']).filter(Boolean).sort().pop(); return d?toLocalDate(d):null; };
+// ISO timestamp for «now» on the viewed day: today = real now; a past day =
+// that date with the current wall-clock time (the minute is not a fact we
+// have, the day is).
 const _opsNowOnTgt=()=>{ const t=_opsTgt(); if(t===localToday()) return new Date().toISOString(); return new Date(t+'T'+new Date().toTimeString().slice(0,8)).toISOString(); };
 // The date input hands over an ISO string; fold it back to the keyword so the
 // segmented control lights the right button and the day words stay correct.

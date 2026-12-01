@@ -51,8 +51,8 @@ function fixtures() {
 function load(extra = {}) {
   const fx = fixtures();
   if (extra.day) fx.day.push(...extra.day);
-  if (extra.ovL) fx.ovL.push(...extra.ovL);
-  if (extra.ov) fx.ov.push(...extra.ov);   // T227: an overdue delivery   // T226: an order in today's list AND the overdue loadings
+  if (extra.ovL) fx.ovL.push(...extra.ovL);   // T226: an order in today's list AND the overdue loadings
+  if (extra.ov) fx.ov.push(...extra.ov);   // T227: an overdue delivery
   // extra.stops: ORDER STOPS records (their order must list them in 'ORDER STOPS');
   // extra.exps: exports answering the pair-inherit query; S.refuse(table, id, fields) → an Error to throw.
   const stops = extra.stops || [], exps = extra.exps || [];
@@ -422,4 +422,26 @@ test('T227: a lot with several intake points keeps «Παραλαβή (καθυ�
   await ctx.renderDailyOps();
   const row = rowText(S.content.innerHTML, X);
   assert.ok(/class="do-late-btn do-2l" onclick="event\.stopPropagation\(\);_opsToggleStops\('recT227X0000000U'\)"/.test(row), row);
+});
+
+test('T227: a delivery finished from points stamped yesterday writes yesterday as «Actual Delivery Date»', async () => {
+  const { X, o, stops } = t227('Unloading', ['On Time', 'On Time']);
+  stops.forEach(x => { x.fields['Completed At'] = dayOff(-1) + 'T09:00:00.000Z'; });
+  const { ctx, S } = load({ day: [o], stops });
+  await ctx.renderDailyOps();
+  await ctx._opsDel(X, 'On Time');
+  assert.strictEqual(S.patches[0].f['Actual Delivery Date'], dayOff(-1));
+});
+
+test('T227: points stamped on different days: the finish takes the latest; the opened points close', async () => {
+  const { X, o, stops } = t227('Loading', ['On Time', 'On Time'], { 'Veroia Switch': true, 'Loading DateTime': dayOff(-3) });
+  stops[0].fields['Completed At'] = dayOff(-1) + 'T08:00:00.000Z';
+  stops[1].fields['Completed At'] = dayOff(-3) + 'T08:00:00.000Z';
+  const { ctx, S } = load({ ovL: [o], stops });
+  await ctx.renderDailyOps();
+  ctx._opsToggleStops(X);
+  assert.ok(ctx.OPS._expanded && ctx.OPS._expanded.has(X), 'the points are open before the click');
+  await ctx._opsStat(X, 'In Transit');
+  assert.strictEqual(S.patches[0].f['VS CD Date'], dayOff(-1), 'the latest point\'s day');
+  assert.ok(!ctx.OPS._expanded.has(X), 'the finished row does not stay open');
 });
