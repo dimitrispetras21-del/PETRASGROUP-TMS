@@ -79,6 +79,10 @@ const PAGE_TABLES = {
 const REF_T = { clients: true, partners: true, locations: true, trucks: true, trailers: true, drivers: true };
 
 let _drawnAt = 0;            // when the current page was last drawn (navigate, or a refresh here)
+// T210: navigate() stamps a draw BEFORE the page reads (tmsFreshDrawn drops the cache first), so «Ενημερώθηκε» waits
+// for tmsFreshRead: 'reading' says nothing, 'failed' says the read failed. _readSeq ties an answer to its own draw.
+let _readState = 'ok', _readSeq = 0, _readSlow = false, _readT = null;
+const READ_SLOW_MS = 3000;   // a read still running after this says «Φόρτωση… · ↻», so ↻ is there while it stalls
 let _hiddenAt = 0;           // when the tab was last hidden
 let _refAt = Date.now();     // the page load read the reference lists (preload + its one revalidate)
 let _running = false;
@@ -139,6 +143,12 @@ function _label() {
       : 'Άλλος χρήστης άλλαξε δεδομένα αυτής της σελίδας· θα ανανεωθεί μόλις σταματήσεις · πάτησε για ανανέωση τώρα';
     return;
   }
+  if (_readState === 'reading') {   // T210: no time before the data
+    b.textContent = _readSlow ? 'Φόρτωση… · ↻' : '';
+    b.title = _readSlow ? 'Η σελίδα διαβάζει ακόμα τα δεδομένα της · πάτησε για ξανά' : '';
+    return;
+  }
+  if (_readState === 'failed') { b.textContent = 'Δεν φορτώθηκε · ↻'; b.title = 'Η σελίδα δεν διάβασε τα δεδομένα της · πάτησε για ξανά'; return; }
   if (_pending) {
     b.textContent = 'Δεδομένα από ' + _hhmm(_drawnAt) + ' · ↻';
     b.title = 'Θα ανανεωθούν μόλις τελειώσεις με τη φόρμα ή την αναζήτηση · πάτησε για ανανέωση τώρα';
@@ -159,7 +169,36 @@ function tmsFreshDrawn() {
   _pendingN = 0;
   _returnOwed = false;
   if (_pendingT) { clearTimeout(_pendingT); _pendingT = null; }
+  _readSeq++;
+  _readState = 'reading';
+  _readSlow = false;
+  if (_readT) clearTimeout(_readT);
+  const seq = _readSeq;
+  _readT = setTimeout(() => { _readT = null; if (seq === _readSeq && _readState === 'reading') { _readSlow = true; _label(); } }, READ_SLOW_MS);
   _label();
+}
+
+// Called by navigate() after the page's renderer ran, with what it returned (T210). An async renderer's promise
+// settles when its read ends: only then is the page «Ενημερώθηκε», with that time. A rejection says the read failed.
+// A renderer that returns nothing drew from what it had: it is fresh at once, as before. `false` = the page failed
+// before any read (navigate's catch). An answer for an older draw (the user moved on) changes nothing. A rejection is
+// passed on (the returned promise rejects with it), so app.html's unhandledrejection still logs it to app_errors.
+// Limit: a page that catches its own read error and draws its error card resolves, so it reads «Ενημερώθηκε»; the
+// card itself says «Δεν φορτώθηκε».
+function tmsFreshRead(read) {
+  const seq = _readSeq;
+  const done = (ok) => {
+    if (seq !== _readSeq) return;
+    _readState = ok ? 'ok' : 'failed';
+    _readSlow = false;
+    if (_readT) { clearTimeout(_readT); _readT = null; }
+    if (ok) _drawnAt = _now();
+    _label();
+  };
+  if (read === false) { done(false); return undefined; }
+  if (read && typeof read.then === 'function') return read.then(() => done(true), (e) => { done(false); throw e; });
+  done(true);
+  return undefined;
 }
 
 // A search or filter the user typed or picked on the page and still holds. tmsFormBusy leaves these out on purpose
@@ -289,6 +328,7 @@ async function tmsFreshNow(reason) {
       await WN5.reload('return');
       const after = Math.max(0, _pendingN - before);
       tmsFreshDrawn();
+      tmsFreshRead();   // WN5.reload above has already read
       if (after) { _pendingN = after; _pending = true; _label(); _wait(); }
     } else if (typeof navigate === 'function') {
       if (typeof cacheDropForReturn === 'function') cacheDropForReturn();
@@ -443,6 +483,7 @@ function tmsFreshWatch() {
 }
 
 window.tmsFreshDrawn = tmsFreshDrawn;
+window.tmsFreshRead = tmsFreshRead;
 window.tmsFreshNow = tmsFreshNow;
 window.tmsFreshWatch = tmsFreshWatch;
 })();
