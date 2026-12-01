@@ -18,6 +18,7 @@ test('every renderer in navigate()\'s page switch is captured as _read, and _rea
   const bare = calls.filter((m) => !m[1]).map((m) => m[2]);
   assert.deepStrictEqual(bare, [], 'renderers called without `_read =`');
   const after = SRC.slice(j, SRC.indexOf('\n}\n', j));
-  assert.match(after, /_read = Promise\.reject\(e\)/, 'a page module that failed to load is a failed read');
+  assert.match(after, /_read = false;/, 'a page module that failed to load is a failed read');
+  assert.match(after, /tmsFreshRead\(false\); throw e;/, 'a page that crashed while drawing is a failed read too');
   assert.match(after, /tmsFreshRead\(_read\)/, 'the result goes to the top bar');
 });

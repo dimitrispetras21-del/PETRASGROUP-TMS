@@ -836,8 +836,10 @@ test('T210: after a draw the label says nothing until the page\'s read ends, the
   s.ctx.tmsFreshDrawn();
   assert.strictEqual(s.els.tmsFresh.textContent, '', 'no time before the data');
   let end; s.ctx.tmsFreshRead(new Promise((r) => { end = r; }));
-  await s.advance(30_000);
-  assert.strictEqual(s.els.tmsFresh.textContent, '', 'a stalled read is never shown as fresh');
+  await s.advance(2_000);
+  assert.strictEqual(s.els.tmsFresh.textContent, '', 'a short read shows nothing (no flash on every page)');
+  await s.advance(28_000);
+  assert.strictEqual(s.els.tmsFresh.textContent, 'Φόρτωση… · ↻', 'a stalled read is never shown as fresh, and ↻ is there');
   end();
   await s.advance(0);
   assert.match(s.els.tmsFresh.textContent, /^Ενημερώθηκε \d\d:\d\d · ↻$/);
@@ -847,8 +849,11 @@ test('T210: a read that fails says so, and ↻ is still there', async () => {
   const s = sandbox();
   s.ctx.tmsFreshWatch();
   s.ctx.tmsFreshDrawn();
-  s.ctx.tmsFreshRead(Promise.reject(new Error('rig: read failed')));
+  const passed = s.ctx.tmsFreshRead(Promise.reject(new Error('rig: read failed')));
+  await assert.rejects(passed, /rig: read failed/, 'the rejection goes on, so app.html\'s unhandledrejection still logs it');
   await s.advance(0);
+  assert.strictEqual(s.els.tmsFresh.textContent, 'Δεν φορτώθηκε · ↻');
+  s.ctx.tmsFreshDrawn(); s.ctx.tmsFreshRead(false);   // navigate's catch: the page crashed or its module is missing
   assert.strictEqual(s.els.tmsFresh.textContent, 'Δεν φορτώθηκε · ↻');
 });
 
@@ -856,11 +861,25 @@ test('T210: the answer of an older draw changes nothing once the user moved on',
   const s = sandbox();
   s.ctx.tmsFreshWatch();
   s.ctx.tmsFreshDrawn();
-  let failOld; s.ctx.tmsFreshRead(new Promise((_, rej) => { failOld = rej; }));
+  let failOld; s.ctx.tmsFreshRead(new Promise((_, rej) => { failOld = rej; })).catch(() => {});
   s.ctx.tmsFreshDrawn();            // the user went to another page
   s.ctx.tmsFreshRead(Promise.resolve());
   await s.advance(0);
   failOld(new Error('rig: the old page failed late'));
   await s.advance(0);
   assert.match(s.els.tmsFresh.textContent, /^Ενημερώθηκε /, 'the new page keeps its own state');
+});
+
+test('T210: the time shown is when the read ended, not when the page was opened', async () => {
+  const s = sandbox();
+  s.ctx.tmsFreshWatch();
+  s.ctx.tmsFreshDrawn(); s.ctx.tmsFreshRead();
+  const opened = s.els.tmsFresh.textContent;
+  s.ctx.tmsFreshDrawn();
+  let end; s.ctx.tmsFreshRead(new Promise((r) => { end = r; }));
+  await s.advance(125_000);
+  end();
+  await s.advance(0);
+  assert.match(s.els.tmsFresh.textContent, /^Ενημερώθηκε \d\d:\d\d · ↻$/);
+  assert.notStrictEqual(s.els.tmsFresh.textContent, opened, 'two minutes later, the later time');
 });

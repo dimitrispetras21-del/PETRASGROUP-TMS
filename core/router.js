@@ -464,11 +464,12 @@ function navigate(page) {
           </div>`;
   }
   } catch (e) {
-    if (!(e instanceof ReferenceError)) throw e;
+    // a page that crashed while drawing did not read: the top bar says so, and the error goes on as before
+    if (!(e instanceof ReferenceError)) { if (typeof tmsFreshRead === 'function') tmsFreshRead(false); throw e; }
     c.innerHTML = showError(`Η σελίδα «${label}» δεν φόρτωσε σωστά: λείπει ένα αρχείο της εφαρμογής. Κάνε ανανέωση με Ctrl+Shift+R· αν μένει, το σφάλμα έχει καταγραφεί.`);
     window._routerMissLogged = window._routerMissLogged || {};
     if (!window._routerMissLogged[page] && typeof logError === 'function') { window._routerMissLogged[page] = true; logError(e, 'router: page module missing: ' + page); }
-    _read = Promise.reject(e);   // the page did not load: the top bar must not say «Ενημερώθηκε»
+    _read = false;   // the page did not load: the top bar must not say «Ενημερώθηκε»
   }
   if (typeof tmsFreshRead === 'function') tmsFreshRead(_read);
 
