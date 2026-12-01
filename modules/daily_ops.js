@@ -269,8 +269,13 @@ async function _opsLoad(seq) {
 
   // Batch fetch ORDER_STOPS for location resolution
   const allRecs = [...intl, ...overdue, ...overdueLoads];
-  const stopIds = allRecs.flatMap(r => r.fields['ORDER STOPS'] || []);
+  // T226 (ValueDriven 1/12/2026): an order in BOTH today's list and the overdue loadings (by design, 3/9 above)
+  // named its stops twice. When the two copies fell in different batches of 90, each came back and the order
+  // held every stop twice: a one-loading order read as two, «Φορτώθηκε» opened the points, the first copy was
+  // stamped, the count stayed 1/2 and the order stayed Assigned (production 1/12: 6 orders). One id, one stop.
+  const stopIds = [...new Set(allRecs.flatMap(r => r.fields['ORDER STOPS'] || []))];
   const stopsByOrder = {};
+  const seenStop = new Set();
   if (stopIds.length) {
     try {
       for (let b = 0; b < stopIds.length; b += 90) {
@@ -278,6 +283,8 @@ async function _opsLoad(seq) {
         const ff = `OR(${batch.map(id => `RECORD_ID()="${id}"`).join(',')})`;
         const recs = await atGetAll(TABLES.ORDER_STOPS, { filterByFormula: ff }, false);
         recs.forEach(sr => {
+          if (seenStop.has(sr.id)) return;
+          seenStop.add(sr.id);
           const pid = (sr.fields[F.STOP_PARENT_ORDER] || [])[0];
           if (pid) { if (!stopsByOrder[pid]) stopsByOrder[pid] = []; stopsByOrder[pid].push(sr); }
         });

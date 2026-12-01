@@ -51,6 +51,7 @@ function fixtures() {
 function load(extra = {}) {
   const fx = fixtures();
   if (extra.day) fx.day.push(...extra.day);
+  if (extra.ovL) fx.ovL.push(...extra.ovL);   // T226: an order in today's list AND the overdue loadings
   // extra.stops: ORDER STOPS records (their order must list them in 'ORDER STOPS');
   // extra.exps: exports answering the pair-inherit query; S.refuse(table, id, fields) → an Error to throw.
   const stops = extra.stops || [], exps = extra.exps || [];
@@ -313,4 +314,29 @@ test('X3: a lot declared from the overdue zone gets the same undo; an ordinary d
   assert.strictEqual(S.undo && S.undo.type, 'create', JSON.stringify(S.undo));
   await ctx._opsDel('recIMP0000000001', 'On Time');
   assert.strictEqual(S.undo.type, 'patch', 'an ordinary order has no intake movement: its Revert is untouched');
+});
+
+// T226 (ValueDriven 1/12/2026): production 1/12, 6 orders. An order in today's list AND the overdue loadings
+// (by design, 3/9) named its stops twice; with over 90 stop ids the two copies fell in different batches, both
+// came back, and «Φορτώθηκε» on a one-loading order opened two points, stamped one and left the order Assigned.
+test('T226: an order in two lists holds each stop once, and «Φορτώθηκε» writes the order', async () => {
+  const X = 'recT226X00000001';
+  const xo = { id: X, fields: { Direction: 'Export', Client: ['recCLIB'], 'Loading DateTime': dayOff(-1), 'Delivery DateTime': TODAY, Status: 'Assigned', Truck: ['recTRK1'], 'Total Pallets': 10, 'ORDER STOPS': ['recT226L00000001', 'recT226U00000001'] } };
+  const xs = [
+    { id: 'recT226L00000001', fields: { 'Parent Order': [X], 'Stop Type': 'Loading', 'Stop Number': 1, Location: ['recLOC1'] } },
+    { id: 'recT226U00000001', fields: { 'Parent Order': [X], 'Stop Type': 'Unloading', 'Stop Number': 1, Location: ['recLOC2'] } },
+  ];
+  // 95 other orders with one stop each, AFTER X in today's list: X's first copy is in batch 1, its second in batch 2.
+  const pad = n => String(n).padStart(4, '0');
+  const fill = Array.from({ length: 95 }, (_, i) => ({ id: 'recT226F00' + pad(i) + 'xx', fields: { Direction: 'Import', Client: ['recCLIA'], 'Loading DateTime': TODAY, 'Delivery DateTime': dayOff(2), Status: 'Assigned', Truck: ['recTRK1'], 'Total Pallets': 1, 'ORDER STOPS': ['recT226S00' + pad(i) + 'xx'] } }));
+  const fillStops = fill.map(o => ({ id: o.fields['ORDER STOPS'][0], fields: { 'Parent Order': [o.id], 'Stop Type': 'Loading', 'Stop Number': 1, Location: ['recLOC1'] } }));
+  const { ctx, S } = load({ day: [xo, ...fill], ovL: [xo], stops: [...xs, ...fillStops] });
+  await ctx.renderDailyOps();
+  assert.ok(ctx.OPS.intl.some(r => r.id === X) && ctx.OPS.overdueLoads.some(r => r.id === X), 'X is in both lists');
+  assert.ok(S.calls.filter(c => c.table === 'tblS').length >= 2, 'the stops came in more than one batch');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(ctx.OPS._stopsByOrder[X].map(s => s.id).sort())), ['recT226L00000001', 'recT226U00000001'], 'each stop once');
+  await ctx._opsStat(X, 'In Transit');
+  assert.deepStrictEqual(S.patches.map(p => p.t + ':' + p.id), ['tblS:recT226L00000001', 'tblO:' + X], 'the stop, then the order');
+  assert.strictEqual(S.patches[1].f.Status, 'In Transit');
+  assert.ok(!ctx.OPS.overdueLoads.some(r => r.id === X), 'the loaded order leaves the zone');
 });
