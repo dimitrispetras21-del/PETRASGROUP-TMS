@@ -883,3 +883,14 @@ test('T210: the time shown is when the read ended, not when the page was opened'
   assert.match(s.els.tmsFresh.textContent, /^Ενημερώθηκε \d\d:\d\d · ↻$/);
   assert.notStrictEqual(s.els.tmsFresh.textContent, opened, 'two minutes later, the later time');
 });
+
+test('T210: a page opened after a slow one starts with no label, not with the old «Φόρτωση…»', async () => {
+  const s = sandbox();
+  s.ctx.tmsFreshWatch();
+  s.ctx.tmsFreshDrawn();
+  s.ctx.tmsFreshRead(new Promise(() => {}));   // a read that never ends
+  await s.advance(5_000);
+  assert.strictEqual(s.els.tmsFresh.textContent, 'Φόρτωση… · ↻');
+  s.ctx.tmsFreshDrawn();                         // the user opens another page
+  assert.strictEqual(s.els.tmsFresh.textContent, '', 'the new page has not been slow yet');
+});
