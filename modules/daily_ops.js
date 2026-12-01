@@ -273,6 +273,7 @@ async function _opsLoad(seq) {
   // named its stops twice. When the two copies fell in different batches of 90, each came back and the order
   // held every stop twice: a one-loading order read as two, «Φορτώθηκε» opened the points, the first copy was
   // stamped, the count stayed 1/2 and the order stayed Assigned (production 1/12: 6 orders). One id, one stop.
+  // `seenStop` is a second guard: with unique ids no stop can come back twice today.
   const stopIds = [...new Set(allRecs.flatMap(r => r.fields['ORDER STOPS'] || []))];
   const stopsByOrder = {};
   const seenStop = new Set();
