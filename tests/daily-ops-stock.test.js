@@ -340,3 +340,54 @@ test('T226: an order in two lists holds each stop once, and «Φορτώθηκε
   assert.strictEqual(S.patches[1].f.Status, 'In Transit');
   assert.ok(!ctx.OPS.overdueLoads.some(r => r.id === X), 'the loaded order leaves the zone');
 });
+
+// T227 (ValueDriven 1/12/2026): production order 813 had all three loading points stamped and was still Assigned
+// (its write never followed, T226). The row's «Φορτώθηκε» only opened the points and a stamped point has no
+// button, so nothing on the page could finish it. Once every point is stamped the row's button finishes the order.
+const t227 = (stype, perfs, extra = {}) => {
+  const X = 'recT227X0000000' + (stype === 'Loading' ? 'L' : 'U');
+  const sid = n => 'recT227S' + stype[0] + '000000' + n;
+  const o = { id: X, fields: Object.assign({ Direction: 'Export', Client: ['recCLIB'], 'Loading DateTime': stype === 'Loading' ? TODAY : dayOff(-1), 'Delivery DateTime': stype === 'Loading' ? dayOff(2) : TODAY, Status: stype === 'Loading' ? 'Assigned' : 'In Transit', Truck: ['recTRK1'], 'Total Pallets': 10, 'ORDER STOPS': perfs.map((_, i) => sid(i + 1)) }, extra) };
+  const stops = perfs.map((p, i) => ({ id: sid(i + 1), fields: Object.assign({ 'Parent Order': [X], 'Stop Type': stype, 'Stop Number': i + 1, Location: ['recLOC' + (i + 1)] }, p ? { Performance: p, 'Completed At': TODAY + 'T06:00:00.000Z', 'Completed By': 'Pantelis' } : {}) }));
+  return { X, o, stops };
+};
+const mainBtn = (html, id, word) => { const m = rowText(html, id).match(new RegExp(`<button class="do-btn"[^>]*onclick="([^"]*)"[^>]*>${word}</button>`)); return m ? m[1] : null; };
+
+test('T227: loading, every point stamped, order Assigned: the row button writes In Transit, and nothing else', async () => {
+  const { X, o, stops } = t227('Loading', ['On Time', 'On Time', 'On Time']);
+  const { ctx, S } = load({ day: [o], stops });
+  await ctx.renderDailyOps();
+  const on = mainBtn(S.content.innerHTML, X, 'Φορτώθηκε');
+  assert.ok(on && /_opsStat\(/.test(on) && !/_opsToggleStops/.test(on), 'the row button finishes the order: ' + on);
+  await ctx._opsStat(X, 'In Transit');
+  assert.deepStrictEqual(S.patches.map(p => p.t + ':' + p.id), ['tblO:' + X], 'one write, the order; no point is stamped again');
+  assert.strictEqual(S.patches[0].f.Status, 'In Transit');
+});
+
+test('T227: loading, one point still open: the row button still opens the points and writes nothing', async () => {
+  const { X, o, stops } = t227('Loading', ['On Time', null]);
+  const { ctx, S } = load({ day: [o], stops });
+  await ctx.renderDailyOps();
+  assert.ok(/_opsToggleStops/.test(mainBtn(S.content.innerHTML, X, 'Φορτώθηκε') || ''), 'opens the points');
+  await ctx._opsStat(X, 'In Transit');
+  assert.deepStrictEqual(S.patches, [], 'nothing written');
+});
+
+test('T227: delivery, every point stamped: «Παραδόθηκε» closes the order with the points\' result (one Delayed → Delayed)', async () => {
+  const { X, o, stops } = t227('Unloading', ['On Time', 'Delayed']);
+  const { ctx, S } = load({ day: [o], stops });
+  await ctx.renderDailyOps();
+  const on = mainBtn(S.content.innerHTML, X, 'Παραδόθηκε');
+  assert.ok(on && /_opsDel\(/.test(on), 'the row button finishes the order: ' + on);
+  await ctx._opsDel(X, 'On Time');
+  assert.deepStrictEqual(S.patches.map(p => p.t + ':' + p.id), ['tblO:' + X], 'one write, the order');
+  assert.strictEqual(S.patches[0].f.Status, 'Delivered');
+  assert.strictEqual(S.patches[0].f['Delivery Performance'], 'Delayed', 'the points\' result, not the button\'s On Time');
+});
+
+test('T227: «Καθυστέρηση» on a row with several points still opens them, stamped or not', async () => {
+  const { X, o, stops } = t227('Loading', ['On Time', 'On Time']);
+  const { ctx, S } = load({ day: [o], stops });
+  await ctx.renderDailyOps();
+  assert.ok(/class="do-late-btn" onclick="event.stopPropagation\(\);_opsToggleStops\('recT227X0000000L'\)"/.test(rowText(S.content.innerHTML, X)), rowText(S.content.innerHTML, X));
+});

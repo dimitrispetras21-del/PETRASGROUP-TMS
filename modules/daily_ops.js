@@ -996,7 +996,14 @@ function _opsSlots(rec, ctx) {
   const isL=ctx==='el'||ctx==='il'||ctx==='ovl';
   const isOv=ctx==='ovd'||ctx==='ovl';
   const stype=isL?'Loading':'Unloading';
-  const multi=_opsStopsOf(id,stype).length>1;
+  const _pts=_opsStopsOf(id,stype);
+  // T227 (ValueDriven 1/12/2026): «multi» opens the points, so each declares its own. Once EVERY point is stamped
+  // and the order still waits (its write never followed: T226 on 1/12, or a lost connection after the last stamp),
+  // the points have no button left: the row's own button then finishes the order from them (_opsStat, _opsDel,
+  // _opsOvAct take the points' result), as the last point's button would have. Production 1/12: order 813.
+  const multi=_pts.length>1&&_pts.some(x=>!x.fields['Performance']);
+  // «Καθυστέρηση» keeps opening the points while there are several: a stamped point already holds its own delay.
+  const ptsN=_pts.length>1;
   // 3/9: buttons only on «today», because the declaration wrote today's date
   // and on any other day that was a lie in the database. 16/9 (owner): the
   // rule is cancelled — retroactive declarations are the norm (weekend work
@@ -1022,7 +1029,7 @@ function _opsSlots(rec, ctx) {
   // «Καθυστέρηση» (Pantelis 9/10): on loadings AND deliveries, it opens the
   // reasons panel — the panel is the confirmation (pick a reason, Αποθήκευση).
   // Multi: like the main button it opens the points, each declares its own.
-  const lateBtn=multi?`<button class="do-late-btn" onclick="event.stopPropagation();_opsToggleStops('${id}')">Καθυστέρηση</button>`
+  const lateBtn=ptsN?`<button class="do-late-btn" onclick="event.stopPropagation();_opsToggleStops('${id}')">Καθυστέρηση</button>`
                      :`<button class="do-late-btn" onclick="_opsDelayOpen(event,'${id}','${ctx}')">Καθυστέρηση</button>`;
   if(!_opsIsFuture()){
     if(isL){
@@ -1045,7 +1052,7 @@ function _opsSlots(rec, ctx) {
       slots.push(multi?`<button class="do-btn" onclick="event.stopPropagation();_opsToggleStops('${id}')">${okW}</button>`
                       :`<button class="do-btn"${tip} onclick="confirmAction(_opsAsk('${id}','${ctx}','${okW}')).then(ok=>{if(ok)${okFn}})">${okW}</button>`);
       if(!lot) slots.push(lateBtn);
-      else slots.push(multi?`<button class="do-late-btn do-2l" onclick="event.stopPropagation();_opsToggleStops('${id}')">Παραλαβή (καθυστέρηση)</button>`
+      else slots.push(ptsN?`<button class="do-late-btn do-2l" onclick="event.stopPropagation();_opsToggleStops('${id}')">Παραλαβή (καθυστέρηση)</button>`
                            :`<button class="do-late-btn do-2l" onclick="confirmAction('Παραλήφθηκε στην αποθήκη με καθυστέρηση;').then(ok=>{if(ok)${lateFn}})">Παραλαβή (καθυστέρηση)</button>`);
     }
   }
@@ -1576,7 +1583,9 @@ async function _opsDel(id,perf,delay){
   _opsCloseFloat(); // 9/9: a live «Αλλαγή ημέρας» popover must never outlive the click that starts another action
   const dels=_opsStopsOf(id,'Unloading');
   // Multi: το κουμπί της σύνοψης ΔΕΝ δηλώνει — ανοίγει τα σημεία (owner 26/8).
-  if(dels.length>1){ if(!OPS._expanded?.has(id)) _opsToggleStops(id); return; }
+  if(dels.length>1&&dels.some(x=>!x.fields['Performance'])){ if(!OPS._expanded?.has(id)) _opsToggleStops(id); return; }
+  // T227: every point stamped, the order still open: it closes with the points' result, as _opsMarkStopUI would.
+  if(dels.length>1) perf=dels.some(x=>x.fields['Performance']==='Delayed')?'Delayed':'On Time';
   // Same rule as _opsStat: no stamp, no Delivered (audit 11/9: 282/302/308).
   let m=null;
   if(dels.length===1){ try{ m=await _opsMarkStop(dels[0], perf, delay); }catch(e){ if(typeof logError==='function') logError(e,'daily-ops: single delivery stamp'); toast('Η σφραγίδα παράδοσης ΔΕΝ γράφτηκε ('+_opsErrWord(e)+') — η παραγγελία έμεινε ως έχει','danger'); return; } }
@@ -1873,7 +1882,8 @@ function _opsPrint() {
 
 async function _opsOvAct(id,perf='Delayed',delay=null){
   const dels=_opsStopsOf(id,'Unloading');
-  if(dels.length>1){ if(!OPS._expanded?.has(id)) _opsToggleStops(id); return; }
+  if(dels.length>1&&dels.some(x=>!x.fields['Performance'])){ if(!OPS._expanded?.has(id)) _opsToggleStops(id); return; }
+  if(dels.length>1) perf=dels.some(x=>x.fields['Performance']==='Delayed')?'Delayed':'On Time';   // T227, as _opsDel
   let m=null;
   if(dels.length===1){ try{ m=await _opsMarkStop(dels[0], perf, delay); }catch(e){ if(typeof logError==='function') logError(e,'daily-ops: overdue stamp'); toast('Η σφραγίδα παράδοσης ΔΕΝ γράφτηκε ('+_opsErrWord(e)+') — η παραγγελία έμεινε ως έχει','danger'); return; } }
   if(!dels.length&&delay) _opsDelayNowhere('παράδοσης');
