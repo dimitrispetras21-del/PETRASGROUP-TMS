@@ -2787,19 +2787,9 @@ async function scnKeys(browser, origin) {
   await page.keyboard.press('ArrowDown');
   ok('keys', 'with the command palette open nothing acts', (await st()).focus === f0);
   await page.evaluate(() => { const p = document.getElementById('cmdk-overlay'); if (p) { p.style.display = 'none'; if (p.dataset.rig) p.remove(); } });
-  // core/ui.js is shared on purpose: Weekly National's row menu gets the same keys: Esc closes it, ← under it
-  // leaves WNATL.week (F1). Since national v5 went on for everyone (28537f32, 28/10, WN_V5 'on') the old board
-  // with its ⋯ (.wk-more-t) is never drawn; the menu is v5's ✈ (WN5.rowMenu, role=menu, data-wn5-overlay).
-  await page.evaluate(() => navigate('weekly_natl')); await page.waitForTimeout(2500);
-  const wn = await page.evaluate(() => ({ btn: !!document.querySelector('#content [onclick*="WN5.rowMenu"]'), week: typeof WNATL !== 'undefined' ? WNATL.week : null }));
-  if (wn.btn) {
-    await page.click('#content [onclick*="WN5.rowMenu"]'); await page.waitForTimeout(150);
-    await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(600);
-    const wl = await page.evaluate(() => ({ week: WNATL.week, open: !!document.getElementById('wn5-menu') }));
-    await page.keyboard.press('Escape'); await page.waitForTimeout(150);
-    const we = await page.evaluate(() => ({ open: !!document.getElementById('wn5-menu') }));
-    ok('keys', 'Weekly National v5 ✈ menu: ← under it leaves WNATL.week, Esc closes it', wl.week === wn.week && wl.open && !we.open, { wn, wl, we });
-  } else ok('keys', 'Weekly National v5 draws a row with its ✈ menu in the rig', false, wn);
+  // Weekly National's menu and the arrow keys: since national v5 went on for everyone (28537f32, 28/10, WN_V5 'on')
+  // the old board with its ⋯ (.wk-more-t) is never drawn. v5's ✈ menu (role=menu, ← / → change no week, Esc
+  // closes it) is checked in its own rig, tests/critics/wn5-board-rig.js, against a /plan/board this rig does not stub.
   // Off the page: a v4 key must never act on another page.
   await page.evaluate(() => navigate('dashboard')); await page.waitForTimeout(1200);
   const errs0 = S.pageErrors.length;
