@@ -74,6 +74,16 @@
   --danger:      #B91C1C;
   --unassigned:  #7F1D1D;
 
+  /* Redesign 12/2026 — DESIGN.md ΜΕΡΟΣ Β «Επεκτάσεις». New names only: no value above changes.
+     First consumer: the ramp (.rp). Contrast written in DESIGN.md next to each one. */
+  --text-soft:    #5B6B7F;   /* secondary text that must be READ (5.45:1 on white); --text-dim stays for disabled */
+  --action:       #0369A1;   /* primary button fill: white on it 5.93:1 (on --accent it would be 4.10:1) */
+  --action-hover: #075985;
+  --ok-bg:        #E8F5EC;   /* pale «done» green, the executed tile of the Weekly (owner 2/12) */
+  --danger-tint:  #FEF2F2;   /* failure message ground; --danger-bg (8% rgba) keeps its old users */
+  --accent-bg:    #E0F2FE;   /* selected day / filter */
+  --touch:        48px;      /* minimum target on a touch device (pointer: coarse) */
+
   /* Sidebar */
   --navy:        #080F1A;
   --navy-mid:    var(--surface-dark);
@@ -11054,3 +11064,140 @@ body.wn5-top-on.wn5-aic-menu:has(#aic-toggle.has-alerts) .topbar .user-chip::aft
 .wn5r .wi4-btn.pri:not(:disabled) { background:var(--surface-dark); border-color:var(--surface-dark); color:var(--surface-card); }
 .wn5r .wn5r-erow > .wn5h-pl { flex-basis:136px; }
 .wn5r .wn5r-erow > .wn5h-pl > span { font-family:'DM Sans',sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+/* ═══════════════════════════════════════════════
+   RAMP — redesign 12/2026 (DESIGN.md ΜΕΡΟΣ Η), the sample screen of the new system.
+   Separation language: 1px borders only, no shadows (one exception: the floating «⋯» menu).
+   Rhythm: tight inside a card (4–12px), generous between sections (24px).
+   The one memorable element: the time column, set large like a departure board.
+═══════════════════════════════════════════════ */
+.rp { font-family:'DM Sans',sans-serif; color:var(--text); font-variant-numeric:tabular-nums; }
+.rp-head { display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin-bottom:16px; }
+.rp-title { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
+.rp-title h1 { font:700 28px/1.1 'Syne',sans-serif; letter-spacing:-.01em; margin:0; }
+.rp-sub { font-size:14px; color:var(--text-soft); }
+.rp-days { display:inline-flex; align-items:center; gap:8px; }
+.rp-tools { display:flex; align-items:center; gap:8px; margin-left:auto; flex-wrap:wrap; }
+
+/* Buttons: three tiers (DESIGN.md ΜΕΡΟΣ Η) — .rp-do primary, .rp-btn secondary, .rp-quiet quiet */
+.rp-btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; height:36px; padding:0 12px;
+  font:600 13px/1 'DM Sans',sans-serif; color:var(--text); background:var(--surface-card);
+  border:1px solid var(--border); border-radius:6px; cursor:pointer; white-space:nowrap; }
+.rp-btn:hover { background:var(--surface-sunken); }
+.rp-btn:focus-visible, .rp-day:focus-visible, .rp-date:focus-visible, .rp-select:focus-visible,
+.rp-time-sel:focus-visible, .rp-more > summary:focus-visible, .rp-menu button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.rp-search:focus-within { outline:2px solid var(--accent); outline-offset:2px; }
+.rp-quiet { background:transparent; border-color:transparent; color:var(--text-mid); min-width:36px; padding:0 8px; }
+.rp-quiet:hover { background:var(--surface-sunken); color:var(--text); }
+.rp-do { background:var(--action); border-color:var(--action); color:var(--text-inverse); padding:0 16px; }
+.rp-do:hover { background:var(--action-hover); border-color:var(--action-hover); }
+.rp-undo { color:var(--ok); border-color:var(--ok); background:var(--surface-card); }
+.rp-undo [data-undo-left] { display:inline-block; min-width:1ch; font-weight:700; }
+
+.rp-day { height:36px; padding:0 14px; font:600 13px/1 'DM Sans',sans-serif; color:var(--text-mid);
+  background:var(--surface-card); border:1px solid var(--border); border-radius:6px; cursor:pointer; }
+.rp-day:hover { background:var(--surface-sunken); }
+.rp-day.is-on { background:var(--accent-bg); color:var(--accent-text); border-color:var(--accent); }
+.rp-date, .rp-select { height:36px; padding:0 10px; font:500 13px 'DM Sans',sans-serif; color:var(--text);
+  background:var(--surface-card); border:1px solid var(--border); border-radius:6px; }
+
+/* Summary band: five numbers, one line, no dark tiles */
+.rp-bar { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;
+  padding:8px 16px; margin-bottom:24px; background:var(--surface-card); border:1px solid var(--border); border-radius:6px; }
+.rp-sum { display:flex; align-items:stretch; flex-wrap:wrap; }
+.rp-sum-item { display:grid; grid-template-columns:auto auto; column-gap:4px; align-items:baseline; justify-content:start;
+  padding:4px 24px 4px 0; margin-right:24px; border-right:1px solid var(--border); }
+.rp-sum-item:last-child { border-right:0; margin-right:0; }
+.rp-sum-lbl { grid-column:1 / -1; font-size:12px; color:var(--text-soft); }
+.rp-sum-val { font-size:20px; font-weight:700; line-height:1.2; }
+.rp-sum-unit { font-size:12px; color:var(--text-soft); }
+.rp-filter { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.rp-search { display:inline-flex; align-items:center; gap:6px; height:36px; padding:0 10px; color:var(--text-soft);
+  background:var(--surface-card); border:1px solid var(--border); border-radius:6px; }
+.rp-search input { border:0; outline:0; background:transparent; font:500 13px 'DM Sans',sans-serif; color:var(--text); width:200px; }
+.rp-search input::placeholder { color:var(--text-soft); }
+.rp-fresh { font-size:12px; color:var(--text-soft); }
+
+/* Board: two columns, one card per movement */
+.rp-board { display:grid; grid-template-columns:1fr 1fr; gap:24px; align-items:start; }
+.rp-col-hd { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:8px; }
+.rp-col-hd h2 { font:700 18px/1.2 'Syne',sans-serif; margin:0; }
+.rp-col-count { font-size:12px; color:var(--text-soft); }
+.rp-list { display:grid; gap:8px; }
+.rp-card { display:grid; grid-template-columns:104px minmax(0,1fr) 52px 168px; align-items:center;
+  column-gap:16px; row-gap:8px; min-height:64px; padding:12px 16px; background:var(--surface-card);
+  border:1px solid var(--border); border-radius:6px; }
+.rp-card.is-done { background:var(--ok-bg); border-color:var(--ok-bg); }
+.rp-card.is-pending { background:var(--ok-bg); border:1px dashed var(--ok); }
+.rp-when { display:flex; flex-direction:column; align-items:flex-start; gap:6px; }
+.rp-time { font-size:22px; font-weight:700; line-height:1; }
+.rp-time-sel { height:36px; padding:0 4px; font:700 18px 'DM Sans',sans-serif; font-variant-numeric:tabular-nums;
+  color:var(--text); background:var(--surface-card); border:1px solid var(--border); border-radius:6px; width:88px; }
+.rp-client { font-size:14px; font-weight:600; line-height:1.3; }
+.rp-client .vs-badge { margin-left:6px; vertical-align:2px; }
+.rp-place { font-size:12px; color:var(--text-soft); line-height:1.4; margin-top:2px; }
+.rp-truck { display:flex; flex-direction:column; align-items:flex-start; gap:2px; }
+/* DM Sans, not DM Mono: DM Mono has no Greek glyphs and Greek plates (ΑΒΓ-1001) fell back to a serif */
+.rp-plate { font:600 12px/1 'DM Sans',sans-serif; letter-spacing:.04em; font-variant-numeric:tabular-nums; background:var(--surface-dark); color:var(--text-on-dark);
+  padding:4px 6px; border-radius:6px; white-space:nowrap; }
+.rp-driver { font-size:12px; color:var(--text-soft); }
+.rp-nobody { font-size:11px; font-weight:700; letter-spacing:.02em; color:var(--unassigned);
+  border:1px dashed var(--unassigned); border-radius:6px; padding:3px 6px; white-space:nowrap; }
+.rp-unknown { color:var(--text-soft); }
+.rp-pal { text-align:right; line-height:1.1; }
+.rp-pal b { display:block; font-size:18px; font-weight:700; }
+.rp-pal span { font-size:11px; color:var(--text-soft); }
+.rp-act { display:flex; align-items:center; justify-content:flex-end; gap:8px; }
+.rp-done-mark { font-size:13px; font-weight:700; color:var(--ok); white-space:nowrap; }
+.rp-lock { display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--text-soft); max-width:136px; line-height:1.3; }
+.rp-more { position:relative; }
+.rp-more > summary { list-style:none; font-size:18px; }
+.rp-more > summary::-webkit-details-marker { display:none; }
+.rp-menu { position:absolute; right:0; top:calc(100% + 4px); z-index:var(--z-float); min-width:220px; padding:4px;
+  background:var(--surface-card); border:1px solid var(--border); border-radius:6px; box-shadow:var(--shadow-lift); }
+.rp-menu button { display:block; width:100%; min-height:40px; padding:0 12px; text-align:left; font:500 13px 'DM Sans',sans-serif;
+  color:var(--text); background:transparent; border:0; border-radius:6px; cursor:pointer; }
+.rp-menu button:hover { background:var(--surface-sunken); }
+.rp-subs { grid-column:1 / -1; list-style:none; margin:0; padding:8px 0 0; border-top:1px solid var(--border);
+  display:grid; gap:4px; font-size:12px; color:var(--text-mid); }
+.rp-subs li { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,.8fr) auto; gap:12px; }
+.rp-subs .n { text-align:right; }
+.rp-empty { display:flex; flex-direction:column; align-items:center; gap:12px; padding:24px; text-align:center;
+  color:var(--text-soft); border:1px dashed var(--border); border-radius:6px; }
+.rp-empty p { margin:0; font-size:14px; }
+
+/* Postponed and stock */
+.rp-aside { margin-top:24px; }
+.rp-aside-hd { font:700 18px/1.2 'Syne',sans-serif; margin:0 0 8px; }
+.rp-aside-hd span { font:500 13px 'DM Sans',sans-serif; color:var(--text-soft); margin-left:8px; }
+.rp-plist { display:grid; gap:8px; }
+.rp-prow { display:flex; align-items:center; gap:16px; flex-wrap:wrap; padding:8px 12px; font-size:13px;
+  background:var(--warn-bg); border:1px solid var(--warn-border); border-radius:6px; }
+.rp-prow .rp-dir { font-weight:700; color:var(--warn); }
+.rp-prow-client { font-weight:600; }
+.rp-prow-to { color:var(--text-mid); margin-right:auto; }
+.rp-stock { width:100%; border-collapse:collapse; background:var(--surface-card); border:1px solid var(--border); border-radius:6px; }
+.rp-stock th { padding:8px 12px; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; text-align:left;
+  color:var(--text-mid); background:var(--surface-sunken); border-bottom:1px solid var(--border); }
+.rp-stock td { padding:8px 12px; font-size:13px; border-bottom:1px solid var(--border); }
+.rp-stock tr:last-child td { border-bottom:0; }
+.rp-stock .n { text-align:right; }
+.rp-none { margin:0; font-size:13px; color:var(--text-soft); }
+
+/* Tablet in the warehouse: fingers, not a mouse (DESIGN.md ΜΕΡΟΣ Η «Αφή») */
+@media (pointer: coarse) {
+  .rp-btn, .rp-day, .rp-date, .rp-select, .rp-search, .rp-time-sel { min-height:var(--touch); }
+  .rp-quiet { min-width:var(--touch); }
+  .rp-do { padding:0 20px; font-size:15px; }
+  .rp-date, .rp-select, .rp-time-sel, .rp-search input { font-size:16px; }   /* under 16px the iPad zooms the page */
+  .rp-menu button { min-height:var(--touch); font-size:15px; }
+}
+@media screen and (max-width:1024px) {
+  .rp-board { grid-template-columns:1fr; }
+}
+@media screen and (max-width:640px) {
+  .rp-card { grid-template-columns:96px minmax(0,1fr) auto; }
+  .rp-act { grid-column:1 / -1; justify-content:stretch; }
+  .rp-act .rp-do { flex:1; }
+  .rp-sum-item { padding-right:12px; margin-right:12px; }
+}

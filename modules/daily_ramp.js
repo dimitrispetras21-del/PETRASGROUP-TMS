@@ -40,7 +40,9 @@ function _rampBlockReadOnly(){
 }
 
 async function renderDailyRamp() {
-  document.getElementById('content').innerHTML = showLoading('Loading ramp board…');
+  // a day change or refresh first writes what is waiting out its undo window (the rows it re-reads must include it)
+  if (typeof _rampPending !== 'undefined' && _rampPending.size) await _rampFlush();
+  document.getElementById('content').innerHTML = showLoading('Φόρτωση ράμπας…');
   try { await _rampLoad(); _rampDraw(); }
   // Failure ≠ empty (DESIGN.md #7): what happened, what it does NOT mean, what
   // to do. Wording only — the flow around it is unchanged.
@@ -59,7 +61,7 @@ async function renderDailyRamp() {
     }
     // Skip refresh if a recent edit is still within cooldown — prevents the
     // race where Airtable hasn't indexed our mutation yet and we'd pull stale.
-    if (_rampInEditCooldown()) {
+    if (_rampInEditCooldown() || _rampPending.size) {
       return;
     }
     try { await _rampLoad(); _rampDraw(); _rampFailCount = 0;
@@ -72,7 +74,7 @@ async function renderDailyRamp() {
       console.warn('Ramp auto-refresh failed:', e);
       if (_rampFailCount >= 3) {
         clearInterval(_rampAutoRefresh);
-        if (typeof showErrorToast === 'function') showErrorToast('Ramp auto-refresh disabled (3 failures) — refresh page', 'error');
+        if (typeof showErrorToast === 'function') showErrorToast('Η αυτόματη ανανέωση της ράμπας σταμάτησε μετά από 3 αποτυχίες. Πάτησε Ανανέωση.', 'error');
         if (typeof logError === 'function') logError(e, 'daily_ramp auto-refresh threshold');
       }
     }
@@ -547,10 +549,20 @@ function _rCat(f){
 }
 
 /* ── DRAW ─────────────────────────────────────────────────────── */
+// Redesign 12/2026 (DESIGN.md ΜΕΡΟΣ Η, the sample screen of the new system): the warehouse worker stands at the
+// ramp with a tablet. One card per movement, two columns (in / out), sorted by time, done cards drop to the bottom
+// in the pale «done» green. Nothing is hidden on a narrow screen: the card keeps the truck. The old four tables
+// (in, out, timeline, stock) became two columns + stock; the timeline lives on only in the print source below,
+// because _rampPrint() copies markup and paper still wants one list by time.
+const _rampFmtDay = d => {
+  try { const x = new Date(d + 'T12:00:00'); return x.toLocaleDateString('el-GR', { weekday: 'long', day: 'numeric', month: 'numeric' }); }
+  catch (_) { return d; }
+};
+const _rNum = n => String(Math.round((Number(n) || 0) * 10) / 10).replace('.', ',');
+
 function _rampDraw() {
   const today=localToday();
   const tmrw=localTomorrow();
-  const fD=d=>{try{const p=d.split('-');return`${p[2]}/${p[1]}/${p[0]}`;}catch{return d;}};
 
   // Apply client-side filters
   let recs=RAMP.records;
@@ -558,14 +570,16 @@ function _rampDraw() {
     return(f['Supplier/Client']||'').toLowerCase().includes(q)||(f['Goods']||'').toLowerCase().includes(q)
       ||(f['Loading Points']||'').toLowerCase().includes(q)||(f['Delivery Points']||'').toLowerCase().includes(q)
       ||(_rTruck(f)||'').toLowerCase().includes(q);});}
-  if(_rampFilters.type)recs=recs.filter(r=>r.fields['Type']===_rampFilters.type);
-  if(_rampFilters.status)recs=recs.filter(r=>(r.fields['Status']||'Planned')===_rampFilters.status);
   if(_rampFilters.cat){const cv=_rampFilters.cat;recs=recs.filter(r=>{const c=r.fields['Ramp Category']||'';
     if(cv==='VF')return c==='Vermion Fresh';if(cv==='VS')return c==='VS Simple'||r.fields['Is Veroia Switch'];
     if(cv==='VS+G')return c==='VS + Groupage';if(cv==='Direct')return!c&&!r.fields['Is Veroia Switch'];return true;});}
 
-  const inb=recs.filter(r=>r.fields['Type']==='Παραλαβή');
-  const out=recs.filter(r=>r.fields['Type']==='Φόρτωση');
+  const isDone=r=>r.fields['Status']==='Done';
+  // done (or waiting out its undo window) sinks; within each group, by time
+  const sinks=r=>isDone(r)||_rampPending.has(r.id)?1:0;
+  const order=a=>[...a].sort((x,y)=>sinks(x)-sinks(y)||(x.fields['Time']||'ZZ').localeCompare(y.fields['Time']||'ZZ'));
+  const inb=order(recs.filter(r=>r.fields['Type']==='Παραλαβή'));
+  const out=order(recs.filter(r=>r.fields['Type']==='Φόρτωση'));
   const inPal=inb.reduce((s,r)=>s+(r.fields['Pallets']||0),0);
   const outPal=out.reduce((s,r)=>s+(r.fields['Pallets']||0),0);
   const net=inPal-outPal;
@@ -575,172 +589,153 @@ function _rampDraw() {
   // the net with unknowns is not a floor: unknown IN pieces raise it, unknown OUT pieces lower it — «+;», «−;», «±;»
   const netTag=inUnk&&outUnk?'±;':inUnk?'+;':outUnk?'−;':'';
   const total=recs.length;
-  const done=recs.filter(r=>r.fields['Status']==='Done').length;
+  const done=recs.filter(isDone).length;
   const stockPal=RAMP.stock.reduce((s,r)=>s+(r.fields['Pallets']||0),0);
 
   // Stock by client
   const sbc={};
-  RAMP.stock.forEach(r=>{const cl=r.fields['Supplier/Client']||'Unknown';
+  RAMP.stock.forEach(r=>{const cl=r.fields['Supplier/Client']||'Άγνωστος';
     if(!sbc[cl])sbc[cl]={pal:0,items:[]};sbc[cl].pal+=(r.fields['Pallets']||0);sbc[cl].items.push(r);});
 
   // Time options
   const tOpts=(()=>{const h=[];for(let i=0;i<24;i++)for(let m=0;m<60;m+=30){const t=String(i).padStart(2,'0')+':'+String(m).padStart(2,'0');h.push(t);}return h;})();
 
-  // Combined timeline (all records sorted by time)
+  // Combined timeline (print only, see the note above)
   const allSorted=[...recs].sort((a,b)=>(a.fields['Time']||'ZZ').localeCompare(b.fields['Time']||'ZZ'));
 
   const _i = (n, s) => (typeof icon === 'function') ? icon(n, s || 14) : '';
+  const col=(side,title,arrow,list,doneN,addType,emptyTitle)=>`
+      <section class="rp-col" aria-label="${title}">
+        <header class="rp-col-hd ${side}"><h2><span aria-hidden="true">${arrow}</span> ${title}</h2>
+          <span class="rp-col-count">${doneN} από ${list.length} έγιναν</span></header>
+        <div class="rp-list">${list.length?list.map(r=>_rRow(r,tOpts)).join('')
+          :`<div class="rp-empty"><p>${emptyTitle}</p><button type="button" class="rp-btn" onclick="_rampAddNew('${addType}')">${_i('plus')} ${addType==='Παραλαβή'?'Άφιξη':'Αναχώρηση'}</button></div>`}</div>
+      </section><!--/rp-col ${side}-->`;
+  const sum=(label,val,unit)=>`<div class="rp-sum-item"><span class="rp-sum-lbl">${label}</span><b class="rp-sum-val">${val}</b>${unit?`<span class="rp-sum-unit">${unit}</span>`:''}</div>`;
+
   document.getElementById('content').innerHTML=`
-    <div class="page-header" style="margin-bottom:var(--space-4)">
-      <div><div class="page-title">${_i('package', 22)} Πίνακας Ράμπας</div>
-        <div class="page-sub">Vermion Fresh · ${fD(RAMP.date)}</div></div>
-      <div style="display:flex;gap:var(--space-2);align-items:center">
-        <button class="btn btn-primary btn-sm" onclick="_rampAddNew('Παραλαβή')">${_i('plus')} Άφιξη</button>
-        <button class="btn btn-primary btn-sm" onclick="_rampAddNew('Φόρτωση')">${_i('plus')} Αναχώρηση</button>
-        <button class="btn btn-ghost btn-sm" onclick="_rampExportCSV()">${_i('download')} Εξαγωγή CSV</button>
-        <button class="btn btn-ghost btn-sm" onclick="_rampPrint()">${_i('file_text')} Εκτύπωση</button>
-        <button class="btn btn-secondary btn-sm" onclick="renderDailyRamp()">${_i('refresh')} Ανανέωση</button>
+  <div class="rp">
+    <div class="rp-head">
+      <div class="rp-title"><h1>Ράμπα</h1><span class="rp-sub">Βέροια · ${escapeHtml(_rampFmtDay(RAMP.date))}</span></div>
+      <div class="rp-days" role="group" aria-label="Ημέρα">
+        <button type="button" class="rp-day${RAMP.date===today?' is-on':''}" aria-pressed="${RAMP.date===today}" onclick="_rampSD('${today}')">Σήμερα</button>
+        <button type="button" class="rp-day${RAMP.date===tmrw?' is-on':''}" aria-pressed="${RAMP.date===tmrw}" onclick="_rampSD('${tmrw}')">Αύριο</button>
+        <input type="date" class="rp-date" aria-label="Άλλη ημέρα" value="${RAMP.date}" onchange="_rampSD(this.value)">
+      </div>
+      <div class="rp-tools">
+        <button type="button" class="rp-btn" onclick="_rampAddNew('Παραλαβή')">${_i('plus')} Άφιξη</button>
+        <button type="button" class="rp-btn" onclick="_rampAddNew('Φόρτωση')">${_i('plus')} Αναχώρηση</button>
+        <button type="button" class="rp-btn rp-quiet" aria-label="Εκτύπωση" title="Εκτύπωση" onclick="_rampPrint()">${_i('file_text',16)}</button>
+        <button type="button" class="rp-btn rp-quiet" title="Εξαγωγή CSV" onclick="_rampExportCSV()">CSV</button>
+        <button type="button" class="rp-btn rp-quiet" aria-label="Ανανέωση" title="Αυτόματη ανανέωση κάθε 2 λεπτά" onclick="renderDailyRamp()">${_i('refresh',16)}</button>
       </div>
     </div>
-    <div class="ramp-toolbar">
-      <button class="ramp-day-btn ${RAMP.date===today?'active':''}" onclick="_rampSD('${today}')">Σήμερα</button>
-      <button class="ramp-day-btn ${RAMP.date===tmrw?'active':''}" onclick="_rampSD('${tmrw}')">Αύριο</button>
-      <span id="rampRefreshInfo" style="font-size:11px;color:var(--text-dim);margin-left:8px" title="Αυτόματη ανανέωση κάθε 2′ — DR-5"></span>
-      <input type="date" class="ramp-date-inp" value="${RAMP.date}" onchange="_rampSD(this.value)">
-    </div>
-    <div class="entity-toolbar-v2" style="margin-top:var(--space-2);margin-bottom:var(--space-4)">
-      <div class="entity-search-wrap">
-        ${_i('search')}
-        <input class="entity-search-input" placeholder="Αναζήτηση πελάτη / εμπορεύματος / τόπου…" value="${_rampFilters._q||''}" oninput="_rampSearch(this.value)">
+    ${_rampV5Strip()}
+    <div class="rp-bar">
+      <div class="rp-sum">
+        ${sum('Έγιναν',`${done}/${total}`,'')}
+        ${sum('Μπαίνουν',`+${_rNum(inPal)}${unkTag(inUnk)}`,'παλ.')}
+        ${sum('Βγαίνουν',`−${_rNum(outPal)}${unkTag(outUnk)}`,'παλ.')}
+        ${sum('Καθαρό',`${net>=0?'+':'−'}${_rNum(Math.abs(net))}${netTag}`,'παλ.')}
+        ${sum('Απόθεμα',_rNum(stockPal),'παλ.')}
       </div>
-      <select class="svc-filter" onchange="_rampFilterBy('type',this.value)">
-        <option value="">Τύπος: Όλα</option>
-        <option value="Παραλαβή"${_rampFilters.type==='Παραλαβή'?' selected':''}>↓ Εισερχόμενα</option>
-        <option value="Φόρτωση"${_rampFilters.type==='Φόρτωση'?' selected':''}>↑ Εξερχόμενα</option>
-      </select>
-      <select class="svc-filter" onchange="_rampFilterBy('status',this.value)">
-        <option value="">Κατάσταση: Όλες</option>
-        <option value="Planned"${_rampFilters.status==='Planned'?' selected':''}>Προγραμματισμένο</option>
-        <option value="Done"${_rampFilters.status==='Done'?' selected':''}>Ολοκληρωμένο</option>
-      </select>
-      <select class="svc-filter" onchange="_rampFilterBy('cat',this.value)">
-        <option value="">Κατηγορία: Όλες</option>
-        <option value="VF"${_rampFilters.cat==='VF'?' selected':''}>VF (Vermion Fresh)</option>
-        <option value="VS"${_rampFilters.cat==='VS'?' selected':''}>VS (Veroia Switch)</option>
-        <option value="VS+G"${_rampFilters.cat==='VS+G'?' selected':''}>VS + Groupage</option>
-        <option value="Direct"${_rampFilters.cat==='Direct'?' selected':''}>Απευθείας</option>
-      </select>
-      <span class="entity-count-chip" id="rampFilterCount">${recs.length}${recs.length!==RAMP.records.length?' / '+RAMP.records.length:''}</span>
-    </div>
-    ${_rampV5Strip()}<div class="ramp-kpis">
-      <div class="ramp-kpi ramp-kpi-primary"><div class="ramp-kpi-lbl">${_i('check_circle', 11)} Πρόοδος</div>
-        <div><span class="ramp-kpi-val" style="color:${total?Math.round(done/total*100)>=80?'var(--success)':'var(--accent)':'var(--text-dim)'}">${total?Math.round(done/total*100):0}%</span><span class="ramp-kpi-sub">${done}/${total}</span></div></div>
-      <div class="ramp-kpi"><div class="ramp-kpi-lbl">${_i('arrow_down_left', 11)} Εισερχόμενα σήμερα</div>
-        <div><span class="ramp-kpi-val" style="color:var(--panel-ok)">+${inPal}${unkTag(inUnk)}</span><span class="ramp-kpi-sub">παλ.</span></div></div>
-      <div class="ramp-kpi"><div class="ramp-kpi-lbl">${_i('arrow_up_right', 11)} Εξερχόμενα σήμερα</div>
-        <div><span class="ramp-kpi-val" style="color:var(--panel-accent)">-${outPal}${unkTag(outUnk)}</span><span class="ramp-kpi-sub">παλ.</span></div></div>
-      <div class="ramp-kpi"><div class="ramp-kpi-lbl">${_i('activity', 11)} Καθαρό σήμερα</div>
-        <div><span class="ramp-kpi-val" style="color:${net>=0?'var(--panel-ok)':'var(--panel-bad)'}">${net>=0?'+':''}${net}${netTag}</span><span class="ramp-kpi-sub">παλ.</span></div></div>
-      <div class="ramp-kpi"><div class="ramp-kpi-lbl">${_i('package', 11)} Σύνολο αποθέματος</div>
-        <div><span class="ramp-kpi-val" style="color:var(--panel-warn)">${stockPal}</span><span class="ramp-kpi-sub">παλ.</span></div></div>
-    </div>
-
-    <div class="ramp-pair">
-      <div>
-        <div class="ramp-sec-hd inbound"><span>↓ ΕΙΣΕΡΧΟΜΕΝΑ</span><span style="opacity:.5">${inb.length}</span></div>
-        <table class="ramp-t"><thead><tr>
-          <th>#</th><th>Ώρα</th><th>Πελάτης</th><th>Τόπος φόρτωσης</th><th class="ramp-col-2nd">Εμπόρευμα</th><th>Θερμ.</th><th>Παλέτες</th><th class="ramp-col-2nd">Φορτηγό</th><th>Ενέργειες</th>
-        </tr></thead><tbody>${inb.length?inb.map((r,i)=>_rRow(r,i+1,tOpts)).join(''):`<tr><td colspan="9" style="padding:0">${typeof showEmpty === 'function' ? showEmpty({illustration:'ramp',title:'Καμία άφιξη σήμερα',description:'Πρόσθεσε άφιξη από το κουμπί + Άφιξη, ή άλλαξε ημερομηνία.',action:{label:'+ Άφιξη',onClick:"_rampAddNew('Παραλαβή')"}}) : '<div style="text-align:center;padding:32px;color:var(--text-dim)">Καμία άφιξη σήμερα</div>'}</td></tr>`}</tbody></table>
-      </div>
-      <div>
-        <div class="ramp-sec-hd outbound"><span>↑ ΕΞΕΡΧΟΜΕΝΑ</span><span style="opacity:.5">${out.length}</span></div>
-        <table class="ramp-t"><thead><tr>
-          <th>#</th><th>Ώρα</th><th>Πελάτης</th><th>Τόπος παράδοσης</th><th class="ramp-col-2nd">Εμπόρευμα</th><th>Θερμ.</th><th>Παλέτες</th><th class="ramp-col-2nd">Φορτηγό</th><th>Ενέργειες</th>
-        </tr></thead><tbody>${out.length?out.map((r,i)=>_rRow(r,i+1,tOpts)).join(''):`<tr><td colspan="9" style="padding:0">${typeof showEmpty === 'function' ? showEmpty({illustration:'ramp',title:'Καμία αναχώρηση σήμερα',description:'Πρόσθεσε αναχώρηση από το κουμπί + Αναχώρηση, ή άλλαξε ημερομηνία.',action:{label:'+ Αναχώρηση',onClick:"_rampAddNew('Φόρτωση')"}}) : '<div style="text-align:center;padding:32px;color:var(--text-dim)">Καμία αναχώρηση σήμερα</div>'}</td></tr>`}</tbody></table>
+      <div class="rp-filter">
+        <label class="rp-search">${_i('search')}<input type="search" aria-label="Αναζήτηση" placeholder="Πελάτης, τόπος, πινακίδα" value="${escapeHtml(_rampFilters._q||'')}" oninput="_rampSearch(this.value)"></label>
+        <select class="rp-select" aria-label="Κατηγορία" onchange="_rampFilterBy('cat',this.value)">
+          <option value="">Όλες οι κατηγορίες</option>
+          <option value="VF"${_rampFilters.cat==='VF'?' selected':''}>Vermion Fresh</option>
+          <option value="VS"${_rampFilters.cat==='VS'?' selected':''}>Veroia Switch</option>
+          <option value="VS+G"${_rampFilters.cat==='VS+G'?' selected':''}>VS + Groupage</option>
+          <option value="Direct"${_rampFilters.cat==='Direct'?' selected':''}>Απευθείας</option>
+        </select>
+        <span id="rampRefreshInfo" class="rp-fresh"></span>
       </div>
     </div>
 
-    <div class="ramp-sec-hd timeline"><span style="display:inline-flex;align-items:center;gap:8px">${_i('clock', 14)} ΧΡΟΝΟΔΙΑΓΡΑΜΜΑ — ΟΛΕΣ ΟΙ ΚΙΝΗΣΕΙΣ</span><span style="opacity:.5">${allSorted.length}</span></div>
-    <table class="ramp-t"><thead><tr>
-      <th>Ώρα</th><th>Τύπος</th><th>Πελάτης</th><th>Τόπος</th><th>Εμπόρευμα</th><th>Θερμ.</th><th>Παλέτες</th><th>Φορτηγό</th><th>Οδηγός</th><th>Κατάσταση</th>
-    </tr></thead><tbody>${allSorted.length?allSorted.map(r=>_rTlRow(r)).join(''):`<tr><td colspan="10" style="padding:0">${typeof showEmpty === 'function' ? showEmpty({illustration:'ramp',title:'Καμία κίνηση σήμερα',description:'Μόλις καταχωρηθεί άφιξη ή αναχώρηση, θα εμφανιστεί εδώ με τη σειρά της ώρας.'}) : '<div style="text-align:center;padding:32px;color:var(--text-dim)">Καμία κίνηση σήμερα</div>'}</td></tr>`}</tbody></table>
+    <div class="rp-board">
+      ${col('inbound','Μπαίνουν','↓',inb,inb.filter(isDone).length,'Παραλαβή','Καμία άφιξη αυτή την ημέρα')}
+      ${col('outbound','Βγαίνουν','↑',out,out.filter(isDone).length,'Φόρτωση','Καμία αναχώρηση αυτή την ημέρα')}
+    </div>
 
-    ${(RAMP.postponed||[]).length?`<div style="margin-top:16px">
-      <div class="ramp-sec-hd" style="background:var(--warn)"><span style="display:inline-flex;align-items:center;gap:8px">${_i('chevron_right', 14)} ΑΝΑΒΛΗΘΗΚΑΝ ΑΠΟ ΣΗΜΕΡΑ</span><span style="opacity:.5">${RAMP.postponed.length}</span></div>
-      <table class="ramp-t"><thead><tr>
-        <th>#</th><th>Τύπος</th><th>Πελάτης</th><th>Εμπόρευμα</th><th>Θερμ.</th><th>Παλέτες</th><th>Μεταφέρθηκε στις</th><th>Ενέργειες</th>
-      </tr></thead><tbody>${RAMP.postponed.map((r,i)=>{
-        const f=r.fields;
-        const isIn=f['Type']==='Παραλαβή';
-        const movedTo=f['Plan Date']?f['Plan Date'].substring(5).replace('-','/'):'—';
-        return`<tr style="background:var(--warning-soft);opacity:.8">
-          <td class="rn">${i+1}</td>
-          <td>${isIn?'<span style="color:var(--ok)">↓ ΕΙΣ</span>':'<span style="color:var(--accent)">↑ ΕΞ</span>'}</td>
-          <td>${_rResolveClientStr(f['Supplier/Client']||'—')}</td>
-          <td>${escapeHtml((f['Goods']||'').substring(0,25))}</td>
-          <td>${escapeHtml(f['Temperature']||'')}</td>
-          <td>${escapeHtml(f['_palText']||f['Pallets']||'')}</td>
-          <td>${movedTo}</td>
-          <td><button class="btn btn-primary" style="padding:4px 8px;font-size:11px" onclick="confirmAction('Επαναφορά στο σήμερα;').then(ok=>{if(ok)_rampRestore('${r.id}')})">Επαναφορά</button></td>
-        </tr>`;}).join('')}</tbody></table>
-    </div>`:''}
+    ${(RAMP.postponed||[]).length?`<section class="rp-aside" aria-label="Αναβλήθηκαν">
+      <h2 class="rp-aside-hd">Αναβλήθηκαν από αυτή την ημέρα <span>${RAMP.postponed.length}</span></h2>
+      <div class="rp-plist">${RAMP.postponed.map(r=>{
+        const f=r.fields, isIn=f['Type']==='Παραλαβή';
+        const movedTo=f['Plan Date']?f['Plan Date'].substring(5).split('-').reverse().join('/'):'—';
+        return`<div class="rp-prow"><span class="rp-dir">${isIn?'↓ Μπαίνει':'↑ Βγαίνει'}</span>
+          <span class="rp-prow-client">${_rResolveClientStr(f['Supplier/Client']||'—')}</span>
+          <span class="rp-prow-pal">${escapeHtml(String(f['_palText']||f['Pallets']||''))} παλ.</span>
+          <span class="rp-prow-to">στις ${movedTo}</span>
+          <button type="button" class="rp-btn" onclick="_rampRestore('${r.id}')">Επαναφορά</button></div>`;}).join('')}</div>
+    </section>`:''}
 
-    <div style="margin-top:16px">
-      <div class="ramp-sec-hd stock"><span style="display:inline-flex;align-items:center;gap:8px">${_i('package', 14)} ΑΠΟΘΕΜΑ ΣΤΗΝ ΑΠΟΘΗΚΗ</span><span style="opacity:.5">${stockPal} παλ.</span></div>
-      <table class="ramp-t"><thead><tr><th>#</th><th>Πελάτης</th><th>Παλέτες</th><th>Παρελήφθη</th><th>Ημέρες</th></tr></thead>
-      <tbody>${Object.keys(sbc).length?Object.keys(sbc).sort().map((cl,i)=>{
+    <section class="rp-aside" aria-label="Απόθεμα">
+      <h2 class="rp-aside-hd">Απόθεμα στην αποθήκη <span>${_rNum(stockPal)} παλ.</span></h2>
+      ${Object.keys(sbc).length?`<table class="rp-stock"><thead><tr><th>Πελάτης</th><th class="n">Παλέτες</th><th>Παρελήφθη</th><th class="n">Ημέρες</th></tr></thead><tbody>${Object.keys(sbc).sort().map(cl=>{
         const d=sbc[cl],dates=d.items.map(r=>r.fields['Plan Date']).filter(Boolean).sort(),
-          oldest=dates[0]||'',days=oldest?Math.floor((Date.now()-new Date(oldest).getTime())/864e5):0,
-          dc=days<=1?'fresh':days<=3?'aging':'old';
-        return`<tr><td class="rn">${i+1}</td><td class="stock-client">${escapeHtml(cl)}</td><td>${d.pal}</td><td>${oldest?oldest.substring(5):''}</td><td class="stock-days ${dc}">${days}d</td></tr>`;
-      }).join(''):`<tr><td colspan="5" style="padding:0">${typeof showEmpty === 'function' ? showEmpty({illustration:'ramp',title:'Η αποθήκη είναι άδεια',description:'Δεν υπάρχει απόθεμα σε παλέτες αυτή τη στιγμή.'}) : '<div style="text-align:center;padding:32px;color:var(--text-dim)">Η αποθήκη είναι άδεια</div>'}</td></tr>`}</tbody></table>
-    </div>`;
+          oldest=dates[0]||'',days=oldest?Math.floor((Date.now()-new Date(oldest).getTime())/864e5):null,
+          dc=days==null?'':days<=1?'fresh':days<=3?'aging':'old';
+        return`<tr><td>${escapeHtml(cl)}</td><td class="n">${_rNum(d.pal)}</td><td>${oldest?oldest.substring(5).split('-').reverse().join('/'):'—'}</td><td class="n stock-days ${dc}">${days==null?'—':days}</td></tr>`;
+      }).join('')}</tbody></table>`:`<p class="rp-none">Η αποθήκη είναι άδεια.</p>`}
+    </section>
+
+    <div id="rampPrintSrc" hidden>
+      <div class="page-title">Πίνακας Ράμπας</div><div class="page-sub">Βέροια · ${escapeHtml(_rampFmtDay(RAMP.date))}</div>
+      <table class="ramp-t"><thead><tr>
+        <th>Ώρα</th><th>Τύπος</th><th>Πελάτης</th><th>Τόπος</th><th>Εμπόρευμα</th><th>Θερμ.</th><th>Παλέτες</th><th>Φορτηγό</th><th>Οδηγός</th><th>Κατάσταση</th>
+      </tr></thead><tbody>${allSorted.map(r=>_rTlRow(r)).join('')}</tbody></table>
+    </div>
+  </div>`;
+  _rampTick();
 }
 
-/* ── TABLE ROW ────────────────────────────────────────────────── */
-function _rRow(rec,num,tOpts) {
+/* ── CARD ─────────────────────────────────────────────────────── */
+// One movement. Layout (desktop and tablet alike): time over truck (what the worker matches at the door) ·
+// client over place · pallets · action.
+function _rRow(rec,tOpts) {
   const f=rec.fields,id=rec.id;
-  const status=f['Status']||'';
-  const isDone=status==='Done';
+  const done=f['Status']==='Done';
+  const pend=_rampPending.get(id);
   const time=_rampTimeHHMM(f['Time']);
   const client=_rStripMarkers(f['Supplier/Client']||'—')||'—';
-  const goods=escapeHtml(_rStripMarkers((f['Goods']||'').substring(0,35)));
+  const goods=escapeHtml(_rStripMarkers((f['Goods']||'')));
   const temp=escapeHtml(f['Temperature']||f['Temperature °C']||'');
-  const pal=escapeHtml(f['_palText']||f['Pallets']||'');
+  const pal=escapeHtml(String(f['_palText']||(f['Pallets']!=null&&f['Pallets']!==''?_rNum(f['Pallets']):'')));
   const truck=escapeHtml(_rTruck(f));
+  const driver=escapeHtml(_rDriver(f));
   const isIn=f['Type']==='Παραλαβή';
-
+  const verb=isIn?'Παρελήφθη':'Φορτώθηκε';
   const v5=rec._v5;
-  const timeSel=v5?`<span>${time||'—'}</span>`:`<select class="tinp" onchange="_rampSvTime('${id}',this.value)"><option value="">--:--</option>${tOpts.map(t=>`<option value="${t}"${time===t?' selected':''}>${t}</option>`).join('')}</select>`;
-  // Labels only. _rampDone() sets Status='Done' itself (γρ. 649) — these words
-  // never reach the database, so translating them is safe.
-  // v5 (Ε14): read-only — the national desk moves it on the board; v5 executes by the day, nobody marks it
-  const acts=v5?(isDone?'<span style="color:var(--success);font-size:11px">✓ Εκτελέστηκε (v5)</span>'
-      :`<span style="color:var(--text-dim);font-size:11px" title="Αλλάζει από το Εβδομαδιαίο Εθνικών">v5 · ${v5.pending?'προς ανάθεση':'Εβδομαδιαίο Εθνικών'}</span>`)
-    :isDone?'<span style="color:var(--success);font-size:11px">✓ Ολοκληρώθηκε</span>'
-    :`<button class="btn btn-success" style="padding:4px 12px;font-size:11px" onclick="confirmAction('Σήμανση ως ${isIn?'Παρελήφθη':'Φορτώθηκε'};').then(ok=>{if(ok)_rampDone('${id}','${isIn}')})">${isIn?'Παρελήφθη':'Φορτώθηκε'}</button> <button class="btn btn-ghost" style="padding:4px 12px;font-size:11px" onclick="confirmAction('Αναβολή;').then(ok=>{if(ok)_rampPostpone('${id}')})">Αναβολή</button>`;
 
-  // CL sub-rows: parse Notes for supplier breakdown
+  const timeEl=v5?`<span class="rp-time-v">${time||'—'}</span>`
+    :`<select class="rp-time-sel" aria-label="Ώρα" onchange="_rampSvTime('${id}',this.value)"><option value="">--:--</option>${tOpts.map(t=>`<option value="${t}"${time===t?' selected':''}>${t}</option>`).join('')}</select>`;
+
+  // v5 lines (Ε14) are read-only here: the national desk moves them on its weekly board. The worker sees WHERE it
+  // changes, never the internal name «v5» (audit 2/12).
+  let act;
+  if(done) act=`<span class="rp-done-mark">✓ ${v5?'Έγινε':verb}</span>`;
+  else if(v5) act=`<span class="rp-lock" title="Αλλάζει από το Εβδομαδιαίο Εθνικών">${_rLockSvg} Από το Εβδομαδιαίο Εθνικών</span>`;
+  // a read-only role (planning:view — management, accountant, and today also warehouse) gets no write button: the
+  // old one answered «Μόνο ανάγνωση» only after the tap. The card still says what is open.
+  else if(typeof can==='function' && can('planning')!=='full') act=`<span class="rp-lock" title="Μόνο ανάγνωση για τον ρόλο σου">${_rLockSvg} Μόνο ανάγνωση</span>`;
+  else if(pend) act=`<button type="button" class="rp-btn rp-undo" title="${verb}· γράφεται σε λίγα δευτερόλεπτα" onclick="_rampUndo('${id}')">Αναίρεση <span data-undo-left="${id}">${Math.max(1,Math.ceil((pend.until-Date.now())/1000))}</span></button>`;
+  else act=`<button type="button" class="rp-btn rp-do" onclick="_rampDoSoon('${id}','${isIn}')">✓ ${verb}</button>
+      <details class="rp-more"><summary class="rp-btn rp-quiet" aria-label="Περισσότερα">⋯</summary>
+        <div class="rp-menu"><button type="button" onclick="_rampPostpone('${id}')">Αναβολή για την επόμενη ημέρα</button></div></details>`;
+
+  // VS+G consolidated loads: the suppliers under the card, read from the structured Stop fields
   const notes = f['Notes']||'';
   const isVSG = (f['Ramp Category']||'')==='VS + Groupage';
   const clientDisplay = _rResolveClientStr(isVSG && client.includes(' | ')
     ? client.split(' | ').slice(1).join(' / ')
     : client);
-
-  // Sub-rows for VS+G consolidated loads — read from structured Stop fields
   let subHtml = '';
   if (isVSG) {
     const stops = [];
     for (let si = 1; si <= 5; si++) {
       const sc = f[`Stop Client ${si}`];
       if (!sc) break;
-      stops.push({
-        client: sc,
-        loc: f[`Stop Location ${si}`] || '',
-        pal: f[`Stop Pallets ${si}`] || 0,
-        temp: f[`Stop Temp ${si}`] || '',
-        ref: f[`Stop Ref ${si}`] || '',
-      });
+      stops.push({ client: sc, loc: f[`Stop Location ${si}`] || '', pal: f[`Stop Pallets ${si}`] || 0, temp: f[`Stop Temp ${si}`] || '', ref: f[`Stop Ref ${si}`] || '' });
     }
     // Fallback: parse Notes for legacy records without Stop fields
     if (!stops.length && notes) {
@@ -751,28 +746,28 @@ function _rRow(rec,num,tOpts) {
           stops.push({ client: p[0]?.trim()||'', loc: p[1]?.trim()||'', pal: p[2]||'', temp: p[3]||'', ref: p[4]||'' });
         });
     }
-    subHtml = stops.map(s => `<tr class="sub-row">
-      <td></td><td></td>
-      <td style="padding-left:16px">↳ ${escapeHtml(s.client)}</td>
-      <td>${escapeHtml(s.loc)}</td>
-      <td class="ramp-col-2nd">${escapeHtml(s.ref)}</td>
-      <td>${escapeHtml(s.temp)}</td>
-      <td>${typeof s.pal==='number' ? s.pal+' pal' : escapeHtml(s.pal)}</td>
-      <td class="ramp-col-2nd"></td><td></td></tr>`).join('');
+    if (stops.length) subHtml = `<ul class="rp-subs">${stops.map(s => `<li><span>↳ ${escapeHtml(s.client)}</span><span>${escapeHtml(s.loc)}</span><span>${escapeHtml(String(s.ref||''))}</span><span class="n">${typeof s.pal==='number' ? _rNum(s.pal)+' παλ.' : escapeHtml(String(s.pal))}</span></li>`).join('')}</ul>`;
   }
 
   const locField = escapeHtml(_rStripMarkers(isIn ? (f['Loading Points']||'') : (f['Delivery Points']||'')));
+  const place=[locField, temp?temp+'°C':'', goods].filter(Boolean).join(' · ');
+  // Unknown is not none (DESIGN.md #3): a v5 piece with no truck yet is «Προς ανάθεση»; a legacy row whose truck
+  // was never linked says «—» (the RAMP map has no truck link, a known gap), never «no truck».
+  const truckEl=truck?`<span class="rp-plate">${truck}</span>${driver?`<span class="rp-driver">${driver}</span>`:''}`
+    :v5&&v5.pending?'<span class="rp-nobody">Προς ανάθεση</span>'
+    :'<span class="rp-unknown" title="Δεν έχει καταχωρηθεί φορτηγό">—</span>';
 
-  return`<tr class="${isDone?'done':''}">
-    <td class="rn">${num}</td><td>${timeSel}</td>
-    <td class="trn" title="${clientDisplay}">${clientDisplay}</td>
-    <td class="trn" title="${locField}">${locField||'—'}</td>
-    <td class="trn ramp-col-2nd" title="${goods}">${goods}</td>
-    <td>${temp?temp+'°C':''}</td><td>${pal}</td>
-    <td class="ramp-col-2nd">${truck||'—'}</td><td>${acts}</td></tr>${subHtml}`;
+  return`<article class="rp-card${done?' is-done':''}${pend?' is-pending':''}${v5&&!done?' is-locked':''}" data-id="${escapeHtml(id)}">
+    <div class="rp-when"><div class="rp-time">${timeEl}</div><div class="rp-truck">${truckEl}</div></div>
+    <div class="rp-what"><div class="rp-client">${clientDisplay}${_rCat(f)}</div>${place?`<div class="rp-place">${place}</div>`:''}</div>
+    <div class="rp-pal"><b>${pal||'—'}</b><span>παλ.</span></div>
+    <div class="rp-act">${act}</div>
+    ${subHtml}
+  </article>`;
 }
+const _rLockSvg='<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>';
 
-/* ── TIMELINE ROW ─────────────────────────────────────────────── */
+/* ── TIMELINE ROW (print) ─────────────────────────────────────── */
 function _rTlRow(rec) {
   const f=rec.fields;
   const status=f['Status']||'Planned';
@@ -780,24 +775,68 @@ function _rTlRow(rec) {
   const isIn=f['Type']==='Παραλαβή';
   const typeBadge=isIn?'<span class="tl-type in">ΕΙΣ</span>':'<span class="tl-type out">ΕΞ</span>';
   // Display only — `status` above keeps the raw 'Planned'/'Done' value.
-  const statusTxt=rec._v5?(isDone?'<span style="color:var(--success)">✓ Εκτελέστηκε (v5)</span>'
-      :`<span style="color:var(--text-dim)">${rec._v5.pending?'Προς ανάθεση (v5)':'Προγραμματισμένο (v5)'}</span>`)
-    :isDone?'<span style="color:var(--success)">✓ Ολοκληρώθηκε</span>'
-    :f['Postponed To']?'<span style="color:var(--warning)">Αναβλήθηκε</span>'
-    :'<span style="color:var(--text-dim)">Προγραμματισμένο</span>';
+  const statusTxt=isDone?'✓ Ολοκληρώθηκε'
+    :rec._v5?(rec._v5.pending?'Προς ανάθεση':'Προγραμματισμένο')
+    :f['Postponed To']?'Αναβλήθηκε'
+    :'Προγραμματισμένο';
 
   const tlLoc = escapeHtml(isIn ? (f['Loading Points']||'') : (f['Delivery Points']||''));
   return`<tr class="${isDone?'done':''}">
     <td>${_rampTimeHHMM(f['Time'])||'—'}</td><td>${typeBadge}</td>
-    <td class="trn">${_rResolveClientStr(f['Supplier/Client']||'—')}</td>
-    <td class="trn">${tlLoc||'—'}</td>
-    <td class="trn">${escapeHtml((f['Goods']||'').substring(0,35))}</td>
+    <td>${_rResolveClientStr(f['Supplier/Client']||'—')}</td>
+    <td>${tlLoc||'—'}</td>
+    <td>${escapeHtml((f['Goods']||'').substring(0,35))}</td>
     <td>${escapeHtml((f['Temperature']||f['Temperature °C'])?((f['Temperature']||f['Temperature °C'])+'°C'):'')}</td>
     <td>${escapeHtml(f['_palText']||f['Pallets']||'')}</td>
     <td>${escapeHtml(_rTruck(f)||'—')}</td><td>${escapeHtml(_rDriver(f)||'—')}</td>
     <td>${statusTxt}</td></tr>`;
 }
 
+/* ── UNDO WINDOW ──────────────────────────────────────────────── */
+// DESIGN.md ΜΕΡΟΣ Η: what can be undone does not ask. «Φορτώθηκε» used to open a confirm dialog on the most frequent
+// tap of the day. Now the card turns done at once, shows «Αναίρεση» for 5 s, and only then is _rampDone() called —
+// the same write as before, just later. Nothing is lost on the way out: leaving the page or the day writes what is
+// pending immediately, and closing the tab with something pending asks first.
+const RAMP_UNDO_MS = 5000;
+const _rampPending = new Map();          // id -> { timer, isIn, until }
+let _rampTicker = null;
+function _rampDoSoon(id,isIn){
+  if(_rampBlockReadOnly()) return;
+  if(_rampV5Refuse(id)) return;
+  if(_rampPending.has(id)) return;
+  const until=Date.now()+RAMP_UNDO_MS;
+  _rampPending.set(id,{ timer:setTimeout(()=>_rampCommit(id),RAMP_UNDO_MS), isIn, until });
+  _rampMarkEdit();
+  _rampDraw();
+}
+function _rampUndo(id){
+  const p=_rampPending.get(id); if(!p) return;
+  clearTimeout(p.timer); _rampPending.delete(id);
+  _rampDraw();
+  toast('Αναιρέθηκε· δεν γράφτηκε τίποτα','info');
+}
+function _rampCommit(id){
+  const p=_rampPending.get(id); if(!p) return Promise.resolve();
+  clearTimeout(p.timer); _rampPending.delete(id);
+  return _rampDone(id,p.isIn);
+}
+function _rampFlush(){ return Promise.all([..._rampPending.keys()].map(_rampCommit)); }
+// the countdown on the undo buttons; also writes what is pending the moment the user is on another page
+function _rampTick(){
+  if(_rampTicker || !_rampPending.size) return;
+  _rampTicker=setInterval(()=>{
+    if(!_rampPending.size){ clearInterval(_rampTicker); _rampTicker=null; return; }
+    if(typeof currentPage!=='undefined' && currentPage!=='daily_ramp'){ _rampFlush(); return; }
+    for(const [id,p] of _rampPending){
+      const el=document.querySelector(`[data-undo-left="${id}"]`);
+      if(el) el.textContent=String(Math.max(1,Math.ceil((p.until-Date.now())/1000)));
+    }
+  },250);
+}
+if(typeof window.addEventListener==='function'){
+  window.addEventListener('pagehide',()=>{ if(_rampPending.size) _rampFlush(); });
+  window.addEventListener('beforeunload',e=>{ if(_rampPending.size){ _rampFlush(); e.preventDefault(); e.returnValue=''; } });
+}
 /* ── ACTIONS ──────────────────────────────────────────────────── */
 // Cooldown flag: when set, auto-refresh skips one tick. Prevents race where a
 // fresh mutation is committed to Airtable but the next auto-refresh fires
@@ -826,7 +865,7 @@ async function _rampSvF(id,fld,v){
   } catch(e) {
     console.error('[ramp] _rampSvF failed for', fld, e && e.message);
     if (typeof logError === 'function') logError(e, `ramp_sv_${fld}`);
-    reportError('Save failed');
+    reportError('Δεν αποθηκεύτηκε');
   }
 }
 // 13/9 (Sotiris go-live audit): `ramp.event_time` is a timestamptz, but this
@@ -854,11 +893,11 @@ async function _rampSvTime(id,v){
     // Re-sort and re-draw
     RAMP.records.sort((a,b)=>(a.fields['Time']||'ZZ').localeCompare(b.fields['Time']||'ZZ'));
     _rampDraw();
-    toast('Time saved ✓');
+    toast('Η ώρα αποθηκεύτηκε');
   } catch(e) {
     console.error('[ramp] _rampSvTime failed:', e && e.message);
     if (typeof logError === 'function') logError(e, 'ramp_sv_time');
-    reportError('Time save failed');
+    reportError('Η ώρα δεν αποθηκεύτηκε');
   }
 }
 
@@ -968,9 +1007,15 @@ async function _rampDone(id,isIn){
       }
     }
 
-    if (!syncFailed) toast('Done ✓');
+    if (!syncFailed) toast(isInbound ? 'Παρελήφθη ✓' : 'Φορτώθηκε ✓');
     renderDailyRamp();
-  } catch(e) { toast('Error','danger'); }
+  } catch(e) {
+    // The RAMP row itself was not written: say so, and that nothing changed (audit 2/12: a bare «Error» left the
+    // worker guessing). The card goes back to its open state so the button is there to try again.
+    if (typeof logError === 'function') logError(e, 'ramp done ' + id);
+    toast('Δεν σημειώθηκε. Δεν άλλαξε τίποτα· πάτησε ξανά.', 'danger');
+    _rampDraw();
+  }
 }
 
 async function _rampRestore(id){
@@ -980,12 +1025,12 @@ async function _rampRestore(id){
   try {
     await atSafePatch(TABLES.RAMP,id,{'Plan Date':RAMP.date,'Postponed To':null});
     invalidateCache(TABLES.RAMP);
-    toast('Restored ✓');
+    toast('Επέστρεψε σε αυτή την ημέρα');
     renderDailyRamp();
   } catch(e) {
     console.error('[ramp] _rampRestore failed for', id, e && e.message);
     if (typeof logError === 'function') logError(e, 'ramp_restore');
-    reportError('Restore failed');
+    reportError('Η επαναφορά δεν έγινε');
   }
 }
 async function _rampPostpone(id){
@@ -994,7 +1039,7 @@ async function _rampPostpone(id){
   // Date arithmetic: anchor at noon to avoid DST off-by-one. 864e5 = 1 day in ms.
   // Guard: ensure RAMP.date is a valid YYYY-MM-DD string before computing tomorrow.
   if (!RAMP.date || !/^\d{4}-\d{2}-\d{2}$/.test(RAMP.date)) {
-    toast('Invalid ramp date — refresh page','danger');
+    toast('Η ημέρα της ράμπας δεν διαβάζεται. Πάτησε Ανανέωση.','danger');
     return;
   }
   const tmrw = toLocalDate(new Date(new Date(RAMP.date+'T12:00:00').getTime()+864e5));
@@ -1011,12 +1056,12 @@ async function _rampPostpone(id){
       r.fields['Plan Date'] = tmrw;
       r.fields['Postponed To'] = RAMP.date;
     }
-    toast('Postponed → '+tmrw);
+    toast('Αναβλήθηκε για '+tmrw.substring(5).split('-').reverse().join('/'));
     renderDailyRamp();
   } catch(e) {
     console.error('[ramp] _rampPostpone failed for', id, e && e.message);
     if (typeof logError === 'function') logError(e, 'ramp_postpone');
-    reportError('Postpone failed');
+    reportError('Η αναβολή δεν έγινε');
   }
 }
 
@@ -1066,8 +1111,8 @@ async function _rampSaveNew(type){
 
   try{const res=await atCreate(TABLES.RAMP,fields);
     if(res?.error)throw new Error(res.error.message);
-    invalidateCache(TABLES.RAMP);closeModal();toast('Added ✓');renderDailyRamp();
-  }catch(e){reportError('Add failed', e);}
+    invalidateCache(TABLES.RAMP);closeModal();toast('Προστέθηκε');renderDailyRamp();
+  }catch(e){reportError('Δεν προστέθηκε', e);}
 }
 
 // ── CSV Export — exports the current view (records + stock for the date) ──
@@ -1100,15 +1145,16 @@ function _rampExportCSV() {
     const a = document.createElement('a');
     a.href = url; a.download = `ramp_${RAMP.date||localToday()}.csv`;
     a.click(); URL.revokeObjectURL(url);
-    toast('CSV exported');
+    toast('Το CSV κατέβηκε');
   } catch(e) {
     console.error('[ramp] export CSV failed:', e);
-    reportError('Export failed', e);
+    reportError('Η εξαγωγή δεν έγινε', e);
   }
 }
 
 function _rampPrint() {
-  const content = document.getElementById('content').innerHTML;
+  // the print source is the one list by time that _rampDraw keeps hidden; the cards are a screen layout
+  const content = (document.getElementById('rampPrintSrc') || document.getElementById('content')).innerHTML;
   // The print window is a separate document and does not load style.css, so
   // var(--token) cannot resolve there. The values are read from the live
   // :root at print time — one home for every colour (DESIGN.md #1), and the
@@ -1165,6 +1211,8 @@ window._rampSearch = _rampSearch;
 window._rampFilterBy = _rampFilterBy;
 window._rampRestore = _rampRestore;
 window._rampDone = _rampDone;
+window._rampDoSoon = _rampDoSoon;
+window._rampUndo = _rampUndo;
 window._rampPostpone = _rampPostpone;
 window._rampSaveNew = _rampSaveNew;
 window._rampSvF = _rampSvF;

@@ -11,7 +11,7 @@
 //   node <tree>/tests/critics/daily-ramp-v5-rig.js [scenario…] [--shots <dir>]
 // Scenarios: before (after deploy 1: cutover_day null) · before404 (before deploy 1: no route — its one 404 resource
 //   line is plan-config's designed probe, stream c) · same (before = the pre-Ε14 tip's daily_ramp.js, byte for byte) ·
-//   after · warehouse · fail · noconfig · legacy (after deploy 2, a dispatcher marks a legacy NL loading Done: the
+//   after · warehouse · tablet · fail · noconfig · legacy (after deploy 2, a dispatcher marks a legacy NL loading Done: the
 //   Worker answers 422 legacy_closed (Q-10) — the Greek refusal shows, one PATCH, no retry; a v5 id writes nothing)
 // Exit: 0 all green · 1 a check failed.
 'use strict';
@@ -25,7 +25,8 @@ const { chromium } = req('playwright');
 const TREE = path.join(__dirname, '../..');
 const HOST = 'petras-tms-backend-staging.petrasgroup.workers.dev';
 const RAMP_T = 'tblT8W5WcuToBQNiY';
-const NOW = '2026-11-02T07:00:00.000Z';     // Mon 2/11 09:00 Athens
+const NOW = '2026-11-02T07:00:00.000Z';
+const RAMP_UNDO_WAIT = 5000 + 2500;     // Mon 2/11 09:00 Athens
 const D = '2026-11-02', WEEK = '2026-10-31', HUB = 77;
 const argv = process.argv.slice(2);
 const shotsAt = argv.indexOf('--shots');
@@ -77,7 +78,7 @@ function serve() {
 // answered 404) · rampSrc (override daily_ramp.js)
 async function open(browser, origin, opts) {
   const o = Object.assign({ config: 'after', board: BOARD, role: 'owner', configFile: true, legacy: [LEGACY] }, opts);
-  const ctx = await browser.newContext({ baseURL: origin + '/', viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block', timezoneId: 'Europe/Athens', locale: 'el-GR' });
+  const ctx = await browser.newContext(Object.assign({ baseURL: origin + '/', viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block', timezoneId: 'Europe/Athens', locale: 'el-GR' }, o.device || {}));
   const page = await ctx.newPage();
   await page.clock.setFixedTime(new Date(NOW));
   const S = { plan: [], facadeWrites: [], appErrors: [], consoleErrors: [], pageErrors: [], unknown: [], aborted: 0 };
@@ -147,7 +148,7 @@ async function open(browser, origin, opts) {
     return json(route, {});
   });
   await page.goto('app.html');
-  await page.waitForFunction(() => /ΕΙΣΕΡΧΟΜΕΝΑ/.test((document.getElementById('content') || {}).textContent || ''), null, { timeout: 60000 });
+  await page.waitForFunction(() => !!document.querySelector('#content .rp-board'), null, { timeout: 60000 });
   await page.waitForTimeout(800);
   // logError keeps its rows in localStorage on 127.0.0.1 (core/utils.js _postAppError never posts from a rig)
   S.logged = async () => page.evaluate(() => { try { return JSON.parse(localStorage.getItem('tms_errors') || '[]').map(e => e.ctx + ' | ' + e.msg); } catch (_) { return ['unreadable']; } });
@@ -155,7 +156,8 @@ async function open(browser, origin, opts) {
 }
 const content = page => page.evaluate(() => document.getElementById('content').innerHTML);
 const rows = (page, sel) => page.evaluate(s => [...document.querySelectorAll(s)].map(tr => tr.innerText.replace(/\s+/g, ' ').trim()), sel);
-const IN = '.ramp-pair > div:nth-child(1) tbody tr', OUTR = '.ramp-pair > div:nth-child(2) tbody tr';
+// redesign 12/2026: one card per movement, two columns
+const IN = '.rp-board > .rp-col:nth-child(1) .rp-card', OUTR = '.rp-board > .rp-col:nth-child(2) .rp-card';
 const clean = async (scn, S, allow) => {
   check(scn, 'app.html loads core/plan-config.js after core/plan-api.js', S.loader === true);
   let own = S.aborted;
@@ -189,7 +191,9 @@ const clean = async (scn, S, allow) => {
       check('before404', 'only GET /plan/config, no v5 word', JSON.stringify(S.plan) === JSON.stringify(['GET /plan/config']) && !/v5/.test(await content(page)), S.plan);
       await ctx.close();
     }
-    if (on('same')) {
+    // `same` (before L = the pre-Ε14 page byte for byte) ended with the redesign of 12/2026: the page changes on
+    // purpose. Kept runnable by name only, so nobody reads its failure as a regression.
+    if (want.includes('same')) {
       let main = null;
       // pinned: after the merge origin/main IS this file (the comparison would be with itself)
       try { main = execSync('git show 5f55a943:modules/daily_ramp.js', { cwd: TREE, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (_) { /* below */ }
@@ -212,14 +216,46 @@ const clean = async (scn, S, allow) => {
       await clean(scn, S);
       check(scn, 'one /plan/board of the week', S.plan.filter(p => p.startsWith('GET /plan/board')).join() === 'GET /plan/board?week=' + WEEK, S.plan);
       const inb = await rows(page, IN), out = await rows(page, OUTR);
-      check(scn, 'ΕΙΣΕΡΧΟΜΕΝΑ = legacy + hub unload + piece to Veroia (3)', inb.length === 3 && inb.some(t => /Πελάτης Χ.*Κατερίνη.*6.*ΑΒΓ-1001/.test(t)) && inb.some(t => /Πελάτης Κ.*5/.test(t)), inb);
-      check(scn, 'ΕΞΕΡΧΟΜΕΝΑ = hub load (14.5, two places) + piece at Veroia (2)', out.length === 2 && out.some(t => /08:00.*Πελάτης Ε \/ Πελάτης Ν.*Θεσσαλονίκη \/ Λάρισα.*14\.5.*ΑΒΓ-1001.*v5 · Εβδομαδιαίο Εθνικών/.test(t)) && out.some(t => /Πελάτης Η.*8.*v5 · προς ανάθεση/.test(t)), out);
-      const ctl = await page.evaluate(() => [...document.querySelectorAll('.ramp-pair tbody tr')].filter(tr => /v5 ·/.test(tr.innerText)).map(tr => tr.querySelectorAll('select,button').length));
+      check(scn, 'ΕΙΣΕΡΧΟΜΕΝΑ = legacy + hub unload + piece to Veroia (3)', inb.length === 3 && inb.some(t => /ΑΒΓ-1001.*Πελάτης Χ.*Κατερίνη.*6/.test(t)) && inb.some(t => /Πελάτης Κ.*5/.test(t)), inb);
+      check(scn, 'ΕΞΕΡΧΟΜΕΝΑ = hub load (14.5, two places) + piece at Veroia (2)', out.length === 2 && out.some(t => /08:00.*ΑΒΓ-1001.*Πελάτης Ε \/ Πελάτης Ν.*Θεσσαλονίκη \/ Λάρισα.*14,5.*Από το Εβδομαδιαίο Εθνικών/.test(t)) && out.some(t => /Προς ανάθεση.*Πελάτης Η.*8.*Από το Εβδομαδιαίο Εθνικών/.test(t)), out);
+      const ctl = await page.evaluate(() => [...document.querySelectorAll('.rp-board .rp-card.is-locked')].map(tr => tr.querySelectorAll('select,button').length));
       check(scn, 'v5 lines have no control (no time picker, no button)', ctl.length === 4 && ctl.every(n => n === 0), ctl);
-      const kpis = await page.evaluate(() => [...document.querySelectorAll('.ramp-kpi-val')].map(e => e.textContent));
-      check(scn, 'KPI in +31, out -22.5', kpis.includes('+31') && kpis.includes('-22.5'), kpis);
+      const kpis = await page.evaluate(() => [...document.querySelectorAll('.rp-sum-val')].map(e => e.textContent));
+      check(scn, 'summary in +31, out −22,5', kpis.includes('+31') && kpis.includes('−22,5'), kpis);
       check(scn, 'nothing written to the facade', !S.facadeWrites.length, S.facadeWrites);
       if (OUT) await page.screenshot({ path: path.join(OUT, `ramp-${scn}-1440.png`), fullPage: true });
+      await ctx.close();
+    }
+    // tablet (redesign 12/2026): a landscape tablet with touch, as at the Veroia ramp. pointer: coarse must give 48 px
+    // targets and 16 px fields (no iPad zoom), and the truck must stay on every card (the old layout hid it < 1024 px).
+    // (dispatcher, not warehouse: the warehouse role has planning:view in config.js and gets no write button.)
+    // Then one tap on «Παρελήφθη»: the card turns done at once with «Αναίρεση», nothing is written before 5 s,
+    // «Αναίρεση» leaves nothing written at all.
+    if (on('tablet')) {
+      const { ctx, page, S } = await open(browser, origin, { config: 'after', role: 'dispatcher', device: { viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } });
+      await clean('tablet', S);
+      const m = await page.evaluate(() => {
+        const h = sel => [...document.querySelectorAll(sel)].map(e => Math.round(e.getBoundingClientRect().height));
+        return { coarse: matchMedia('(pointer: coarse)').matches, btn: h('.rp-board .rp-btn'), sel: getComputedStyle(document.querySelector('.rp-time-sel')).fontSize,
+          trucks: [...document.querySelectorAll('.rp-card .rp-truck')].filter(e => e.getBoundingClientRect().width > 0).length,
+          cards: document.querySelectorAll('.rp-card').length };
+      });
+      check('tablet', 'pointer: coarse', m.coarse, m);
+      check('tablet', 'every board button ≥ 48 px', m.btn.length > 0 && m.btn.every(x => x >= 48), m.btn);
+      check('tablet', 'time field 16 px (no zoom)', m.sel === '16px', m.sel);
+      check('tablet', 'the truck is on every card', m.trucks === m.cards && m.cards === 5, m);
+      if (OUT) await page.screenshot({ path: path.join(OUT, 'ramp-tablet-1024.png'), fullPage: true });
+      await page.locator(IN, { hasText: 'Πελάτης Δ' }).getByRole('button', { name: 'Παρελήφθη' }).tap();
+      await page.waitForTimeout(400);
+      const pend = await page.evaluate(() => { const c = document.querySelector('.rp-card.is-pending'); return c ? c.innerText.replace(/\s+/g, ' ') : null; });
+      check('tablet', 'one tap: the card is pending with «Αναίρεση», nothing written yet', !!pend && /Αναίρεση/.test(pend) && !S.facadeWrites.length, { pend, w: S.facadeWrites });
+      if (OUT) await page.screenshot({ path: path.join(OUT, 'ramp-tablet-undo-1024.png'), fullPage: false });
+      await page.locator(IN, { hasText: 'Πελάτης Δ' }).getByRole('button', { name: /Αναίρεση/ }).tap();
+      await page.waitForTimeout(6000);
+      check('tablet', '«Αναίρεση»: nothing written after the window', !S.facadeWrites.length, S.facadeWrites);
+      await page.locator(IN, { hasText: 'Πελάτης Δ' }).getByRole('button', { name: 'Παρελήφθη' }).tap();
+      await page.waitForTimeout(RAMP_UNDO_WAIT);
+      check('tablet', 'no undo: one RAMP PATCH Status Done + In Stock after the window', S.facadeWrites.filter(w => w.startsWith('PATCH ' + RAMP_T) && /"Status":"Done"/.test(w) && /In Stock/.test(w)).length === 1, S.facadeWrites);
       await ctx.close();
     }
     if (on('fail')) {
@@ -238,8 +274,9 @@ const clean = async (scn, S, allow) => {
     if (on('legacy')) {
       const { ctx, page, S } = await open(browser, origin, { config: 'after', role: 'dispatcher', legacy: [LEGACY, LEGACY_NL] });
       await page.evaluate(() => { window.confirmAction = async () => true; });
-      await page.locator('.ramp-pair > div:nth-child(2) tbody tr', { hasText: 'Πελάτης Ο' }).getByRole('button', { name: 'Φορτώθηκε' }).click();
-      await page.waitForTimeout(2500);      // longer than _atRetry's first back-off (1 s): a retry would show here
+      await page.locator(OUTR, { hasText: 'Πελάτης Ο' }).getByRole('button', { name: 'Φορτώθηκε' }).click();
+      // the write waits out the 5 s undo window (DESIGN.md ΜΕΡΟΣ Η), then _atRetry's first back-off (1 s)
+      await page.waitForTimeout(RAMP_UNDO_WAIT);      // longer than _atRetry's first back-off (1 s): a retry would show here
       const nlPatches = S.facadeWrites.filter(w => w.startsWith('PATCH ' + NL_T));
       check('legacy', 'the RAMP row is marked Done (ramp is not frozen)', S.facadeWrites.some(w => w.startsWith('PATCH ' + RAMP_T) && /"Status":"Done"/.test(w)), S.facadeWrites);
       check('legacy', 'exactly ONE PATCH of the national load — no retry after 422 legacy_closed', nlPatches.length === 1, nlPatches);

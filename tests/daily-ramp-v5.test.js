@@ -109,8 +109,14 @@ function load(opts) {
   vm.runInContext(o.src, ctx);
   return { ctx, S };
 }
-const section = (html, cls) => { const a = html.indexOf(`ramp-sec-hd ${cls}`); const b = html.indexOf('</table>', a); return a < 0 ? '' : html.slice(a, b); };
-const kpi = (html, label) => { const a = html.indexOf(label); return a < 0 ? '' : html.slice(a, html.indexOf('</div></div>', a)); };
+// redesign 12/2026: two columns of cards (rp-col-hd inbound|outbound … <!--/rp-col …-->); the one list by time lives
+// only in the hidden print source (#rampPrintSrc)
+const section = (html, cls) => {
+  if (cls === 'timeline') { const a = html.indexOf('id="rampPrintSrc"'); return a < 0 ? '' : html.slice(a, html.indexOf('</table>', a)); }
+  const a = html.indexOf(`rp-col-hd ${cls}`); return a < 0 ? '' : html.slice(a, html.indexOf(`<!--/rp-col ${cls}-->`, a));
+};
+const kpi = (html, label) => { const a = html.indexOf(`rp-sum-lbl">${label}<`); return a < 0 ? '' : html.slice(a, html.indexOf('</div>', a)); };
+const CARD = /<article class="rp-card/g;
 
 // ── before L: today's page ─────────────────────────────────────────────────────────────────────
 test('before L (404 no_route): no /plan/board, no v5 line, no strip, nothing written', async () => {
@@ -134,7 +140,8 @@ test('before L (cutover_day null): same — the base says no L', async () => {
 // Pinned to the tip this PR started from: after the merge origin/main IS this file, and the test would compare
 // the file with itself.
 const BASE = '5f55a943';
-test('before L the page is byte-for-byte the page of the pre-Ε14 tip (flag off = today)', async (t) => {
+// Ended with the redesign of 12/2026: the page changes on purpose, so «identical to the pre-Ε14 tip» no longer holds.
+test.skip('before L the page is byte-for-byte the page of the pre-Ε14 tip (flag off = today)', async (t) => {
   let main;
   try { main = execSync(`git show ${BASE}:modules/daily_ramp.js`, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); }
   catch (_) { return t.skip(BASE + ' not in this clone'); }
@@ -156,38 +163,38 @@ test('after L: hub lines of the day in ΕΙΣΕΡΧΟΜΕΝΑ / ΕΞΕΡΧΟΜΕ
   // in: legacy 20 + cycle unload at the hub from Κατερίνη 6 + export piece with no truck 5
   assert.ok(inb.includes('Πελάτης Δ') && inb.includes('Πελάτης Χ') && inb.includes('Πελάτης Κ'), inb);
   assert.ok(inb.includes('Κατερίνη'), 'the unload line says where it loaded');
-  assert.strictEqual((inb.match(/<tr class/g) || []).length, 3);
+  assert.strictEqual((inb.match(CARD) || []).length, 3);
   // out: the cycle loading at the hub (two pieces, two destinations) + the import piece with no truck
-  assert.ok(out.includes('Πελάτης Ε / Πελάτης Ν') && out.includes('Θεσσαλονίκη / Λάρισα') && out.includes('>14.5<'), out);
+  assert.ok(out.includes('Πελάτης Ε / Πελάτης Ν') && out.includes('Θεσσαλονίκη / Λάρισα') && out.includes('>14,5<'), out);
   assert.ok(out.includes('Πελάτης Η') && out.includes('>8<'));
-  assert.strictEqual((out.match(/<tr class/g) || []).length, 2);
+  assert.strictEqual((out.match(CARD) || []).length, 2);
   // never on D: the next day's partner cycle, the stock piece, tomorrow's pieces, a national that does not touch Veroia
   for (const n of ['Πελάτης Ζ', 'Πελάτης Θ', 'Πελάτης Ι', 'Πελάτης Λ', 'Πελάτης Μ', 'Συνεργάτης Β']) assert.ok(!html.includes(n), n);
-  assert.match(kpi(html, 'Εισερχόμενα σήμερα'), />\+31</);
-  assert.match(kpi(html, 'Εξερχόμενα σήμερα'), />-22.5</);
+  assert.match(kpi(html, 'Μπαίνουν'), />\+31</);
+  assert.match(kpi(html, 'Βγαίνουν'), />−22,5</);
 });
 
 test('after L: a v5 line is read-only — no time picker, no Φορτώθηκε / Αναβολή, says where it changes', async () => {
   const { ctx, S } = load();
   await ctx.renderDailyRamp();
   const out = section(S.content.innerHTML, 'outbound');
-  assert.ok(!/_rampDone|_rampPostpone|_rampSvTime/.test(out), 'no write control on v5 lines');
-  assert.ok(out.includes('<span>08:00</span>'), 'the stop window start, Athens time (06:00Z, UTC+2 after 25/10)');
-  assert.ok(out.includes('v5 · Εβδομαδιαίο Εθνικών') && out.includes('v5 · προς ανάθεση'));
+  assert.ok(!/_rampDone|_rampDoSoon|_rampPostpone|_rampSvTime/.test(out), 'no write control on v5 lines');
+  assert.ok(out.includes('rp-time-v">08:00<'), 'the stop window start, Athens time (06:00Z, UTC+2 after 25/10)');
+  assert.ok(out.includes('Από το Εβδομαδιαίο Εθνικών') && out.includes('Προς ανάθεση') && !/v5/.test(out.replace(/data-id="[^"]*"/g, '')), 'says where it changes, never «v5» on screen (the id attribute aside)');
   assert.ok(out.includes('ΑΒΓ-1001'), 'the cycle truck by name');
   const inb = section(S.content.innerHTML, 'inbound');
-  assert.ok(/_rampDone\('recRAMP00000001'/.test(inb), 'the legacy line keeps its buttons');
+  assert.ok(/_rampDoSoon\('recRAMP00000001'/.test(inb) && /_rampPostpone\('recRAMP00000001'/.test(inb), 'the legacy line keeps its buttons');
   const tl = section(S.content.innerHTML, 'timeline');
-  assert.ok(tl.includes('Οδηγός Α') && tl.includes('Προς ανάθεση (v5)') && tl.includes('Προγραμματισμένο (v5)'));
+  assert.ok(tl.includes('Οδηγός Α') && tl.includes('Προς ανάθεση') && tl.includes('Προγραμματισμένο') && !/v5/.test(tl));
 });
 
-test('after L: an executed hub stop (v5 rule: its day passed) shows ✓ Εκτελέστηκε (v5) and counts in Πρόοδος', async () => {
+test('after L: an executed hub stop (v5 rule: its day passed) shows ✓ Έγινε and counts in Έγιναν', async () => {
   const b = board(); b.cycles[0].stops[0].executed = true;
   const { ctx, S } = load({ board: b });
   await ctx.renderDailyRamp();
   const html = S.content.innerHTML;
-  assert.ok(section(html, 'outbound').includes('✓ Εκτελέστηκε (v5)'));
-  assert.match(kpi(html, 'Πρόοδος'), /1\/5/);
+  assert.ok(section(html, 'outbound').includes('✓ Έγινε'));
+  assert.match(kpi(html, 'Έγιναν'), /1\/5/);
 });
 
 test('after L: a partner cycle shows the partner in the truck column', async () => {
