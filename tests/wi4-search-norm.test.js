@@ -22,8 +22,8 @@ function grab(name) {
 }
 const EL = SRC.match(/const _FH_EL = \{[^}]*\};/);
 assert.ok(EL, '_FH_EL not found');
-const { norm, blob } = new Function(EL[0] + '\n' + grab('_fhNorm') + '\n' + grab('fhSearchNorm') + '\n' + grab('fhSearchBlob')
-  + '\nreturn { norm: fhSearchNorm, blob: fhSearchBlob };')();
+const { norm, blob, fhNorm } = new Function(EL[0] + '\n' + grab('_fhNorm') + '\n' + grab('fhSearchNorm') + '\n' + grab('fhSearchBlob')
+  + '\nreturn { norm: fhSearchNorm, blob: fhSearchBlob, fhNorm: _fhNorm };')();
 const finds = (q, parts) => blob(parts).includes(norm(q));
 
 test('accents and case do not matter', () => {
@@ -56,4 +56,13 @@ test('a query of only separators is no search; parts of a word still find', () =
   assert.strictEqual(norm(' - '), '');
   assert.ok(finds('berg', ['Berglandmilch']));
   assert.ok(finds('alpha fa', ['Alpha Farm']));
+});
+
+// owner 1/11: a name stored with a no-break, double or zero-width space reads as one plain space. The places picker
+// matches a partial query word by word, which finds such a name even without this rule; this pins the rule itself
+// (the rig's whole-name check in locations-dup «space» catches it end to end).
+test('_fhNorm: a no-break, double or zero-width space is one plain space, none at the ends', () => {
+  const NBSP = String.fromCharCode(160), ZW = String.fromCharCode(0x200b);
+  assert.strictEqual(fhNorm('VERMION TEST' + NBSP + ' (WAREHOUSE)'), 'vermion test (warehouse)');
+  assert.strictEqual(fhNorm(' Kentro' + ZW + 'Veroia  '), 'kentro veroia');
 });
