@@ -269,8 +269,14 @@ async function _opsLoad(seq) {
 
   // Batch fetch ORDER_STOPS for location resolution
   const allRecs = [...intl, ...overdue, ...overdueLoads];
-  const stopIds = allRecs.flatMap(r => r.fields['ORDER STOPS'] || []);
+  // T226 (ValueDriven 1/12/2026): an order in BOTH today's list and the overdue loadings (by design, 3/9 above)
+  // named its stops twice. When the two copies fell in different batches of 90, each came back and the order
+  // held every stop twice: a one-loading order read as two, «Φορτώθηκε» opened the points, the first copy was
+  // stamped, the count stayed 1/2 and the order stayed Assigned (production 1/12: 6 orders). One id, one stop.
+  // `seenStop` is a second guard: with unique ids no stop can come back twice today.
+  const stopIds = [...new Set(allRecs.flatMap(r => r.fields['ORDER STOPS'] || []))];
   const stopsByOrder = {};
+  const seenStop = new Set();
   if (stopIds.length) {
     try {
       for (let b = 0; b < stopIds.length; b += 90) {
@@ -278,6 +284,8 @@ async function _opsLoad(seq) {
         const ff = `OR(${batch.map(id => `RECORD_ID()="${id}"`).join(',')})`;
         const recs = await atGetAll(TABLES.ORDER_STOPS, { filterByFormula: ff }, false);
         recs.forEach(sr => {
+          if (seenStop.has(sr.id)) return;
+          seenStop.add(sr.id);
           const pid = (sr.fields[F.STOP_PARENT_ORDER] || [])[0];
           if (pid) { if (!stopsByOrder[pid]) stopsByOrder[pid] = []; stopsByOrder[pid].push(sr); }
         });
@@ -432,6 +440,9 @@ const _opsTgt=()=>OPS.date==='today'?localToday():OPS.date==='tomorrow'?localTom
 // stamps the VIEWED day (not today), otherwise a Monday click would claim a
 // Saturday delivery happened on Monday.
 const _opsIsFuture=()=>_opsTgt()>localToday();
+// T227: an order finished from its already-stamped points keeps the day they were stamped, not the day of the late
+// click (the VS chain moves the national load to «VS CD Date»). The latest point's day; null without a stamp.
+const _opsPtsDay=pts=>{ const d=pts.map(x=>x.fields['Completed At']).filter(Boolean).sort().pop(); return d?toLocalDate(d):null; };
 // ISO timestamp for «now» on the viewed day: today = real now; a past day =
 // that date with the current wall-clock time (the minute is not a fact we
 // have, the day is).
@@ -988,7 +999,14 @@ function _opsSlots(rec, ctx) {
   const isL=ctx==='el'||ctx==='il'||ctx==='ovl';
   const isOv=ctx==='ovd'||ctx==='ovl';
   const stype=isL?'Loading':'Unloading';
-  const multi=_opsStopsOf(id,stype).length>1;
+  const _pts=_opsStopsOf(id,stype);
+  // T227 (ValueDriven 1/12/2026): «multi» opens the points, so each declares its own. Once EVERY point is stamped
+  // and the order still waits (its write never followed: T226 on 1/12, or a lost connection after the last stamp),
+  // the points have no button left: the row's own button then finishes the order from them (_opsStat, _opsDel,
+  // _opsOvAct take the points' result), as the last point's button would have. Production 1/12: order 813.
+  const multi=_pts.length>1&&_pts.some(x=>!x.fields['Performance']);
+  // «Καθυστέρηση» keeps opening the points while there are several: a stamped point already holds its own delay.
+  const ptsN=_pts.length>1;
   // 3/9: buttons only on «today», because the declaration wrote today's date
   // and on any other day that was a lie in the database. 16/9 (owner): the
   // rule is cancelled — retroactive declarations are the norm (weekend work
@@ -1014,7 +1032,7 @@ function _opsSlots(rec, ctx) {
   // «Καθυστέρηση» (Pantelis 9/10): on loadings AND deliveries, it opens the
   // reasons panel — the panel is the confirmation (pick a reason, Αποθήκευση).
   // Multi: like the main button it opens the points, each declares its own.
-  const lateBtn=multi?`<button class="do-late-btn" onclick="event.stopPropagation();_opsToggleStops('${id}')">Καθυστέρηση</button>`
+  const lateBtn=ptsN?`<button class="do-late-btn" onclick="event.stopPropagation();_opsToggleStops('${id}')">Καθυστέρηση</button>`
                      :`<button class="do-late-btn" onclick="_opsDelayOpen(event,'${id}','${ctx}')">Καθυστέρηση</button>`;
   if(!_opsIsFuture()){
     if(isL){
@@ -1037,7 +1055,7 @@ function _opsSlots(rec, ctx) {
       slots.push(multi?`<button class="do-btn" onclick="event.stopPropagation();_opsToggleStops('${id}')">${okW}</button>`
                       :`<button class="do-btn"${tip} onclick="confirmAction(_opsAsk('${id}','${ctx}','${okW}')).then(ok=>{if(ok)${okFn}})">${okW}</button>`);
       if(!lot) slots.push(lateBtn);
-      else slots.push(multi?`<button class="do-late-btn do-2l" onclick="event.stopPropagation();_opsToggleStops('${id}')">Παραλαβή (καθυστέρηση)</button>`
+      else slots.push(ptsN?`<button class="do-late-btn do-2l" onclick="event.stopPropagation();_opsToggleStops('${id}')">Παραλαβή (καθυστέρηση)</button>`
                            :`<button class="do-late-btn do-2l" onclick="confirmAction('Παραλήφθηκε στην αποθήκη με καθυστέρηση;').then(ok=>{if(ok)${lateFn}})">Παραλαβή (καθυστέρηση)</button>`);
     }
   }
@@ -1509,6 +1527,8 @@ async function _opsStat(id,st,delay){
       try{ m=await _opsMarkStop(loads[0], delay?'Delayed':null, delay); }
       catch(e){ if(typeof logError==='function') logError(e,'daily-ops: single load stamp'); toast('Η σφραγίδα φόρτωσης ΔΕΝ γράφτηκε ('+_opsErrWord(e)+') — η παραγγελία έμεινε ως έχει','danger'); return; }
     } else if(delay&&!loads.length) _opsDelayNowhere('φόρτωσης');
+    // T227: several points, all stamped (the guard above): finish from them, on their day.
+    else if(loads.length>1){ OPS._expanded&&OPS._expanded.delete(id); return _opsStatFinal(id,st,m,_opsPtsDay(loads)); }
   }
   return _opsStatFinal(id,st,m);
 }
@@ -1531,12 +1551,12 @@ function _opsVsChainNote(ds){
   if(failed.includes('sync')) return 'Φορτώθηκε — ο συγχρονισμός δεν ολοκληρώθηκε· έλεγξε το Εβδομαδιαίο Εθνικών.'+tail;
   return 'Φορτώθηκε — δεν ενημερώθηκε: '+others.join(', ')+'.';
 }
-async function _opsStatFinal(id,st,stamped){ if(_opsBlockReadOnly()) return; try{
+async function _opsStatFinal(id,st,stamped,day){ if(_opsBlockReadOnly()) return; try{
   const r0=_opsFind(id);
   const patch={'Status':st};
   // VS: το «Σε μεταφορά» σφραγίζει την πραγματική ημέρα αναχώρησης από CD
   if(st==='In Transit'&&r0?.fields['Veroia Switch']&&r0?.fields['Direction']==='Export'&&!r0?.fields['VS CD Date']){
-    patch['VS CD Date']=_opsTgt();
+    patch['VS CD Date']=day||_opsTgt();
   }
   // Η αναβολή τελειώνει μόλις το φορτίο κινηθεί — αλλιώς το σήμα επιβιώνει για πάντα,
   // γιατί ΚΑΝΕΙΣ δεν καθάριζε ποτέ το πεδίο. Η πληροφορία ΔΕΝ χάνεται: κάθε PATCH
@@ -1568,14 +1588,16 @@ async function _opsDel(id,perf,delay){
   _opsCloseFloat(); // 9/9: a live «Αλλαγή ημέρας» popover must never outlive the click that starts another action
   const dels=_opsStopsOf(id,'Unloading');
   // Multi: το κουμπί της σύνοψης ΔΕΝ δηλώνει — ανοίγει τα σημεία (owner 26/8).
-  if(dels.length>1){ if(!OPS._expanded?.has(id)) _opsToggleStops(id); return; }
+  if(dels.length>1&&dels.some(x=>!x.fields['Performance'])){ if(!OPS._expanded?.has(id)) _opsToggleStops(id); return; }
+  // T227: every point stamped, the order still open: it closes with the points' result, as _opsMarkStopUI would.
+  if(dels.length>1){ OPS._expanded&&OPS._expanded.delete(id); return _opsDelFinal(id,dels.some(x=>x.fields['Performance']==='Delayed')?'Delayed':'On Time',null,_opsPtsDay(dels)); }
   // Same rule as _opsStat: no stamp, no Delivered (audit 11/9: 282/302/308).
   let m=null;
   if(dels.length===1){ try{ m=await _opsMarkStop(dels[0], perf, delay); }catch(e){ if(typeof logError==='function') logError(e,'daily-ops: single delivery stamp'); toast('Η σφραγίδα παράδοσης ΔΕΝ γράφτηκε ('+_opsErrWord(e)+') — η παραγγελία έμεινε ως έχει','danger'); return; } }
   if(!dels.length&&delay) _opsDelayNowhere('παράδοσης');
   return _opsDelFinal(id,perf,m);
 }
-async function _opsDelFinal(id,perf,stamped){ if(_opsBlockReadOnly()) return; const d=_opsTgt();
+async function _opsDelFinal(id,perf,stamped,day){ if(_opsBlockReadOnly()) return; const d=day||_opsTgt();
   // Ίδιος λόγος με το _opsStat: παραδομένη παραγγελία δεν είναι «αναβεβλημένη».
   const _r0=OPS.intl.find(x=>x.id===id);
   const _p={'Status':'Delivered','Delivery Performance':perf,'Actual Delivery Date':d};
@@ -1865,13 +1887,14 @@ function _opsPrint() {
 
 async function _opsOvAct(id,perf='Delayed',delay=null){
   const dels=_opsStopsOf(id,'Unloading');
-  if(dels.length>1){ if(!OPS._expanded?.has(id)) _opsToggleStops(id); return; }
+  if(dels.length>1&&dels.some(x=>!x.fields['Performance'])){ if(!OPS._expanded?.has(id)) _opsToggleStops(id); return; }
+  if(dels.length>1){ OPS._expanded&&OPS._expanded.delete(id); return _opsOvActFinal(id,dels.some(x=>x.fields['Performance']==='Delayed')?'Delayed':'On Time',null,_opsPtsDay(dels)); }   // T227, as _opsDel
   let m=null;
   if(dels.length===1){ try{ m=await _opsMarkStop(dels[0], perf, delay); }catch(e){ if(typeof logError==='function') logError(e,'daily-ops: overdue stamp'); toast('Η σφραγίδα παράδοσης ΔΕΝ γράφτηκε ('+_opsErrWord(e)+') — η παραγγελία έμεινε ως έχει','danger'); return; } }
   if(!dels.length&&delay) _opsDelayNowhere('παράδοσης');
   return _opsOvActFinal(id,perf,m);
 }
-async function _opsOvActFinal(id,perf='Delayed',stamped=null){ if(_opsBlockReadOnly()) return; const d=localToday();
+async function _opsOvActFinal(id,perf='Delayed',stamped=null,day=null){ if(_opsBlockReadOnly()) return; const d=day||localToday();
   // Ίδιο καθάρισμα με το _opsDel — η καθυστερημένη κλείνει κι αυτή τον κύκλο.
   const _ov=OPS.overdue.find(x=>x.id===id);
   const _p={'Status':'Delivered','Delivery Performance':perf,'Actual Delivery Date':d};

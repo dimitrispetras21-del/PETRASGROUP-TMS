@@ -65,11 +65,12 @@ function sandbox({ page = 'orders', busy = null, wn5 = false, worker = null } = 
       return { status: a.status, json: async () => a.body };
     };
   }
-  ctx.navigate = (p) => { calls.navigate.push(p); ctx.tmsFreshDrawn(); };
+  // as core/router.js: the draw before the page reads, then what its renderer returned (T210; here nothing, so at once)
+  ctx.navigate = (p) => { calls.navigate.push(p); ctx.tmsFreshDrawn(); ctx.tmsFreshRead(); };
   if (wn5) ctx.WN5 = { active: () => true, reload: async (r) => { calls.wn5.push(r); } };
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx, { filename: 'core/fresh-on-return.js' });
-  Object.assign(ctx, { tmsFreshDrawn: ctx.window.tmsFreshDrawn, tmsFreshNow: ctx.window.tmsFreshNow, tmsFreshWatch: ctx.window.tmsFreshWatch });
+  Object.assign(ctx, { tmsFreshDrawn: ctx.window.tmsFreshDrawn, tmsFreshRead: ctx.window.tmsFreshRead, tmsFreshNow: ctx.window.tmsFreshNow, tmsFreshWatch: ctx.window.tmsFreshWatch });
   const flush = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r)); };
   const fire = (where, type, ev) => (listeners[where][type] || []).forEach((fn) => fn(ev));
   const advance = async (ms) => {
@@ -97,7 +98,7 @@ function sandbox({ page = 'orders', busy = null, wn5 = false, worker = null } = 
     },
   };
 }
-const ready = (s) => { s.ctx.tmsFreshWatch(); s.ctx.tmsFreshDrawn(); };
+const ready = (s) => { s.ctx.tmsFreshWatch(); s.ctx.tmsFreshDrawn(); s.ctx.tmsFreshRead(); };
 
 test('nothing happens at load: no listener, no DOM, until tmsFreshWatch', () => {
   const s = sandbox();
@@ -195,7 +196,7 @@ test('a draw forgets the fields touched on the page before it', async () => {
   const s = sandbox({ page: 'clients' });
   ready(s);
   s.touch(s.field({ tagName: 'INPUT', type: 'search', value: 'Ital' }));
-  s.ctx.tmsFreshDrawn();   // the user went to another page and back
+  s.ctx.tmsFreshDrawn(); s.ctx.tmsFreshRead();   // the user went to another page and back
   await s.advance(60_000);
   await s.away(AWAY);
   assert.deepStrictEqual(s.calls.navigate, ['clients']);
@@ -217,7 +218,7 @@ test('a page drawn by the user meanwhile answers the wait: no second draw', asyn
   await s.advance(60_000);
   await s.away(AWAY);
   s.setBusy(null);
-  s.ctx.tmsFreshDrawn();      // the user saved and the module drew its page
+  s.ctx.tmsFreshDrawn(); s.ctx.tmsFreshRead();      // the user saved and the module drew its page
   await s.advance(10_000);
   assert.deepStrictEqual(s.calls.navigate, []);
   assert.match(s.els.tmsFresh.textContent, /^Ενημερώθηκε /);
@@ -825,4 +826,71 @@ test('rows committed after a draw moved the cursor are still counted when a slow
   // the 2 rows after the draw are counted (the user is idle, so they are drawn at once): a second draw
   assert.deepStrictEqual(s.calls.navigate, ['dashboard', 'dashboard']);
   assert.ok(s.calls.asks.includes(2003), 'asked again from the draw\'s cursor');
+});
+
+// T210 (ValueDriven 1/12/2026): navigate() stamps a draw BEFORE the page reads, so «Ενημερώθηκε» appeared even when
+// the read stalled or failed. The label now waits for what the renderer returned.
+test('T210: after a draw the label says nothing until the page\'s read ends, then «Ενημερώθηκε»', async () => {
+  const s = sandbox();
+  s.ctx.tmsFreshWatch();
+  s.ctx.tmsFreshDrawn();
+  assert.strictEqual(s.els.tmsFresh.textContent, '', 'no time before the data');
+  let end; s.ctx.tmsFreshRead(new Promise((r) => { end = r; }));
+  await s.advance(2_000);
+  assert.strictEqual(s.els.tmsFresh.textContent, '', 'a short read shows nothing (no flash on every page)');
+  await s.advance(28_000);
+  assert.strictEqual(s.els.tmsFresh.textContent, 'Φόρτωση… · ↻', 'a stalled read is never shown as fresh, and ↻ is there');
+  end();
+  await s.advance(0);
+  assert.match(s.els.tmsFresh.textContent, /^Ενημερώθηκε \d\d:\d\d · ↻$/);
+});
+
+test('T210: a read that fails says so, and ↻ is still there', async () => {
+  const s = sandbox();
+  s.ctx.tmsFreshWatch();
+  s.ctx.tmsFreshDrawn();
+  const passed = s.ctx.tmsFreshRead(Promise.reject(new Error('rig: read failed')));
+  await assert.rejects(passed, /rig: read failed/, 'the rejection goes on, so app.html\'s unhandledrejection still logs it');
+  await s.advance(0);
+  assert.strictEqual(s.els.tmsFresh.textContent, 'Δεν φορτώθηκε · ↻');
+  s.ctx.tmsFreshDrawn(); s.ctx.tmsFreshRead(false);   // navigate's catch: the page crashed or its module is missing
+  assert.strictEqual(s.els.tmsFresh.textContent, 'Δεν φορτώθηκε · ↻');
+});
+
+test('T210: the answer of an older draw changes nothing once the user moved on', async () => {
+  const s = sandbox();
+  s.ctx.tmsFreshWatch();
+  s.ctx.tmsFreshDrawn();
+  let failOld; s.ctx.tmsFreshRead(new Promise((_, rej) => { failOld = rej; })).catch(() => {});
+  s.ctx.tmsFreshDrawn();            // the user went to another page
+  s.ctx.tmsFreshRead(Promise.resolve());
+  await s.advance(0);
+  failOld(new Error('rig: the old page failed late'));
+  await s.advance(0);
+  assert.match(s.els.tmsFresh.textContent, /^Ενημερώθηκε /, 'the new page keeps its own state');
+});
+
+test('T210: the time shown is when the read ended, not when the page was opened', async () => {
+  const s = sandbox();
+  s.ctx.tmsFreshWatch();
+  s.ctx.tmsFreshDrawn(); s.ctx.tmsFreshRead();
+  const opened = s.els.tmsFresh.textContent;
+  s.ctx.tmsFreshDrawn();
+  let end; s.ctx.tmsFreshRead(new Promise((r) => { end = r; }));
+  await s.advance(125_000);
+  end();
+  await s.advance(0);
+  assert.match(s.els.tmsFresh.textContent, /^Ενημερώθηκε \d\d:\d\d · ↻$/);
+  assert.notStrictEqual(s.els.tmsFresh.textContent, opened, 'two minutes later, the later time');
+});
+
+test('T210: a page opened after a slow one starts with no label, not with the old «Φόρτωση…»', async () => {
+  const s = sandbox();
+  s.ctx.tmsFreshWatch();
+  s.ctx.tmsFreshDrawn();
+  s.ctx.tmsFreshRead(new Promise(() => {}));   // a read that never ends
+  await s.advance(5_000);
+  assert.strictEqual(s.els.tmsFresh.textContent, 'Φόρτωση… · ↻');
+  s.ctx.tmsFreshDrawn();                         // the user opens another page
+  assert.strictEqual(s.els.tmsFresh.textContent, '', 'the new page has not been slow yet');
 });
