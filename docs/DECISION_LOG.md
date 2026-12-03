@@ -6429,3 +6429,11 @@ SELECT μετά την εκτέλεση: #525 και #528 στο RT-1240 (closed
 **Εναλλακτικές:** σβήσιμο παλιών γραμμών: χάνεται ιστορικό που διαβάζουν οθόνες και έλεγχοι. Συμπίεση ή μεταφορά σε archive τώρα: κοστίζει περισσότερο και δεν σταματά το διπλό γράψιμο ολόκληρης της γραμμής.
 **Απόδειξη:** μέτρηση 3/12/2026 (123 πεδία ανά ενημέρωση παραγγελίας, αλλάζουν 2)· έλεγχος όλων των αναγνωστών· τοπικό αντίγραφο: 838 αντί για 2.739 bytes ανά γραμμή ενημέρωσης παραγγελίας· tests.
 **Ποιος:** ValueDriven (Nick), 3/12/2026.
+
+### 2026-12-03 · 116 και 117 εκτελέστηκαν (ValueDriven), τα αρχεία βγαίνουν από το `drafts/`
+
+**Επιλογή:** η ValueDriven (Nick) έτρεξε στις 3/12/2026, 16:19, μετά τις 15:00, τη σειρά dry run → αρχείο → verify, πρώτα την 116 και μετά την 117, ως postgres. Backup της ίδιας μέρας: dump 10:31 OK. Τα οκτώ `.sql` ανεβαίνουν στο `worker/migrations/` (κανόνας 5).
+**Απόδειξη:** 116 dry run: «116 OK», μετά «DRY RUN 116 finished - EVERYTHING UNDONE»· αρχείο: `116 OK: job retention-app-errors (id 16) at "40 2 * * *" UTC; app_errors 4279 rows, oldest 2026-07-28 11:38, 0 older than 6 months`· verify `t|t|t|t`. 117 dry run: «117 OK», μετά «DRY RUN 117 finished»· αρχείο: `117 OK: audit_log append-only for every API role; B-101 weekly, red above 250 MB, reads 81 MB now`· verify `t|t|t`. Με `tms_reader` μετά: `service_role` χωρίς UPDATE στο `audit_log`, με INSERT και SELECT.
+**Τι μένει να μετρηθεί:** το πρώτο σβήσιμο του app_errors γίνεται στις 28/1/2027 (σήμερα 0 γραμμές πάνω από 6 μήνες). Η πρώτη αποθήκευση μετά τον Worker 7ab12acd δείχνει αν το `audit_log` δέχεται ακόμη νέες γραμμές (πρέπει: ο Worker κράτησε INSERT).
+**Επαναφορά:** `117_audit_log_standard_rollback.sql`, μετά `116_app_errors_retention_rollback.sql`.
+**Ποιος:** ValueDriven (Nick), εκτέλεση και έλεγχοι.
