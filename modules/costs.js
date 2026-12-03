@@ -390,6 +390,10 @@ async function ctReload() {
     // σφραγίζει το σφάλμα: ένα κλικ σε φίλτρο ΔΕΝ το αντικαθιστά με το
     // onboarding «δεν έχει γραφτεί τίποτα» (ψεύτικο κενό — review 24/8).
     _ct.loadFailed = true; _ct.loadError = e.message;
+    // One /app-errors row per failed load (principle 1): until 3/12 a failed load reached only the Worker's own log,
+    // so how often owners met it was unknown (ops T233/T234: 0 rows ever from #costs). logError writes an error
+    // object once and skips a request refused because the session had already ended.
+    if (typeof logError === 'function') logError(e, 'costs load');
     if (list) list.innerHTML = ctErrorCard();
     const ld = document.getElementById('ctLede'); if (ld) ld.innerHTML = '';
     const rc = document.getElementById('ctRecon'); if (rc) rc.innerHTML = '';

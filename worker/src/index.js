@@ -6129,6 +6129,13 @@ async function handleCosts(request, url, origin, env) {
     if (schemaBehindF3(e)) {
       return jsonError("Η βάση δεν έχει ακόμη την 072b / 073 (τμήματα οχήματος, κόστος συνεργατών) — ο Worker μπήκε πριν από το SQL· σειρά: 072b → 073 → Worker· ενημέρωσε τον Δημήτρη (f3_missing)", 503, origin, env);
     }
+    // statement_timeout (PostgREST, 8 s) on a READ: slow, not broken, so 503 with words the page can show, the same
+    // rule as /plan/* (planError «slow»). Production 2/12: ct_v_rt_pnl hit it while the database swapped (ops T233),
+    // and the page said only «Costs request failed». dbSelect/dbSelectRaw keep the PostgREST body in the message,
+    // where "code" comes first. A write keeps the 500 below: one statement timing out says nothing about the others.
+    if (method === "GET" && /"57014"/.test(`${String((e && e.message) || "")} ${JSON.stringify((e && e.pg) || {})}`)) {
+      return jsonError("Η βάση άργησε να απαντήσει, τα νούμερα δεν φορτώθηκαν· ξαναδοκίμασε σε λίγο (slow)", 503, origin, env);
+    }
     return jsonError("Costs request failed", 500, origin, env);
   }
 }
