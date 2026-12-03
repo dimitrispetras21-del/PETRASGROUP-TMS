@@ -110,3 +110,20 @@ jobs:
           node --test
           tests/fresh-on-return.test.mjs tests/api-cache-drop-return.test.mjs
           worker/test/changes.test.mjs worker/test/worker-guard-chg.test.mjs
+
+  costs-visible-failures:
+    name: A failed Costs load says why and reaches app_errors
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # T234 (ValueDriven 3/12): a /costs/* read the database could not answer (statement timeout 57014, no free
+      # connection PGRST003, not ready PGRST002) answers 503 with words the page shows; a write keeps the 500; a failed
+      # Costs load writes one app_errors row through logError. Node only, no npm install.
+      - name: Run the Costs failure tests
+        run: >-
+          node --test
+          worker/test/costs-slow.test.mjs tests/costs-load-logged.test.js
