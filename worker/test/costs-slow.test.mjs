@@ -1,7 +1,7 @@
 // A /costs/* READ that meets the statement timeout (PostgREST 57014, 8 s) answers 503 with words the Costs page shows,
 // not the bare «Costs request failed» 500 (ops T233/T234, production 2/12: ct_v_rt_pnl timed out while the database
-// swapped, and the page said only «Costs request failed»). Same rule as /plan/* «slow». Any other failure, and a
-// write that times out, keeps today's 500. Runs the real Worker with a fake PostgREST.
+// swapped, and the page said only «Costs request failed»). Same rule as /plan/* «slow», which also counts PostgREST's
+// PGRST003 (no free connection) and PGRST002 (schema cache not ready). Any other failure, and a write, keeps the 500. Runs the real Worker with a fake PostgREST.
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -52,6 +52,15 @@ for (const p of ['/costs/pnl', '/costs/rt', '/costs/lookups']) {
     assert.ok(calls > 0, 'the fake database was reached');
     assert.equal(r.status, 503);
     assert.match(r.json.error, /^Η βάση άργησε να απαντήσει, τα νούμερα δεν φορτώθηκαν· ξαναδοκίμασε σε λίγο \(slow\)$/);
+  });
+}
+
+for (const [code, words] of [['PGRST003', 'Η βάση δεν είχε ελεύθερη σύνδεση'], ['PGRST002', 'Η βάση δεν ήταν έτοιμη']]) {
+  test(`GET /costs/pnl answered ${code} by PostgREST: 503 «${words}», the same as /plan/*`, async () => {
+    answer = { code, details: null, hint: null, message: 'x' };
+    const r = await call('/costs/pnl');
+    assert.equal(r.status, 503);
+    assert.equal(r.json.error, `${words}, τα νούμερα δεν φορτώθηκαν· ξαναδοκίμασε σε λίγο (slow)`);
   });
 }
 
