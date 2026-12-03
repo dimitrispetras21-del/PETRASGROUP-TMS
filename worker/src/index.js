@@ -6159,6 +6159,16 @@ async function handleCosts(request, url, origin, env) {
     if (schemaBehindF3(e)) {
       return jsonError("Η βάση δεν έχει ακόμη την 072b / 073 (τμήματα οχήματος, κόστος συνεργατών) — ο Worker μπήκε πριν από το SQL· σειρά: 072b → 073 → Worker· ενημέρωσε τον Δημήτρη (f3_missing)", 503, origin, env);
     }
+    // A READ the database could not answer for now: slow, not broken, so 503 with words the page can show, the same
+    // rule as /plan/* (planError «slow»): statement_timeout 57014 (8 s), no free connection PGRST003, schema cache not
+    // ready PGRST002. Production 2/12: ct_v_rt_pnl hit 57014 while the database swapped (ops T233), and the page said
+    // only «Costs request failed». dbSelect/dbSelectRaw keep the PostgREST body in the message. A write keeps the
+    // 500 below: one statement failing says nothing about the others.
+    const slowCode = method === "GET" ? (`${String((e && e.message) || "")} ${JSON.stringify((e && e.pg) || {})}`.match(/"(57014|PGRST003|PGRST002)"/) || [])[1] : null;
+    if (slowCode) {
+      const what = slowCode === "57014" ? "Η βάση άργησε να απαντήσει" : slowCode === "PGRST003" ? "Η βάση δεν είχε ελεύθερη σύνδεση" : "Η βάση δεν ήταν έτοιμη";
+      return jsonError(`${what}, τα νούμερα δεν φορτώθηκαν· ξαναδοκίμασε σε λίγο (slow)`, 503, origin, env);
+    }
     return jsonError("Costs request failed", 500, origin, env);
   }
 }
