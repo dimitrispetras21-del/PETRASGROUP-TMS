@@ -230,7 +230,9 @@ function _auditAttachBefore(entries) {
       else if (last.has(key)) { e._before = last.get(key); e._derived = true; }
     }
     if (e.action === 'delete' || e.action === 'cascade_delete') last.delete(key);
-    else if (after && !_AUDIT_NO_SNAPSHOT.has(e.action)) last.set(key, after);
+    // merged, not replaced: since 3/12/2026 an update row holds only the keys that changed (ops T126), so the record's
+    // state is the last snapshot with each later change laid over it; a create (whole row) starts the chain again
+    else if (after && !_AUDIT_NO_SNAPSHOT.has(e.action)) last.set(key, e.action === 'create' ? after : { ...(last.get(key) || {}), ...after });
   }
 }
 
