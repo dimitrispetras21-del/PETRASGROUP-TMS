@@ -264,13 +264,13 @@ test('writes open: each route → exactly one rpc/plan_* with {p, p_actor = JWT 
   }
 });
 
-test('decision 41: management, accountant, warehouse write every non-delete route (one RPC, their role); clear and delete 403', async () => {
+test('decision 41: management, accountant, warehouse write every non-delete route (one RPC, their role); clear and delete 403, but the accountant deletes an order (owner 4/12/2026, T162)', async () => {
   for (const [, , , fn] of WRITES) on('POST', `rpc/${fn}`, () => json({ ...OK, op: fn }));
   for (const role of ['management', 'accountant', 'warehouse']) {
     for (const [p, method, body, fn, merged] of WRITES) {
       calls.length = 0;
       const r = await callOpen(role, method, p, body);
-      if (DELETE_TYPE.includes(fn)) {
+      if (DELETE_TYPE.includes(fn) && !(role === 'accountant' && fn === 'plan_delete')) {
         assert.equal(r.status, 403, `${role} ${method} ${p}: ${r.text}`);
         assert.equal(calls.length, 0, `${role} ${method} ${p}: no DB call`);
       } else {

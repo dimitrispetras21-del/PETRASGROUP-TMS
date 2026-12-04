@@ -6451,3 +6451,10 @@ SELECT μετά την εκτέλεση: #525 και #528 στο RT-1240 (closed
 **Εναλλακτικές:** μεγαλύτερο `db-max-rows` στο Supabase: αλλάζει κάθε ερώτηση της εφαρμογής, και η βάση Nano είναι ήδη στα όριά της. Καρτέλα ανά έτος: κρύβει το συνολικό υπόλοιπο.
 **Απόδειξη:** dump 4/12/2026: ο οδηγός 34 έχει 1.134 γραμμές· tests με ψεύτικο PostgREST που κόβει στις 1.000.
 **Ποιος:** ValueDriven (Nick), 4/12/2026.
+
+### 2026-12-04 · Διαγραφή παραγγελίας: owner, dispatcher και accountant, διεθνή και εθνικά (T162)
+
+**Επιλογή:** παραγγελία σβήνουν owner, dispatcher και accountant, στα διεθνή και στα εθνικά (παλιές και v5), και από το Weekly. Ο Worker το ελέγχει πριν από τη βάση (`ORDER_DELETE_ROLES`, `national_orders` DELETE, `/plan/delete`), η οθόνη κρύβει το κουμπί. Management και warehouse δεν σβήνουν· το PATCH του management μένει όπως είναι. Η «Ένωση ξανά» στο Weekly μένει owner και dispatcher (owner 7/9).
+**Εναλλακτικές:** μόνο owner και dispatcher (η πρότασή μας στο email): ο owner πρόσθεσε τον accountant. Η απόφαση της 22/9/2026 (και management): ο owner δεν την κράτησε.
+**Απόδειξη:** απάντηση του owner στο email της 4/12/2026, θέμα 5: «Και Accountant». `audit_log` 28/7 έως 4/12/2026: `cascade_delete` σε παραγγελίες owner 58, dispatcher 54, management και accountant 0.
+**Ποιος:** owner, 4/12/2026 (email)· υλοποίηση ValueDriven (Nick).
