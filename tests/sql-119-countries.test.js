@@ -4,7 +4,8 @@
 // block unchanged, the map is exactly the eight spellings measured on 4/12/2026 and each maps to a real code that
 // core/countries.js knows, EU-Other and empty are never touched, only partners.country and clients.country change,
 // every changed row gets its audit row, the rollback reads those rows back, and verify only reads.
-// Proven on the local copy (dump of 4/12/2026): dry run kept nothing; run: 405 partners and 5 clients... (see the session file)
+// Proven on the local copy (dump of 4/12/2026): the dry run converts 401 partners and 5 clients, writes 406 audit rows
+// and keeps nothing; the run, verify and rollback are in docs/sessions/2026-12-04-vd-nick-countries-to-codes.md.
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert');
