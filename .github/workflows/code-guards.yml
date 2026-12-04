@@ -176,6 +176,20 @@ jobs:
           node --test
           tests/sql-118-cash-once.test.js tests/pnl-paper.test.js
 
+  countries-to-codes:
+    name: Partners and clients store the country as its code (119)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # T212 (ValueDriven 4/12): the 119 drafts hold one block in the dry run, convert only the eight measured spellings
+      # (each the code core/countries.js gives), never EU-Other, and write one audit row per change. Node only.
+      - name: Run the 119 tests
+        run: node --test tests/sql-119-countries.test.js
+
   data-standard:
     name: app_errors kept 6 months, audit_log append-only and changed-only
     runs-on: ubuntu-latest
