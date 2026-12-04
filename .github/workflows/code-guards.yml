@@ -128,6 +128,22 @@ jobs:
           node --test
           worker/test/costs-slow.test.mjs tests/costs-load-logged.test.js
 
+  cash-counted-once:
+    name: A driver's cash expense counts once in a trip's costs (118)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # T10 (ValueDriven 4/12): the 118 drafts hold one block in the dry run, change only the two views and name the same
+      # fingerprints; the P&L paper shows «Έξοδα Μ» minus the cash lines and still adds up to cost_net. Node only.
+      - name: Run the 118 and P&L paper tests
+        run: >-
+          node --test
+          tests/sql-118-cash-once.test.js tests/pnl-paper.test.js
+
   data-standard:
     name: app_errors kept 6 months, audit_log append-only and changed-only
     runs-on: ubuntu-latest
