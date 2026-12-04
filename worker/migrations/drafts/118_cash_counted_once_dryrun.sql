@@ -13,7 +13,7 @@ DECLARE
   c_costs_before CONSTANT text := '32945bb70c7f33cab47f2f0c2f8c9d2b';  -- ct_v_rt_costs, production 4/12/2026
   c_pnl_before   CONSTANT text := '64e90e0dcb8d1d970b6ba7ddaed28983';  -- ct_v_rt_pnl, production 4/12/2026
   c_costs_rb     CONSTANT text := '4212b12eb469dc8059056af4ea6f2403';  -- ct_v_rt_costs after 118's rollback
-  c_costs_after  CONSTANT text := '1428e29b5d5c0afd7571f2ce0fb22eba';  -- ct_v_rt_costs after 118
+  c_costs_after  CONSTANT text := 'd0c92eb6b46f4e9ccf604cc8bef7a6d3';  -- ct_v_rt_costs after 118
   c_pnl_after    CONSTANT text := 'b18fae7231b6c80b55bbab70a09224d4';  -- ct_v_rt_pnl after 118
   v_costs text;
   v_pnl   text;
@@ -36,9 +36,9 @@ BEGIN
   CREATE TEMP TABLE _118_before ON COMMIT DROP AS SELECT rt_id, lines_net FROM public.ct_v_rt_costs;
   CREATE TEMP TABLE _118_expect ON COMMIT DROP AS
     SELECT rt.id AS rt_id,
-           LEAST(GREATEST(COALESCE(cl.cash_net, 0), 0), GREATEST(COALESCE(dl.expenses, 0), 0)) AS ov
+           LEAST(GREATEST(COALESCE(cl.cash_gross, 0), 0), GREATEST(COALESCE(dl.expenses, 0), 0)) AS ov
       FROM public.ct_round_trips rt
-      LEFT JOIN (SELECT rt_id, sum(net) AS cash_net FROM public.ct_cost_lines
+      LEFT JOIN (SELECT rt_id, sum(net + COALESCE(vat, 0)) AS cash_gross FROM public.ct_cost_lines
                   WHERE rt_id IS NOT NULL AND pay_source = 'CASH' AND category <> 'partner_rate' GROUP BY rt_id) cl
              ON cl.rt_id = rt.id
       LEFT JOIN public.dl_entries dl ON dl.rt_id = rt.id AND dl.deleted_at IS NULL;
@@ -49,7 +49,7 @@ BEGIN
            SELECT ct_cost_lines.rt_id,
               sum(ct_cost_lines.net) FILTER (WHERE ct_cost_lines.category <> 'partner_rate'::text) AS net_other,
               sum(ct_cost_lines.vat) AS vat,
-              sum(ct_cost_lines.net) FILTER (WHERE ct_cost_lines.pay_source = 'CASH'::text AND ct_cost_lines.category <> 'partner_rate'::text) AS cash_net,
+              sum(ct_cost_lines.net + COALESCE(ct_cost_lines.vat, 0::numeric)) FILTER (WHERE ct_cost_lines.pay_source = 'CASH'::text AND ct_cost_lines.category <> 'partner_rate'::text) AS cash_gross,
               sum(ct_cost_lines.net) FILTER (WHERE ct_cost_lines.category = 'partner_rate'::text) AS partner_invoiced
              FROM ct_cost_lines
             WHERE ct_cost_lines.rt_id IS NOT NULL
@@ -103,7 +103,7 @@ BEGIN
           CASE
               WHEN rt.model = 2 THEN COALESCE(v5c.partner_cost, 0::numeric)
               ELSE COALESCE(NULLIF(li.partner_invoiced, 0::numeric), pl.partner_planned, 0::numeric)
-          END + COALESCE(dl.trip_value, 0::numeric) + COALESCE(dl.expenses, 0::numeric) - LEAST(GREATEST(COALESCE(li.cash_net, 0::numeric), 0::numeric), GREATEST(COALESCE(dl.expenses, 0::numeric), 0::numeric)) AS lines_net,
+          END + COALESCE(dl.trip_value, 0::numeric) + COALESCE(dl.expenses, 0::numeric) - LEAST(GREATEST(COALESCE(li.cash_gross, 0::numeric), 0::numeric), GREATEST(COALESCE(dl.expenses, 0::numeric), 0::numeric)) AS lines_net,
       COALESCE(li.vat, 0::numeric) AS vat,
           CASE
               WHEN rt.trip_type = 'OWNED'::text AND rt.total_km IS NOT NULL THEN round(COALESCE(w.eur_per_km, ct_setting('wear_fallback_eur_km'::text)) * rt.total_km::numeric, 2)
@@ -115,7 +115,7 @@ BEGIN
       rt.trip_type = 'OWNED'::text AND rt.driver_id IS NOT NULL AND dl.id IS NULL AS driver_pay_missing,
       COALESCE(pl.partner_planned, 0::numeric) AS partner_planned,
       COALESCE(li.partner_invoiced, 0::numeric) AS partner_invoiced,
-      LEAST(GREATEST(COALESCE(li.cash_net, 0::numeric), 0::numeric), GREATEST(COALESCE(dl.expenses, 0::numeric), 0::numeric)) AS dl_cash_overlap
+      LEAST(GREATEST(COALESCE(li.cash_gross, 0::numeric), 0::numeric), GREATEST(COALESCE(dl.expenses, 0::numeric), 0::numeric)) AS dl_cash_overlap
      FROM ct_round_trips rt
        LEFT JOIN lines li ON li.rt_id = rt.id
        LEFT JOIN planned pl ON pl.rt_id = rt.id
@@ -188,7 +188,7 @@ BEGIN
     RAISE EXCEPTION '118 proof: the new views are not the ones written here';
   END IF;
   SELECT count(*) FILTER (WHERE ov > 0), COALESCE(sum(ov), 0) INTO v_n, v_sum FROM _118_expect;
-  RAISE NOTICE '118 OK: % trips, % of them had a cash expense counted twice, % EUR net now counted once (their profit rises by it)',
+  RAISE NOTICE '118 OK: % trips, % of them had a cash expense counted twice, % EUR now counted once (their profit rises by it)',
     v_rows, v_n, v_sum;
 END;
   -- ===== end of the verbatim block =====

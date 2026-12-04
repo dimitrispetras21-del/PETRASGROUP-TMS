@@ -1,8 +1,8 @@
 // tests/sql-118-cash-once.test.js - run: node --test tests/sql-118-cash-once.test.js
 // The 118 drafts (a driver's cash expense counts once in a trip's costs; ValueDriven 4/12/2026, ops T10), plain node,
 // no database: every file is there, ASCII only, the dry run holds the migration's block unchanged, every file names
-// the same view fingerprints, 118 changes only the two views (no table, no row), the overlap is LEAST(CASH lines,
-// dl_entries.expenses) floored at 0 in the view, the proofs and verify alike, the rollback restores the old lines_net,
+// the same view fingerprints, 118 changes only the two views (no table, no row), the overlap is LEAST(CASH lines with VAT,
+// dl_entries.expenses) floored at 0 (dl_cash_sync, 042, writes "Exoda M" as the CASH lines' net + VAT) in the view, the proofs and verify alike, the rollback restores the old lines_net,
 // and verify only reads. The Worker reads the new column for the P&L paper.
 // Proven on the local copy (dump of 4/12/2026): dry run kept nothing; run: 511 trips, 111 with an overlap, 6,995.52 EUR
 // counted once, profit of the 459 open trips up by exactly that; verify all true; a second run refused; rollback back
@@ -25,9 +25,9 @@ const P = '118_cash_counted_once';
 const FILES = [`${P}.sql`, `${P}_dryrun.sql`, `${P}_rollback.sql`, `${P}_verify.sql`];
 const MD5 = {
   costsBefore: '32945bb70c7f33cab47f2f0c2f8c9d2b', pnlBefore: '64e90e0dcb8d1d970b6ba7ddaed28983',
-  costsAfter: '1428e29b5d5c0afd7571f2ce0fb22eba', pnlAfter: 'b18fae7231b6c80b55bbab70a09224d4', costsRb: '4212b12eb469dc8059056af4ea6f2403'
+  costsAfter: 'd0c92eb6b46f4e9ccf604cc8bef7a6d3', pnlAfter: 'b18fae7231b6c80b55bbab70a09224d4', costsRb: '4212b12eb469dc8059056af4ea6f2403'
 };
-const OV = 'LEAST(GREATEST(COALESCE(li.cash_net, 0::numeric), 0::numeric), GREATEST(COALESCE(dl.expenses, 0::numeric), 0::numeric))';
+const OV = 'LEAST(GREATEST(COALESCE(li.cash_gross, 0::numeric), 0::numeric), GREATEST(COALESCE(dl.expenses, 0::numeric), 0::numeric))';
 const noComments = (s) => s.replace(/--[^\n]*/g, '');
 
 test('every 118 file is there and ASCII only', () => {
@@ -62,14 +62,14 @@ test('118 changes only the two views: no table written, the overlap subtracted o
   assert.ok(body.includes(`+ COALESCE(dl.expenses, 0::numeric) - ${OV} AS lines_net,`));
   assert.ok(body.includes(`AS partner_invoiced,\n      ${OV} AS dl_cash_overlap\n`), 'the new column is the last of ct_v_rt_costs');
   assert.ok(body.includes('AS v5_revenue_missing,\n      c.dl_cash_overlap\n'), 'and the last of ct_v_rt_pnl');
-  assert.match(body, /pay_source = 'CASH'::text AND ct_cost_lines\.category <> 'partner_rate'::text\) AS cash_net/);
+  assert.match(body, /sum\(ct_cost_lines\.net \+ COALESCE\(ct_cost_lines\.vat, 0::numeric\)\) FILTER \(WHERE ct_cost_lines\.pay_source = 'CASH'::text AND ct_cost_lines\.category <> 'partner_rate'::text\) AS cash_gross/);
 });
 
 test('the rollback restores the old lines_net and keeps the column at 0; verify only reads', () => {
   const rb = noComments(read(`${P}_rollback.sql`));
   assert.ok(rb.includes('+ COALESCE(dl.expenses, 0::numeric) AS lines_net,'));
   assert.ok(rb.includes('0::numeric AS dl_cash_overlap'));
-  assert.ok(!rb.includes('cash_net'), 'no trace of the overlap in the rollback view');
+  assert.ok(!rb.includes('cash_gross'), 'no trace of the overlap in the rollback view');
   const v = noComments(read(`${P}_verify.sql`));
   assert.strictEqual(v.match(/\b(DELETE|UPDATE|INSERT|TRUNCATE|DROP|ALTER|GRANT|REVOKE|CREATE)\b/gi), null);
   assert.strictEqual((v.match(/^\s*SELECT\b/gim) || []).length, 1);

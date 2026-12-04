@@ -1,7 +1,7 @@
 -- 118 - A CASH EXPENSE COUNTS ONCE IN A TRIP'S COSTS (ValueDriven 4/12/2026, ops T10).
 -- ct_v_rt_costs.lines_net adds the trip's cost lines AND the driver's ledger expenses (dl_entries.expenses, "Exoda M").
 -- A driver's cash expense is in both: as a cost line with pay_source CASH, and in "Exoda M" with the same amount.
--- Measured 4/12/2026 on production (read-only) and on the local copy of the 4/12 dump: 111 trips, 6,995.52 EUR net
+-- Measured 4/12/2026 on production (read-only) and on the local copy of the 4/12 dump: 111 trips, 6,995.52 EUR
 -- counted twice; on every one of them the CASH lines equal dl_entries.expenses to the cent. 64 more trips have
 -- "Exoda M" and no CASH line (cash without a receipt, the owner's rule of 20/9/2026 in
 -- drafts/2026-09-19_cash_lines_to_payroll_DEFERRED.sql): they keep counting, once.
@@ -13,8 +13,10 @@
 -- ASCII only. ONE DO block = ONE statement: an error anywhere undoes all of it.
 --
 -- WHAT IT CHANGES (no table, no row: two views)
---   ct_v_rt_costs: lines_net subtracts per trip LEAST(CASH cost lines, dl_entries.expenses), both net and floored at 0,
---     so the overlap counts once. A new LAST column dl_cash_overlap says how much (0 when none). dl_expenses stays the
+--   ct_v_rt_costs: lines_net subtracts per trip LEAST(CASH cost lines with VAT, dl_entries.expenses), floored at 0,
+--     so the overlap counts once. With VAT because dl_cash_sync (042) writes "Exoda M" as the CASH lines' net + VAT:
+--     the net then stays in lines_net and the VAT in vat, each once (0 of 199 CASH lines carried VAT on 4/12/2026).
+--     A new LAST column dl_cash_overlap says how much (0 when none). dl_expenses stays the
 --     ledger's own figure (the payroll shows it unchanged).
 --   ct_v_rt_pnl: a new LAST column dl_cash_overlap (c.dl_cash_overlap), so the Costs page and the P&L paper can show
 --     "Exoda M" minus what the cash lines already count, and their sums still meet cost_net to the cent.
@@ -32,7 +34,7 @@ DECLARE
   c_costs_before CONSTANT text := '32945bb70c7f33cab47f2f0c2f8c9d2b';  -- ct_v_rt_costs, production 4/12/2026
   c_pnl_before   CONSTANT text := '64e90e0dcb8d1d970b6ba7ddaed28983';  -- ct_v_rt_pnl, production 4/12/2026
   c_costs_rb     CONSTANT text := '4212b12eb469dc8059056af4ea6f2403';  -- ct_v_rt_costs after 118's rollback
-  c_costs_after  CONSTANT text := '1428e29b5d5c0afd7571f2ce0fb22eba';  -- ct_v_rt_costs after 118
+  c_costs_after  CONSTANT text := 'd0c92eb6b46f4e9ccf604cc8bef7a6d3';  -- ct_v_rt_costs after 118
   c_pnl_after    CONSTANT text := 'b18fae7231b6c80b55bbab70a09224d4';  -- ct_v_rt_pnl after 118
   v_costs text;
   v_pnl   text;
@@ -55,9 +57,9 @@ BEGIN
   CREATE TEMP TABLE _118_before ON COMMIT DROP AS SELECT rt_id, lines_net FROM public.ct_v_rt_costs;
   CREATE TEMP TABLE _118_expect ON COMMIT DROP AS
     SELECT rt.id AS rt_id,
-           LEAST(GREATEST(COALESCE(cl.cash_net, 0), 0), GREATEST(COALESCE(dl.expenses, 0), 0)) AS ov
+           LEAST(GREATEST(COALESCE(cl.cash_gross, 0), 0), GREATEST(COALESCE(dl.expenses, 0), 0)) AS ov
       FROM public.ct_round_trips rt
-      LEFT JOIN (SELECT rt_id, sum(net) AS cash_net FROM public.ct_cost_lines
+      LEFT JOIN (SELECT rt_id, sum(net + COALESCE(vat, 0)) AS cash_gross FROM public.ct_cost_lines
                   WHERE rt_id IS NOT NULL AND pay_source = 'CASH' AND category <> 'partner_rate' GROUP BY rt_id) cl
              ON cl.rt_id = rt.id
       LEFT JOIN public.dl_entries dl ON dl.rt_id = rt.id AND dl.deleted_at IS NULL;
@@ -68,7 +70,7 @@ BEGIN
            SELECT ct_cost_lines.rt_id,
               sum(ct_cost_lines.net) FILTER (WHERE ct_cost_lines.category <> 'partner_rate'::text) AS net_other,
               sum(ct_cost_lines.vat) AS vat,
-              sum(ct_cost_lines.net) FILTER (WHERE ct_cost_lines.pay_source = 'CASH'::text AND ct_cost_lines.category <> 'partner_rate'::text) AS cash_net,
+              sum(ct_cost_lines.net + COALESCE(ct_cost_lines.vat, 0::numeric)) FILTER (WHERE ct_cost_lines.pay_source = 'CASH'::text AND ct_cost_lines.category <> 'partner_rate'::text) AS cash_gross,
               sum(ct_cost_lines.net) FILTER (WHERE ct_cost_lines.category = 'partner_rate'::text) AS partner_invoiced
              FROM ct_cost_lines
             WHERE ct_cost_lines.rt_id IS NOT NULL
@@ -122,7 +124,7 @@ BEGIN
           CASE
               WHEN rt.model = 2 THEN COALESCE(v5c.partner_cost, 0::numeric)
               ELSE COALESCE(NULLIF(li.partner_invoiced, 0::numeric), pl.partner_planned, 0::numeric)
-          END + COALESCE(dl.trip_value, 0::numeric) + COALESCE(dl.expenses, 0::numeric) - LEAST(GREATEST(COALESCE(li.cash_net, 0::numeric), 0::numeric), GREATEST(COALESCE(dl.expenses, 0::numeric), 0::numeric)) AS lines_net,
+          END + COALESCE(dl.trip_value, 0::numeric) + COALESCE(dl.expenses, 0::numeric) - LEAST(GREATEST(COALESCE(li.cash_gross, 0::numeric), 0::numeric), GREATEST(COALESCE(dl.expenses, 0::numeric), 0::numeric)) AS lines_net,
       COALESCE(li.vat, 0::numeric) AS vat,
           CASE
               WHEN rt.trip_type = 'OWNED'::text AND rt.total_km IS NOT NULL THEN round(COALESCE(w.eur_per_km, ct_setting('wear_fallback_eur_km'::text)) * rt.total_km::numeric, 2)
@@ -134,7 +136,7 @@ BEGIN
       rt.trip_type = 'OWNED'::text AND rt.driver_id IS NOT NULL AND dl.id IS NULL AS driver_pay_missing,
       COALESCE(pl.partner_planned, 0::numeric) AS partner_planned,
       COALESCE(li.partner_invoiced, 0::numeric) AS partner_invoiced,
-      LEAST(GREATEST(COALESCE(li.cash_net, 0::numeric), 0::numeric), GREATEST(COALESCE(dl.expenses, 0::numeric), 0::numeric)) AS dl_cash_overlap
+      LEAST(GREATEST(COALESCE(li.cash_gross, 0::numeric), 0::numeric), GREATEST(COALESCE(dl.expenses, 0::numeric), 0::numeric)) AS dl_cash_overlap
      FROM ct_round_trips rt
        LEFT JOIN lines li ON li.rt_id = rt.id
        LEFT JOIN planned pl ON pl.rt_id = rt.id
@@ -207,6 +209,6 @@ BEGIN
     RAISE EXCEPTION '118 proof: the new views are not the ones written here';
   END IF;
   SELECT count(*) FILTER (WHERE ov > 0), COALESCE(sum(ov), 0) INTO v_n, v_sum FROM _118_expect;
-  RAISE NOTICE '118 OK: % trips, % of them had a cash expense counted twice, % EUR net now counted once (their profit rises by it)',
+  RAISE NOTICE '118 OK: % trips, % of them had a cash expense counted twice, % EUR now counted once (their profit rises by it)',
     v_rows, v_n, v_sum;
 END $do$;

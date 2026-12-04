@@ -5,7 +5,7 @@
 
 DO $do$
 DECLARE
-  c_costs_after CONSTANT text := '1428e29b5d5c0afd7571f2ce0fb22eba';
+  c_costs_after CONSTANT text := 'd0c92eb6b46f4e9ccf604cc8bef7a6d3';
   c_pnl_after   CONSTANT text := 'b18fae7231b6c80b55bbab70a09224d4';
   c_costs_rb    CONSTANT text := '4212b12eb469dc8059056af4ea6f2403';
   v_bad bigint;
