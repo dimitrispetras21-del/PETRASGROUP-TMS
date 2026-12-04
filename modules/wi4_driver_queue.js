@@ -494,7 +494,8 @@ async function assign(pg, rowId) {
   const curDrv = row.driverId ? (((x.data.drivers || []).find((v) => v.id === row.driverId) || {}).label || row.driverLabel || 'άλλον οδηγό') : '';
   if (row.driverId === d.legacy_id && row.truckId === t.legacy_id) { _toast(`Ο ${name} είναι ήδη σε αυτό το φορτίο`, 'warn'); return; }
   // A truck already on the row without a driver is replaced too: asked like a driver (review 5/12).
-  const curTruck = !curDrv && row.truckId && row.truckId !== t.legacy_id ? (row.truckLabel || 'άλλο φορτηγό') : '';
+  const curTruck = !curDrv && ((row.truckId && row.truckId !== t.legacy_id) || (row.trailerId && row.trailerId !== (tl.legacy_id || '')))
+    ? [row.truckLabel, row.trailerLabel].filter(Boolean).join(' · ') || 'άλλο όχημα' : '';
   const w = verdict(q, _ymd(rec && rec.fields['Loading DateTime']));
   if (curDrv || curTruck || w) {
     const plate = [t.license_plate, tl.license_plate].filter(Boolean).join(' · ');
