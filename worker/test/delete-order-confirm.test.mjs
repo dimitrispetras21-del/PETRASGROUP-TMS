@@ -5,7 +5,7 @@
 //   - the token the user saw → the cascade; another token → 422 stale_confirm with the new list, nothing deleted;
 //   - the preview missing (074a not run / rolled back) → 503 naming 074a, never a delete without the list;
 //   - an unreadable preview, or one with amounts for a role outside owner / accountant → 500, nothing deleted;
-//   - RBAC first: a role without PATCH on orders is a 403 before any DB call.
+//   - RBAC first: a role other than owner or dispatcher is a 403 before any DB call (ops T162, 4/12/2026).
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { call, callOpen, json, pgError, on, calls, rpcCalls, reset, restore } from './fixtures/f5-harness.mjs';
@@ -118,13 +118,22 @@ test('a lost lock on the preview or on the cascade → 503 busy_retry «nothing 
   }
 });
 
-test('RBAC first: a role without PATCH on orders → 403 before the preview (no DB call)', async () => {
+test('RBAC first: only owner and dispatcher delete an order (ops T162, 4/12/2026); every other role → 403 before the preview (no DB call)', async () => {
   stub(EMPTY);
-  // warehouse is the one role without PATCH on orders (the 23/8 lock gives every other role broad edits)
-  for (const role of ['warehouse']) {
+  // Since 28/7/2026 only owner and dispatcher have deleted orders (audit_log: cascade_delete owner 58, dispatcher
+  // 54, none by management or accountant), and v5 plan_delete is owner + dispatcher: one rule for both sides.
+  // management and accountant keep PATCH on orders (the 23/8 and 3/9 locks); PATCH no longer implies delete.
+  for (const role of ['warehouse', 'management', 'accountant']) {
     calls.length = 0;
     const r = await call(role, 'DELETE', `${ORDERS}/recO1`);
     assert.equal(r.status, 403, `${role}: ${r.text}`);
+    assert.match(r.text, /owner και dispatcher/, `${role}: the refusal says who may delete`);
     assert.equal(calls.length, 0, role);
+  }
+  for (const role of ['owner', 'dispatcher']) {
+    reset();
+    stub(EMPTY);
+    const r = await call(role, 'DELETE', `${ORDERS}/recO1`);
+    assert.equal(r.status, 200, `${role}: ${r.text}`);
   }
 });

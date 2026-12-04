@@ -538,7 +538,7 @@ function _oiCardHtml(rec, opts) {
     `<button type="button" class="oi-link" data-oi-act="edit" onclick="openIntlEdit('${recId}')">${pre ? 'Μετατροπή σε παραγγελία' : 'Επεξεργασία'}</button>`,
     pre ? `<button type="button" class="oi-link" data-oi-act="pre-edit" onclick="editPreorder('${recId}')">Επεξεργασία pre-order</button>` : '',
     _oiIsPiece(f) ? '' : `<button type="button" class="oi-link" data-oi-act="dup" onclick="duplicateIntlOrder('${recId}')">Διπλασιασμός</button>`,
-    `<button type="button" class="oi-link oi-link-danger" data-oi-act="delete" title="Διαγραφή με cascade — NL/GL/CL/Ramp/Παλέτες" onclick="deleteIntlOrder('${recId}')">Διαγραφή</button>`,
+    _oiCanDelete() ? `<button type="button" class="oi-link oi-link-danger" data-oi-act="delete" title="Διαγραφή με cascade — NL/GL/CL/Ramp/Παλέτες" onclick="deleteIntlOrder('${recId}')">Διαγραφή</button>` : '',
   ].filter(Boolean).join('<span class="oi-sep">·</span>')
     // Accountant (owner 20/10): no full form — the five-field «Διόρθωση».
     : !readOnly && typeof OrderQuickEdit !== 'undefined' && OrderQuickEdit.can()
@@ -4339,7 +4339,13 @@ async function _oiDeleteConfirmText(recId) {
   if (OrdersStock.isLot(f)) return `Διαγραφή παρτίδας ${num} (${pal}p) — το απόθεμα φεύγει μαζί της. Η βάση την αρνείται αν έχουν βγει κομμάτια ή αν τιμολογήθηκε.\n\nΣυνέχεια;`;
   return generic;
 }
+// Only owner and dispatcher delete an international order (ops T162, 4/12/2026): the Worker refuses every other
+// role (ORDER_DELETE_ROLES in worker/src/index.js), so the front hides the button and stops here before the confirm.
+// Same list as _NATL_DELETE_ROLES; tests/order-delete-roles.test.mjs keeps the three equal.
+const _INTL_DELETE_ROLES = ['owner', 'dispatcher'];
+function _oiCanDelete() { return _INTL_DELETE_ROLES.includes(typeof ROLE !== 'undefined' ? ROLE : ''); }
 async function deleteIntlOrder(recId, opts) {
+  if (!_oiCanDelete()) { toast('Παραγγελία σβήνουν μόνο owner και dispatcher', 'warn'); return; }
   if (!confirm(await _oiDeleteConfirmText(recId))) return;
 
   try {
