@@ -581,7 +581,7 @@ var PERMISSIONS = {
     // roles that work the lot (Ε3 names dispatcher, accountant, owner) — an
     // explicit row, so a later change to this role's "*" cannot widen it.
     stock_lots: ["GET"],
-    // DRIVER AVAILABILITY (120, spec 5/12): GET/POST/PATCH, no DELETE (a value is replaced, never removed).
+    // DRIVER AVAILABILITY (120, spec 5/12): GET/POST/PATCH, no DELETE: a value is replaced, and «Επαναφορά» is a soft delete by PATCH "Deleted At".
     driver_availability: ["GET", "POST", "PATCH"]
   },
   accountant: {
@@ -2227,7 +2227,13 @@ var TABLES = {
       "Week Start": "week_start",
       "Available On": "available_on",
       "Status Text": "status_text",
-      "Updated By": "updated_by"
+      "Updated By": "updated_by",
+      // «Επαναφορά στον υπολογισμό» is a SOFT delete through PATCH (coordinator 5/12): DELETE stays narrow by owner
+      // decision (23/8), so no role gets it here. Every facade read filters deleted_at IS NULL, so a stamped row leaves
+      // GET at once; the partial unique index (WHERE deleted_at IS NULL) lets a new value for the same driver and week
+      // be saved after it; the row keeps its old value, so the one-value CHECK still holds. First facade label on
+      // deleted_at: a PATCH can also write null and bring a row back - that is a value the dispatcher already owns.
+      "Deleted At": "deleted_at"
     },
     links: { Driver: { column: "driver_id", table: "drivers" } },
     computed: { "Updated At": "updated_at" }

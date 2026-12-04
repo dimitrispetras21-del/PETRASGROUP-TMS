@@ -11054,3 +11054,111 @@ body.wn5-top-on.wn5-aic-menu:has(#aic-toggle.has-alerts) .topbar .user-chip::aft
 .wn5r .wi4-btn.pri:not(:disabled) { background:var(--surface-dark); border-color:var(--surface-dark); color:var(--surface-card); }
 .wn5r .wn5r-erow > .wn5h-pl { flex-basis:136px; }
 .wn5r .wn5r-erow > .wn5h-pl > span { font-family:'DM Sans',sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+/* ═══ Weekly International v4 — «Σειρά οδηγών» (modules/wi4_driver_queue.js, spec 5/12) ═══
+   Figma «Σειρά οδηγών — 4/12» (2850:7735 open, 2851:7735 drag, 2851:8919 editor, 2851:10135 at 1280).
+   The window hangs from the ΕΙΣΑΓΩΓΗ header and covers that column only (position fixed, placed by
+   WI4DQ.place from the header's box): export and the 176px ΑΝΑΘΕΣΗ cells stay visible as drop targets.
+   Above the board's sticky header (30), below the app's dialogs (--z-overlay): a replace confirm opens over it. */
+/* Driver queue (owner 5/12: «look like the Weekly»). Spacing on the 4/8 scale; the button is one of the board's 24px
+   chips; the window carries the board popover's border and shadow; ΔΙΑΘΕΣΙΜΟΤΗΤΑ is the strongest column. */
+.wi4dq-btn { margin-left:8px; height:24px; padding:0 8px; display:inline-flex; align-items:center; gap:4px; border:1px solid var(--wi4-ctl); border-radius:4px;
+  background:#fff; font:500 11px 'DM Sans',sans-serif; color:var(--wi4-grey-2); letter-spacing:0; text-transform:none; cursor:pointer; white-space:nowrap;
+  vertical-align:middle; font-variant-numeric:tabular-nums; }
+.wi4dq-btn b { color:var(--wi4-ink); font-weight:600; }
+.wi4dq-btn .c, .wi4dq-btn em { font-style:normal; color:var(--wi4-blue); font-weight:600; }
+.wi4dq-btn .wi4dq-bad { color:var(--wi4-red-ink); font-weight:600; }
+.wi4dq-btn .cv { color:var(--wi4-grey-2); transition:transform .15s cubic-bezier(.2,.8,.2,1); }
+.wi4dq-btn:hover { border-color:var(--wi4-grey-3); }
+.wi4dq-btn:focus-visible { outline:2px solid var(--wi4-blue); outline-offset:1px; }
+.wi4dq-btn.on { background:var(--wi4-info-bg); border-color:var(--wi4-info-line); }
+.wi4dq-btn.on .cv { transform:rotate(180deg); }
+.wi4dq { position:fixed; z-index:calc(var(--z-float) + 1); display:none; flex-direction:column; background:var(--surface-card); border:1px solid var(--border);
+  border-radius:0 0 var(--radius) var(--radius); box-shadow:0 8px 32px rgba(0,0,0,.18), 0 2px 8px rgba(0,0,0,.1);
+  font-family:'DM Sans',sans-serif; font-size:12px; color:var(--wi4-ink); font-variant-numeric:tabular-nums; }
+.wi4dq.open { display:flex; }
+.wi4dq-h { height:40px; flex:none; display:flex; align-items:center; gap:8px; padding:0 8px 0 16px; border-bottom:1px solid var(--border); }
+.wi4dq-h .t { font-family:'Syne',sans-serif; font-weight:700; font-size:13px; letter-spacing:.4px; }
+.wi4dq-h .n { font-size:12px; color:var(--wi4-grey-2); }
+.wi4dq-h .n .c, .wi4dq-h .n em { font-style:normal; color:var(--wi4-blue); font-weight:600; }
+.wi4dq-h .wk { margin-left:auto; font-size:11px; color:var(--wi4-grey-2); }
+.wi4dq-h .x { width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center; border:1px solid transparent; border-radius:4px;
+  background:none; color:var(--wi4-grey-2); font-size:16px; line-height:1; cursor:pointer; }
+.wi4dq-h .x:hover { border-color:var(--wi4-ctl); color:var(--wi4-ink); }
+.wi4dq-h .x:focus-visible { outline:2px solid var(--wi4-blue); outline-offset:1px; }
+.wi4dq-msg { padding:16px; color:var(--wi4-grey-2); }
+.wi4dq-msg.bad { color:var(--wi4-red-ink); font-weight:600; }
+.wi4dq-bang { display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; border:1px solid var(--wi4-amber);
+  color:var(--wi4-amber); font-size:9.5px; font-weight:700; cursor:help; flex:none; letter-spacing:0; text-decoration:none; vertical-align:1px; margin-left:4px; }
+.wi4dq-bang.info { border-color:var(--wi4-grey-3); color:var(--wi4-grey-2); margin-left:0; }
+.wi4dq-body { flex:1; min-height:0; overflow:auto; padding:0 0 8px; }
+.wi4dq-xl { width:100%; border-collapse:collapse; table-layout:fixed; }
+.wi4dq-xl col.c1 { width:36px; } .wi4dq-xl col.c3 { width:96px; } .wi4dq-xl col.c4 { width:136px; } .wi4dq-xl col.c5 { width:108px; }
+.wi4dq-xl th { height:28px; font-size:9.5px; font-weight:600; letter-spacing:.5px; color:var(--wi4-grey-2); text-align:left; border-bottom:1px solid var(--border);
+  padding:0 8px 0 0; white-space:nowrap; position:sticky; top:0; background:var(--surface-card); z-index:2; }
+.wi4dq-xl th.aa { text-align:right; padding-right:8px; }
+.wi4dq-xl td { height:32px; border-bottom:1px solid var(--wi4-line); padding:0 8px 0 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.wi4dq-xl td.aa { position:relative; text-align:right; padding-right:8px; color:var(--wi4-grey-2); font-size:11px; font-weight:500; }
+.wi4dq-xl td.aa .grip { position:absolute; left:8px; top:50%; margin-top:-5px; color:var(--wi4-grey-3); opacity:0; transition:opacity .12s; }
+.wi4dq-xl td.nm { font-weight:600; font-size:12px; }
+.wi4dq-xl td.rt { font-size:11px; color:var(--wi4-grey-2); }
+.wi4dq-xl td.av, .wi4dq-xl td.st { font-weight:700; font-size:12px; letter-spacing:.2px; cursor:pointer; color:var(--wi4-ink); }
+.wi4dq-xl td.av .dn { display:inline-block; min-width:68px; }
+.wi4dq-xl td.av small { font-weight:400; color:var(--wi4-grey-2); font-size:11px; letter-spacing:0; }
+.wi4dq-xl td.av .pen { color:var(--wi4-blue); font-size:11px; margin-left:4px; font-weight:500; }
+.wi4dq-xl td.av.now { color:var(--wi4-blue); }
+.wi4dq-xl td.av:hover, .wi4dq-xl td.st:hover { box-shadow:inset 0 -2px 0 var(--wi4-blue); }
+.wi4dq-xl td.av:focus-visible, .wi4dq-xl td.st:focus-visible { outline:2px solid var(--wi4-blue); outline-offset:-2px; }
+.wi4dq-xl td.pl { font-family:'DM Mono',ui-monospace,Menlo,monospace; font-size:10px; color:var(--wi4-grey-2); letter-spacing:-.2px; }
+.wi4dq-xl tr.d { cursor:grab; }
+.wi4dq-xl tr.d:active { cursor:grabbing; }
+.wi4dq-xl tr.d:hover td { background:var(--wi4-hover); }
+.wi4dq-xl tr.d:hover td.aa .grip { opacity:1; }
+.wi4dq-xl tr.dragging td { background:var(--wi4-info-bg) !important; color:var(--wi4-grey-2); }
+/* Assigned this week: struck through, as in the Excel list; the whole row steps back but stays AA (grey-2 = 5.3:1). */
+.wi4dq-xl tr.done td, .wi4dq-xl tr.done td.av, .wi4dq-xl tr.done td.av small { color:var(--wi4-grey-2); font-weight:500; }
+.wi4dq-xl tr.done td.nm { text-decoration:line-through; text-decoration-thickness:1px; text-decoration-color:var(--wi4-grey-2); }
+.wi4dq-xl tr.done td.av .pen { color:var(--wi4-grey-2); }
+/* A free-text status («ΣΠΑΣΜΕΝΟ ΧΕΡΙ», «ΕΛΛΑΔΑ», «??»): its own block at the bottom, same row grid, a red edge on the
+   number cell instead of a pink fill. */
+.wi4dq-xl tbody.red tr.sep td { height:8px; border:0; background:none; }
+.wi4dq-xl tbody.red tr:not(.sep) td.aa { box-shadow:inset 3px 0 0 var(--wi4-red); background:var(--wi4-red-bg); color:var(--wi4-red-ink); }
+.wi4dq-xl tbody.red td.st { color:var(--wi4-red-ink); }
+/* Figma 2851:10135: at 1280 (or a narrow import column) the truck column goes; its plates stay in the row title. */
+.wi4dq.narrow .wi4dq-xl col.c5 { width:0; } .wi4dq.narrow .wi4dq-xl .pl { padding:0; font-size:0; }
+/* The drop target while a driver is dragged over it: blue, amber when it only warns. */
+.wi4-c-asg.wi4dq-over .wi4-box { box-shadow:0 0 0 2px var(--wi4-blue); background:#e0f2fe; }
+.wi4-c-asg.wi4dq-over.wi4dq-warn .wi4-box { box-shadow:0 0 0 2px var(--wi4-amber); background:var(--wi4-amber-bg); border-color:var(--wi4-amber); color:var(--wi4-amber-ink); }
+.wi4dq-hint { position:fixed; z-index:calc(var(--z-float) + 3); pointer-events:none; display:none; white-space:nowrap; font:600 11px 'DM Sans',sans-serif;
+  background:#fff; border:1px solid var(--wi4-info-line); color:var(--wi4-info-ink); border-radius:5px; padding:3px 9px; box-shadow:0 4px 12px rgba(11,25,41,.12); }
+.wi4dq-hint.warn { border-color:var(--wi4-amber-line); color:var(--wi4-amber-ink); background:#fffdf8; }
+.wi4dq-hint.on { display:block; }
+/* The availability editor: a day OR a short text, or back to the computed value. */
+.wi4dq-pick { position:fixed; z-index:calc(var(--z-float) + 2); width:232px; padding:8px; background:var(--surface-card); border:1px solid var(--border);
+  border-radius:var(--radius); box-shadow:0 8px 32px rgba(0,0,0,.18), 0 2px 8px rgba(0,0,0,.1); font-family:'DM Sans',sans-serif; font-size:12px;
+  color:var(--wi4-ink); font-variant-numeric:tabular-nums; }
+.wi4dq-pick .h { font-family:'Syne',sans-serif; font-size:12px; font-weight:700; letter-spacing:.3px; padding:0 4px 8px; }
+.wi4dq-pick .off { margin:0 0 8px; padding:4px 8px; border:1px solid var(--wi4-amber-line); background:var(--wi4-amber-bg); color:var(--wi4-amber-ink); border-radius:4px; font-size:11px; font-weight:600; }
+.wi4dq-pick .days { display:grid; grid-template-columns:1fr 1fr; gap:2px 4px; }
+.wi4dq-pick button { display:flex; justify-content:space-between; align-items:baseline; gap:4px; height:24px; border:0; background:none; font:600 11px 'DM Sans',sans-serif;
+  color:var(--wi4-ink); padding:0 8px; border-radius:4px; cursor:pointer; letter-spacing:.2px; text-align:left; }
+.wi4dq-pick button small { color:var(--wi4-grey-2); font-weight:400; }
+.wi4dq-pick button:hover:not(:disabled) { background:var(--wi4-hover); }
+.wi4dq-pick button:focus-visible { outline:2px solid var(--wi4-blue); outline-offset:-2px; }
+.wi4dq-pick button.cur { background:var(--wi4-info-bg); color:var(--wi4-blue); box-shadow:inset 0 0 0 1px var(--wi4-info-line); }
+.wi4dq-pick button:disabled { color:var(--wi4-grey-3); cursor:not-allowed; }
+.wi4dq-pick button:disabled small { color:var(--wi4-grey-3); }
+.wi4dq-pick hr { border:0; border-top:1px solid var(--wi4-line); margin:8px 0; }
+.wi4dq-pick input { width:100%; box-sizing:border-box; height:28px; border:1px solid var(--wi4-ctl); border-radius:4px; padding:0 8px; font:600 11.5px 'DM Sans',sans-serif; text-transform:uppercase; color:var(--wi4-ink); }
+.wi4dq-pick input:focus { outline:none; border-color:var(--wi4-blue); box-shadow:0 0 0 2px var(--wi4-info-bg); }
+.wi4dq-pick input::placeholder { text-transform:none; font-weight:400; color:var(--wi4-grey-3); }
+.wi4dq-pick .lbl { font-size:10.5px; color:var(--wi4-grey-2); padding:0 4px 4px; }
+.wi4dq-pick .auto { width:100%; font-weight:500; color:var(--wi4-grey-1); }
+/* The drag image: the board's own truck tile, off-screen while the browser snapshots it. */
+.wi4dq-ghost { position:fixed; left:-1000px; top:-1000px; display:flex; width:176px; padding:2px; background:transparent; font-family:'DM Sans',sans-serif; }
+.wi4dq-ghost .wi4-box { flex:1 1 auto; height:32px; border:1px solid var(--wi4-info-line); box-shadow:0 4px 12px rgba(11,25,41,.16); background:var(--wi4-own); }
+.wi4dq-ghost .wi4-l1, .wi4dq-ghost .wi4-l2 { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+/* At 1280 the loaded button («Σειρά οδηγών · 18 · 8 ελεύθεροι») and the column's own «· 13 φορτία» do not fit on one
+   line: the count gives way (it stays in the board's day headers and queue), the button never wraps under the header. */
+.wi4-cols .wi4-c-imp .wi4-l-span > span:first-child { white-space:nowrap; }
+@media (max-width:1365px) { .wi4-cols .wi4-c-imp:has(.wi4dq-btn) .wi4-n { display:none; } }
