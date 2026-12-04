@@ -6367,6 +6367,13 @@ SELECT μετά την εκτέλεση: #525 και #528 στο RT-1240 (closed
 **Απόδειξη:** τοπικό αντίγραφο με dump 26/11, δεύτερος πραγματικός χρήστης μέσω του τοπικού Worker: πριν, καμία αλλαγή δεν φαινόταν σε ανοιχτή σελίδα, και το όνομα πελάτη ούτε με F5· μετά, παραγγελία και όνομα πελάτη φαίνονται στην ανοιχτή σελίδα χωρίς άγγιγμα. 60/60 tests με μετάλλαξη σε κάθε φρουρό, Worker 535 ok. Αιτήματα 14 ημερών (Cloudflare): 5.444 έως 40.396 τη μέρα, όριο 100.000· το ρώτημα κοστίζει ~960 ανά χρήστη τη μέρα. Το `audit_log` γράφει κάθε εγγραφή του Worker με `actor` = χρήστης (μετρήθηκε 7 ημέρες ανά πίνακα).
 **Ποιος:** ValueDriven (Nick), μετά το αίτημα του owner στο call της 9/11. Θέλει την έγκριση του owner (PRIME DIRECTIVE: caching και Worker)· deploy του Worker πρώτα, μετά το merge.
 
+### 2026-11-26 · Το `wrangler deploy` ελέγχει μόνο του το branch και τον φρουρό (ValueDriven)
+
+**Επιλογή:** `[build] command = "node tools/predeploy-check.mjs"` στο `worker/wrangler.toml`. Πριν από κάθε `wrangler deploy` ή `versions upload` σταματά το upload όταν (1) το branch δεν έχει μέσα το `origin/main` (κανόνας 2 των «Τρεις κανόνες μίας πηγής») ή (2) ο φρουρός αποτυγχάνει με τις σημαίες του `worker/guard-flags.txt`, που είναι πλέον η μόνη θέση τους. Το `wrangler dev` το προσπερνά, το `wrangler rollback` δεν το τρέχει, και για ανάγκη υπάρχει `PETRAS_SKIP_PREDEPLOY=1`. Το CI ελέγχει ότι το `guard-flags.txt` έχει όλες τις σημαίες του φρουρού και ότι το `main` περνά με αυτές. Κενό: συγκρίνει με το `main`, όχι με τον ζωντανό Worker, άρα από ένα deploy «πρώτα Worker» μέχρι το merge του το καλύπτει μόνο ο κανόνας 1.
+**Εναλλακτικές:** μόνο οδηγία στο `CLAUDE.md`: ισχύει ήδη (κανόνας 2) και κρατά όσο θυμάται κανείς τη σημερινή εντολή, που είχε μείνει στα 47 σημάδια. Deploy μόνο από CI στο `main`: το πιο ισχυρό, αλλά αλλάζει τη σειρά deploy branch → main και θέλει branch protection· μένει για την εισαγωγή του backend.
+**Απόδειξη:** μετά το #346 ένα deploy από branch χωρίς αυτό θα έσβηνε το `POST /changes` και οι σελίδες θα σταματούσαν να ενημερώνονται χωρίς κανένα σφάλμα. Δοκιμές: branch πάνω στο `main` → OK (49 σημάδια)· branch χωρίς το #346 → STOP «lacks N commit(s)»· σημαία `--chg 0` → STOP· χωρίς δίκτυο → STOP· `wrangler dev` → προσπερνά (το wrangler τρέχει την εντολή με `WRANGLER_COMMAND`). `worker/test/guard-flags.test.mjs` 3/3· χωρίς το `--chg` στο αρχείο → αποτυγχάνει.
+**Ποιος:** ValueDriven (Nick), μετά το deploy του #346.
+
 ### 2026-11-27 · Οι φόρμες οντοτήτων στέλνουν μόνο ό,τι άλλαξε, με έλεγχο «το άλλαξε άλλος» (T208, ValueDriven)
 
 **Επιλογή:** η φόρμα επεξεργασίας πελάτη, συνεργάτη, οδηγού, φορτηγού, ρυμούλκας και συνεργείου στέλνει μόνο τα πεδία που άλλαξε ο χρήστης, με `_expect` = ό,τι έδειχνε η φόρμα όταν άνοιξε. Ο Worker απαντά 409 και δεν γράφει τίποτα αν το πεδίο άλλαξε στο μεταξύ (ο υπάρχων έλεγχος §g.2, χωρίς αλλαγή στον Worker). Χωρίς αλλαγή, καμία εγγραφή.
@@ -6438,13 +6445,6 @@ SELECT μετά την εκτέλεση: #525 και #528 στο RT-1240 (closed
 **Επαναφορά:** `117_audit_log_standard_rollback.sql`, μετά `116_app_errors_retention_rollback.sql`.
 **Ποιος:** ValueDriven (Nick), εκτέλεση και έλεγχοι.
 
-### 2026-12-04 · Διαγραφή παραγγελίας: owner, dispatcher και accountant, διεθνή και εθνικά (T162)
-
-**Επιλογή:** παραγγελία σβήνουν owner, dispatcher και accountant, στα διεθνή και στα εθνικά (παλιές και v5), και από το Weekly. Ο Worker το ελέγχει πριν από τη βάση (`ORDER_DELETE_ROLES`, `national_orders` DELETE, `/plan/delete`), η οθόνη κρύβει το κουμπί. Management και warehouse δεν σβήνουν· το PATCH του management μένει όπως είναι. Η «Ένωση ξανά» στο Weekly μένει owner και dispatcher (owner 7/9).
-**Εναλλακτικές:** μόνο owner και dispatcher (η πρότασή μας στο email): ο owner πρόσθεσε τον accountant. Η απόφαση της 22/9/2026 (και management): ο owner δεν την κράτησε.
-**Απόδειξη:** απάντηση του owner στο email της 4/12/2026, θέμα 5: «Και Accountant». `audit_log` 28/7 έως 4/12/2026: `cascade_delete` σε παραγγελίες owner 58, dispatcher 54, management και accountant 0.
-**Ποιος:** owner, 4/12/2026 (email)· υλοποίηση ValueDriven (Nick).
-
 ### 2026-12-04 · Καρτέλα οδηγού: ο Worker διαβάζει όλες τις γραμμές σε σελίδες των 1.000 (T6, ValueDriven)
 
 **Επιλογή:** το `GET /costs/ledger/:id` διαβάζει σε σελίδες μέχρι τον ακριβή αριθμό γραμμών από το `dl_entries`· λιγότερες γραμμές από τον αριθμό είναι σφάλμα.
@@ -6452,3 +6452,9 @@ SELECT μετά την εκτέλεση: #525 και #528 στο RT-1240 (closed
 **Απόδειξη:** dump 4/12/2026: ο οδηγός 34 έχει 1.134 γραμμές· tests με ψεύτικο PostgREST που κόβει στις 1.000.
 **Ποιος:** ValueDriven (Nick), 4/12/2026.
 
+### 2026-12-04 · Διαγραφή παραγγελίας: owner, dispatcher και accountant, διεθνή και εθνικά (T162)
+
+**Επιλογή:** παραγγελία σβήνουν owner, dispatcher και accountant, στα διεθνή και στα εθνικά (παλιές και v5), και από το Weekly. Ο Worker το ελέγχει πριν από τη βάση (`ORDER_DELETE_ROLES`, `national_orders` DELETE, `/plan/delete`), η οθόνη κρύβει το κουμπί. Management και warehouse δεν σβήνουν· το PATCH του management μένει όπως είναι. Η «Ένωση ξανά» στο Weekly μένει owner και dispatcher (owner 7/9).
+**Εναλλακτικές:** μόνο owner και dispatcher (η πρότασή μας στο email): ο owner πρόσθεσε τον accountant. Η απόφαση της 22/9/2026 (και management): ο owner δεν την κράτησε.
+**Απόδειξη:** απάντηση του owner στο email της 4/12/2026, θέμα 5: «Και Accountant». `audit_log` 28/7 έως 4/12/2026: `cascade_delete` σε παραγγελίες owner 58, dispatcher 54, management και accountant 0.
+**Ποιος:** owner, 4/12/2026 (email)· υλοποίηση ValueDriven (Nick).
