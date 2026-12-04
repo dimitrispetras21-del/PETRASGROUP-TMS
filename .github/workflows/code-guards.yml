@@ -129,6 +129,20 @@ jobs:
           node --test
           worker/test/costs-slow.test.mjs tests/costs-load-logged.test.js
 
+  ledger-paging:
+    name: A driver's card reads every ledger line, past 1,000
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # T6 (ValueDriven 4/12): PostgREST answers at most 1,000 rows; GET /costs/ledger/:id pages to the exact count from
+      # dl_entries and refuses a short read. Node only, no npm install.
+      - name: Run the ledger paging test
+        run: node --test worker/test/ledger-paging.test.mjs
+
   data-standard:
     name: app_errors kept 6 months, audit_log append-only and changed-only
     runs-on: ubuntu-latest
