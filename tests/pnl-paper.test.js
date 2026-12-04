@@ -237,3 +237,31 @@ test('week paper: an empty week says so; a v5 national trip takes its route from
   assert.strictEqual(m.ok, true, JSON.stringify(m.refused));
   assert.strictEqual(m.rows[0].route, 'Βέροια → Λάρισα');
 });
+
+// 118 (T10, ValueDriven 4/12/2026): a driver's cash expense is a CASH cost line AND part of «Έξοδα Μ»; ct_v_rt_costs
+// counts it once (lines_net minus dl_cash_overlap). The paper shows «Έξοδα Μ» minus the overlap, so it still adds up.
+function cashTrip(withColumn) {
+  const d = ownTrip();
+  // the accommodation line (25) was paid in cash and is also in the driver's 70 «Έξοδα Μ»
+  d.costs[0] = { ...d.costs[0], lines_net: 1660, ...(withColumn ? { dl_cash_overlap: 25 } : {}) };
+  d.trips[0] = { ...d.trips[0], cost_net: 1710, profit_worst: 3820, margin_worst_pct: 68.2 };
+  return d;
+}
+
+test('118: a cash expense counted once; the driver\'s expenses row is «Έξοδα Μ» minus the cash lines, and the paper adds up', () => {
+  const m = pnlTripModel(cashTrip(true), LK);
+  assert.strictEqual(m.ok, true, JSON.stringify(m.refused));
+  const exp = m.costs.find((c) => c.label === 'Οδηγός · έξοδα');
+  assert.strictEqual(exp.net, 45);
+  assert.match(exp.source, /χωρίς τα μετρητά/);
+  assert.match(text(pnlTripHtml(m)), /Σύνολο κοστών 1\.710,00 70,00/);
+  // without the overlap a trip with no cash line reads as before (source unchanged)
+  const plain = pnlTripModel(ownTrip(), LK).costs.find((c) => c.label === 'Οδηγός · έξοδα');
+  assert.deepStrictEqual([plain.net, plain.source], [70, 'Μισθοδοσία']);
+});
+
+test('118: the database counting once while the paper does not know the overlap = refused, never a wrong sum', () => {
+  const m = pnlTripModel(cashTrip(false), LK);
+  assert.strictEqual(m.ok, false);
+  assert.match(m.refused.join(' '), /αθροίζουν/);
+});

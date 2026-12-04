@@ -5458,7 +5458,7 @@ async function handleCosts(request, url, origin, env) {
         const [complete, costCat, costs, rts, partnerCost, legs, revenueLegs, v5Lines] = lists(await Promise.all([
           dbSelectRaw(env, "ct_v_rt_complete", P({ select: "*", rt_id: ids })),
           dbSelectRaw(env, "ct_v_rt_cost_cat", P({ select: "*", rt_id: ids, order: "rt_id.asc,category.asc,toll_country.asc.nullslast" })),
-          dbSelectRaw(env, "ct_v_rt_costs", P({ select: "rt_id,lines_net,vat,wear,dl_trip_value,dl_expenses,partner_planned,partner_invoiced", rt_id: ids })),
+          dbSelectRaw(env, "ct_v_rt_costs", P({ select: "rt_id,lines_net,vat,wear,dl_trip_value,dl_expenses,dl_cash_overlap,partner_planned,partner_invoiced", rt_id: ids })),
           dbSelectRaw(env, "ct_round_trips", P({ select: "id,model", id: ids })),
           dbSelectRaw(env, "ct_v_rt_partner_cost", P({ select: "rt_id,cost", rt_id: ids })),
           dbSelectRaw(env, "ct_rt_legs", P({ select: "id,rt_id,seq,direction,order_id,nat_load_id", rt_id: ids, order: "rt_id.asc,seq.asc.nullslast,id.asc" })),

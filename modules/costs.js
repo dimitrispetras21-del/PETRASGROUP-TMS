@@ -1060,7 +1060,10 @@ async function ctOpenPanel(id) {
   // cost_net carries the ledger money since migration 011 (dl_trip_value +
   // dl_expenses are summed into it) — without subtracting dlNet here, the
   // driver's Έξοδα Μ would render as fabricated «Φθορά».
-  const dlNet = Number(t.dl_trip_value || 0) + Number(t.dl_expenses || 0);
+  // 118 (T10, 4/12/2026): the part of «Έξοδα Μ» that a CASH cost line already counts is in cost_net once, under the
+  // lines (dl_cash_overlap; 0 or missing before 118)
+  const dlOverlap = Number(t.dl_cash_overlap || 0);
+  const dlNet = Number(t.dl_trip_value || 0) + Number(t.dl_expenses || 0) - dlOverlap;
   // Σε αποτυχία fetch η «φθορά» ΔΕΝ υπολογίζεται: αλλιώς όλο το cost_net θα
   // εμφανιζόταν ως ψεύτικη γραμμή «Φθορά (auto)» (εύρημα review 24/8).
   const wear = linesFetchFailed ? 0 : Math.max(0, Number(t.cost_net || 0) - linesNet - dlNet);
@@ -1087,7 +1090,7 @@ async function ctOpenPanel(id) {
     costRows += `<div class="ct-crow"><span class="ct-cl">Οδηγός <span class="ct-badge ct-b-pend" style="font-size:11px">από καρτέλα</span></span>
       <span class="ct-bar"><i style="width:${Math.round(dlNet / maxV * 100)}%"></i></span>
       <span class="ct-cv ct-mono">${state ? '<span style="color:var(--warn)">' + state + '</span>' : ctEur(dlNet)}</span>
-      <span class="ct-cvat ct-mono">${t.dl_expenses != null ? 'Έξοδα Μ ' + ctEur(t.dl_expenses) : '—'}</span></div>`;
+      <span class="ct-cvat ct-mono">${t.dl_expenses != null ? 'Έξοδα Μ ' + ctEur(t.dl_expenses) + (dlOverlap > 0 ? ' · ' + ctEur(dlOverlap) + ' στα μετρητά' : '') : '—'}</span></div>`;
   }
   if (linesFetchFailed) costRows = `<div class="ct-note ct-nwarn">${icon('warning', 13)} Οι γραμμές κόστους δεν φόρτωσαν — η ανάλυση ανά κατηγορία δεν είναι διαθέσιμη. Τα σύνολα από κάτω έρχονται από τη βάση.</div>`;
   else if (!costRows) costRows = '<div style="font-size:12px;color:var(--text-mid)">Καμία γραμμή κόστους ακόμα — πρόσθεσε την πρώτη από το κουμπί πιο πάνω.</div>';
