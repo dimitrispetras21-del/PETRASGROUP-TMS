@@ -4216,6 +4216,8 @@ __name(handleFacadeUpdate, "handleFacadeUpdate");
 // board removes the two legs and hands the assignment back to the parent.
 // Deleting a customer order stays owner-only («το DELETE μένει στενό», 23/8).
 // The row is read first, so the scope can never widen to any other order.
+// NOTE (T162, 4/12/2026): no ORDERS delete reaches this any more. The router sends every ORDERS DELETE to
+// handleOrderCascadeDelete, where ORDER_DELETE_ROLES (owner, dispatcher) decides; this scope is kept for history.
 const SCOPED_DELETE = { orders: { dispatcher: (row) => row.parent_order_id != null } };
 async function authorizeScopedDelete(request, tableId, recId, origin, env) {
   const caller = await getCaller(request, env);
@@ -4275,7 +4277,8 @@ async function handleFacadeDelete(request, tableId, recId, origin, env) {
   return jsonOk({ id: recId, deleted: true }, origin, env);
 }
 __name(handleFacadeDelete, "handleFacadeDelete");
-const ORDER_DELETE_ROLES = ["owner", "dispatcher"];
+// T162 (ValueDriven 4/12/2026): the roles that delete an order. Deploy marker: worker-guard --odr 1.
+var ORDER_DELETE_ROLES = ["owner", "dispatcher"];
 async function handleOrderCascadeDelete(request, tableId, recId, origin, env) {
   const caller = await getCaller(request, env);
   if (!caller) return jsonError("Unauthorized", 401, origin, env);
@@ -4284,7 +4287,7 @@ async function handleOrderCascadeDelete(request, tableId, recId, origin, env) {
   // Only owner and dispatcher delete an order (ops T162, 4/12/2026), as v5 plan_delete does on the national side.
   // PATCH no longer implies delete: management and accountant keep their broad PATCH (23/8 and 3/9 locks) but have
   // never deleted an order since 28/7/2026 (audit_log). The front hides «Διαγραφή» for them (_INTL_DELETE_ROLES).
-  if (!ORDER_DELETE_ROLES.includes(caller.role) || !can(caller.role, cfg.pg, "PATCH")) {
+  if (!ORDER_DELETE_ROLES.includes(caller.role)) {
     return jsonError("Παραγγελία σβήνουν μόνο owner και dispatcher", 403, origin, env);
   }
   // E19 (spec §5, plan W6): deleting an international VS empties what its bridges hold in v5 (pieces on cycles,

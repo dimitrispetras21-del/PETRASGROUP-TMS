@@ -4353,7 +4353,7 @@ async function deleteIntlOrder(recId, opts) {
     let _delFail = 0;
 
     // 0. The ORDER itself goes FIRST (13/9 dispatcher audit, same as
-    // deleteNatlOrder): a dispatcher may delete only split legs, so the old
+    // deleteNatlOrder; since 4/12 owner and dispatcher delete any order, T162): a dispatcher could then delete only split legs, so the old
     // order-last flow removed every child (loads, stops, ramp, PA) and then got
     // 403 on the order — a live «zombie» with nothing under it. A refused delete
     // now stops here, before anything is touched, and says why. The child

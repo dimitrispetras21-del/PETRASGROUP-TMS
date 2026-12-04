@@ -5117,9 +5117,9 @@ async function _wiDoSplit(rowId){
 // Worker's DELETE on orders is a soft-delete (writes deleted_at, an audit row
 // is kept — CLAUDE.md never-delete pattern, same shape as GROUPAGE LINES'
 // own Status flip, just enforced by the DB column instead of a status value)
-// and is owner-only (dispatcher/management get GET+POST+PATCH, no DELETE) —
-// _wiSplitHeaderCtx disables the menu item for other roles; this is the
-// second guard for any other caller.
+// and is for owner and dispatcher only (T162, 4/12/2026: ORDER_DELETE_ROLES in
+// the Worker) — _wiSplitHeaderCtx disables the menu item for other roles; this
+// is the second guard for any other caller.
 async function _wiRejoinLegs(rowId){
   const row=WINTL.rows.find(r=>r.id===rowId); if(!row) return;
   if(typeof ROLE!=='undefined'&&!['owner','dispatcher'].includes(ROLE)){ toast('Μόνο owner/dispatcher κάνουν ένωση ξανά — η ένωση αφαιρεί τα σκέλη','warn'); return; }

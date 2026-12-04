@@ -33,3 +33,34 @@ test('T162: the «Διαγραφή» button and deleteIntlOrder both check the r
   const body = src.slice(src.indexOf('async function deleteIntlOrder('), src.indexOf('async function deleteIntlOrder(') + 400);
   assert.match(body, /if \(!_oiCanDelete\(\)\)/, 'deleteIntlOrder stops before its confirm for other roles');
 });
+
+// Behaviour, not only text (code review 4/12): the role list, _oiCanDelete and the first two lines of deleteIntlOrder
+// are cut out of the module and run with ROLE set, so «_oiCanDelete returns true» or a list nobody uses fails here.
+function deleteHead(role) {
+  const src = read('modules/orders_intl.js');
+  const roles = (/const _INTL_DELETE_ROLES = \[[^\]]*\];/.exec(src) || [''])[0];
+  const can = (/function _oiCanDelete\(\) \{[^\n]*\}/.exec(src) || [''])[0];
+  const i = src.indexOf('async function deleteIntlOrder(recId, opts) {\n');
+  const lines = src.slice(i).split('\n').slice(1, 3).join('\n');
+  assert.ok(roles && can && i >= 0 && /_oiCanDelete/.test(lines) && /confirm\(/.test(lines), 'cut failed');
+  const seen = { toast: [], confirm: 0 };
+  // eslint-disable-next-line no-new-func
+  const fn = new Function('ROLE', 'toast', 'confirm', '_oiDeleteConfirmText',
+    `${roles}\n${can}\nreturn async function (recId) {\n${lines}\nreturn 'past the confirm'; };`);
+  const run = fn(role, (m) => seen.toast.push(m), () => { seen.confirm++; return true; }, async () => 'text');
+  return { run, seen };
+}
+
+test('T162: deleteIntlOrder stops management, accountant and warehouse before the confirm; owner and dispatcher reach it', async () => {
+  for (const role of ['management', 'accountant', 'warehouse', '']) {
+    const { run, seen } = deleteHead(role);
+    assert.strictEqual(await run('rec1'), undefined, role);
+    assert.strictEqual(seen.confirm, 0, role + ': no confirm');
+    assert.match(seen.toast[0] || '', /owner και dispatcher/, role + ': says who may delete');
+  }
+  for (const role of ['owner', 'dispatcher']) {
+    const { run, seen } = deleteHead(role);
+    assert.strictEqual(await run('rec1'), 'past the confirm', role);
+    assert.strictEqual(seen.confirm, 1, role);
+  }
+});
