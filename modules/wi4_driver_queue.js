@@ -483,7 +483,7 @@ async function assign(pg, rowId) {
   const in_ = I(); if (!in_ || in_.blockReadOnly()) return;
   const q = _rowOf(pg), row = _boardRow(rowId);
   if (!q || !row) return;
-  if (row.type !== 'export' || row.hasSplitLegs || row.partnerId) { _toast('Ο οδηγός ανατίθεται σε εξαγωγή με ιδιόκτητο όχημα ή «ΠΡΟΣ ΑΝΑΘΕΣΗ»', 'warn'); return; }
+  if (row.type !== 'export' || row.hasSplitLegs || row.partnerId || row.partnerLabel) { _toast('Ο οδηγός ανατίθεται σε εξαγωγή με ιδιόκτητο όχημα ή «ΠΡΟΣ ΑΝΑΘΕΣΗ»', 'warn'); return; }
   const rec = _expRec(row);
   const what = (rec && typeof PlainRef !== 'undefined' && PlainRef.orderOf(rec)) || 'το φορτίο';
   const d = q.driver || {}, t = q.truck || {}, tl = q.trailer || {};
@@ -493,11 +493,13 @@ async function assign(pg, rowId) {
   const x = X();
   const curDrv = row.driverId ? (((x.data.drivers || []).find((v) => v.id === row.driverId) || {}).label || row.driverLabel || 'άλλον οδηγό') : '';
   if (row.driverId === d.legacy_id && row.truckId === t.legacy_id) { _toast(`Ο ${name} είναι ήδη σε αυτό το φορτίο`, 'warn'); return; }
+  // A truck already on the row without a driver is replaced too: asked like a driver (review 5/12).
+  const curTruck = !curDrv && row.truckId && row.truckId !== t.legacy_id ? (row.truckLabel || 'άλλο φορτηγό') : '';
   const w = verdict(q, _ymd(rec && rec.fields['Loading DateTime']));
-  if (curDrv || w) {
+  if (curDrv || curTruck || w) {
     const plate = [t.license_plate, tl.license_plate].filter(Boolean).join(' · ');
-    const msg = (curDrv ? `Το ${what} έχει τον ${curDrv}. Αντικατάσταση με ${name};` : `${what}\nΟδηγός: ${name} · ${plate}`) + (w ? `\n\n⚠ ${w}` : '');
-    const ok = await confirmAction(msg, { title: curDrv ? 'Η γραμμή έχει ήδη οδηγό' : 'Ανάθεση πριν τη διαθεσιμότητα', confirmLabel: curDrv ? 'Αντικατάσταση' : 'Ανάθεση' });
+    const msg = (curDrv ? `Το ${what} έχει τον ${curDrv}. Αντικατάσταση με ${name};` : curTruck ? `Το ${what} έχει το φορτηγό ${curTruck}. Αντικατάσταση με ${plate} · ${name};` : `${what}\nΟδηγός: ${name} · ${plate}`) + (w ? `\n\n⚠ ${w}` : '');
+    const ok = await confirmAction(msg, { title: curDrv ? 'Η γραμμή έχει ήδη οδηγό' : curTruck ? 'Η γραμμή έχει ήδη φορτηγό' : 'Ανάθεση πριν τη διαθεσιμότητα', confirmLabel: curDrv || curTruck ? 'Αντικατάσταση' : 'Ανάθεση' });
     if (!ok) return;
   }
   // saveFromPopover reads the popover's inputs FIRST (syncPop): a popover left

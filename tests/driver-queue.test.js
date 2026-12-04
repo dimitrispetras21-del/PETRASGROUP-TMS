@@ -131,3 +131,17 @@ test('build: overrides (day and text) and assigned', () => {
   assert.strictEqual(r.rows.find((x) => x.driver_id === 2).assigned.client, 'ΦΑΓΕ');
   assert.deepStrictEqual(r.counts, { total: 6, free: 4 });
 });
+
+// Review 5/12: a vs_far row has its days, so it keeps its availability place.
+test('vs_far keeps its place, no_return goes last', () => {
+  const DQ = require('../core/driver-queue.js');
+  const rt = (id, drv, ord) => ({ id, scope: 'INTL', status: 'planned', driver_id: drv, date_start: '2026-11-30',
+    ct_rt_legs: ord ? [{ direction: 'IMPORT', order_id: ord, seq: 2 }] : [] });
+  const orders = {
+    1: { fields: { 'Loading DateTime': '2026-12-03', 'Delivery DateTime': '2026-12-11', 'Veroia Switch': true, 'VS CD Date': '2026-12-10' } },
+    2: { fields: { 'Loading DateTime': '2026-12-07', 'Delivery DateTime': '2026-12-09' } },
+  };
+  const res = DQ.build({ week: '2026-12-05', rtsPrev: [rt(10, 1, 1), rt(11, 2, 2), rt(12, 3, null)], ordersById: orders });
+  require('node:assert').deepStrictEqual(res.rows.map((r) => r.driver_id), [1, 2, 3]);
+  require('node:assert').strictEqual(res.rows[0].warn, 'vs_far');
+});

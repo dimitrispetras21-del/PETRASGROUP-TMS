@@ -124,13 +124,13 @@ function build({ week, rtsPrev, rtsPrev2, ordersById, drivers, trucks, trailers,
     }
     rows.push(row);
   }
-  // A row with a reason (no dates) goes last but never disappears (spec «αν σπάσει»).
+  // A row without dates goes last but never disappears (spec «αν σπάσει»); a vs_far row has its days, so it keeps its place.
   // A manual day clears the warning: the dispatcher has told us the answer.
-  const bad = (r) => (r.warn && !r.manual ? 1 : 0);
+  const bad = (r) => ((r.warn === 'no_dates' || r.warn === 'no_return') && !r.manual ? 1 : 0);
   const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   rows.sort((a, b) => bad(a) - bad(b) || (b.fromPrev2 - a.fromPrev2)
     || cmp(a.available.from || '9', b.available.from || '9') || cmp(a.loadDate || '9', b.loadDate || '9')
-    || cmp(String(a.rt_id), String(b.rt_id)));
+    || (Number(a.rt_id) || 0) - (Number(b.rt_id) || 0));
   return { rows, statusRows,
     counts: { total: rows.length + statusRows.length, free: rows.filter((r) => !r.assigned).length } };
 }
