@@ -1817,7 +1817,8 @@ async function _syncNationalLoad(noId, noFields, isDelete) {
 // lacks the dispatcher DELETE — a known repo/deploy split. The rig
 // tests/critics/natl-order-wave1-proof.js fails if this list and the deploy
 // branch disagree.
-const _NATL_DELETE_ROLES = ['owner', 'dispatcher'];
+// + accountant: owner, email 4/12/2026 («Και Accountant»; ops T162), with the Worker's national_orders DELETE and /plan/delete.
+const _NATL_DELETE_ROLES = ['owner', 'dispatcher', 'accountant'];
 
 // Returns true only when the order was deleted — the toolbar Undo of a new
 // national order runs this and must know a cancel/refusal from a delete (§4 #9).
