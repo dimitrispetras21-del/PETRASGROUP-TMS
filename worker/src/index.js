@@ -5225,14 +5225,37 @@ async function handleCosts(request, url, origin, env) {
     if (resource === "ledger" && method === "GET" && recId && recId !== "import") {
       const year = url.searchParams.get("year");
       if (year && !/^\d{4}$/.test(year)) return jsonError("year must be YYYY", 400, origin, env);
-      const params = new URLSearchParams({ select: "*", driver_id: `eq.${recId}`, order: "entry_date.desc,id.desc", limit: "2000" });
-      if (year) { params.append("entry_date", `gte.${year}-01-01`); params.append("entry_date", `lte.${year}-12-31`); }
-      const [entries, rts] = await Promise.all([
-        dbSelectRaw(env, "dl_v_entries", params),
+      // T6 (ValueDriven 4/12/2026): PostgREST answers at most 1,000 rows a request (db-max-rows), so the old «limit
+      // 2000» gave a driver with more lines only the newest 1,000 and the card dropped the oldest in silence (driver 34:
+      // 1,134 on 4/12). Pages of 1,000 by offset (the order ends in id, so it is total) up to the exact count, taken from
+      // dl_entries (one row per view row; an index read, never count=exact on the view). Fewer rows than the count
+      // (a line added or deleted between pages) is an error, never a short card (principle 1).
+      const LEDGER_PAGE = 1e3, LEDGER_MAX_PAGES = 20;
+      const scope = (p) => {
+        p.append("driver_id", `eq.${recId}`);
+        if (year) { p.append("entry_date", `gte.${year}-01-01`); p.append("entry_date", `lte.${year}-12-31`); }
+        return p;
+      };
+      const pageAt = (offset) => {
+        const p = scope(new URLSearchParams({ select: "*", order: "entry_date.desc,id.desc", limit: String(LEDGER_PAGE) }));
+        if (offset) p.set("offset", String(offset));
+        return p;
+      };
+      const [counted, first, rts] = await Promise.all([
+        dbSelectRaw(env, "dl_entries", scope(new URLSearchParams({ select: "id", limit: "1" })), { Prefer: "count=exact" }),
+        dbSelectRaw(env, "dl_v_entries", pageAt(0)),
         // RTs of this driver still without a live ledger line — the form's «Σύνδεση με RT» list
         dbSelectRaw(env, "dl_v_rt_gap", new URLSearchParams({ select: "rt_id,code,date_start", driver_id: `eq.${recId}`, order: "date_start.desc" }))
       ]);
-      return jsonOk({ records: entries.rows, rts: rts.rows }, origin, env);
+      const total = dbExactCount(counted.contentRange, "dl_entries");
+      const records = first.rows.slice();
+      for (let pages = 1; records.length < total && pages < LEDGER_MAX_PAGES; pages++) {
+        const { rows } = await dbSelectRaw(env, "dl_v_entries", pageAt(records.length));
+        if (!rows.length) break;
+        records.push(...rows);
+      }
+      if (records.length !== total) throw new Error(`ledger driver ${recId}: read ${records.length} of ${total} lines`);
+      return jsonOk({ records, rts: rts.rows }, origin, env);
     }
     // ---- POST /costs/ledger : new trip / payment ----
     if (resource === "ledger" && method === "POST" && !recId) {
