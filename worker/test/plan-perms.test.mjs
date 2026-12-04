@@ -43,7 +43,8 @@ const EXPECT = {
   rt: { PATCH: ROLES },
   // the delete-type acts (decision 41 (b)): their dry run too
   'rt-clear': { POST: DESK },
-  delete: { POST: DESK },
+  // delete is the v5 national order's own delete: + accountant (owner, email 4/12/2026 «Και Accountant», ops T162)
+  delete: { POST: [...DESK, 'accountant'] },
   'vs-day': { POST: ROLES },
   'vs-place': { POST: ROLES },
   'local-loading': { POST: ROLES },
@@ -177,7 +178,8 @@ test('every refused (role, route) → 403 in the /plan/* shape, before any DB ca
       }
     }
   }
-  assert.equal(refused, 9, 'refused cells of the table (3 delete-type resources × 3 roles, decision 41)');
+  // 3 delete-type resources × 3 roles (decision 41), minus the accountant's order delete (owner 4/12/2026, T162)
+  assert.equal(refused, 8, 'refused cells of the table');
 });
 
 test('an unknown role (forged or stale JWT role) is refused everywhere', async () => {

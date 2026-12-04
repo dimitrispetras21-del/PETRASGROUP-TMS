@@ -538,7 +538,7 @@ function _oiCardHtml(rec, opts) {
     `<button type="button" class="oi-link" data-oi-act="edit" onclick="openIntlEdit('${recId}')">${pre ? 'Μετατροπή σε παραγγελία' : 'Επεξεργασία'}</button>`,
     pre ? `<button type="button" class="oi-link" data-oi-act="pre-edit" onclick="editPreorder('${recId}')">Επεξεργασία pre-order</button>` : '',
     _oiIsPiece(f) ? '' : `<button type="button" class="oi-link" data-oi-act="dup" onclick="duplicateIntlOrder('${recId}')">Διπλασιασμός</button>`,
-    `<button type="button" class="oi-link oi-link-danger" data-oi-act="delete" title="Διαγραφή με cascade — NL/GL/CL/Ramp/Παλέτες" onclick="deleteIntlOrder('${recId}')">Διαγραφή</button>`,
+    _oiCanDelete() ? `<button type="button" class="oi-link oi-link-danger" data-oi-act="delete" title="Διαγραφή με cascade — NL/GL/CL/Ramp/Παλέτες" onclick="deleteIntlOrder('${recId}')">Διαγραφή</button>` : '',
   ].filter(Boolean).join('<span class="oi-sep">·</span>')
     // Accountant (owner 20/10): no full form — the five-field «Διόρθωση».
     : !readOnly && typeof OrderQuickEdit !== 'undefined' && OrderQuickEdit.can()
@@ -4339,7 +4339,13 @@ async function _oiDeleteConfirmText(recId) {
   if (OrdersStock.isLot(f)) return `Διαγραφή παρτίδας ${num} (${pal}p) — το απόθεμα φεύγει μαζί της. Η βάση την αρνείται αν έχουν βγει κομμάτια ή αν τιμολογήθηκε.\n\nΣυνέχεια;`;
   return generic;
 }
+// Owner, dispatcher and accountant delete an international order (owner 4/12/2026, ops T162): the Worker refuses every other
+// role (ORDER_DELETE_ROLES in worker/src/index.js), so the front hides the button and stops here before the confirm.
+// Same list as _NATL_DELETE_ROLES; tests/order-delete-roles.test.mjs keeps the three equal.
+const _INTL_DELETE_ROLES = ['owner', 'dispatcher', 'accountant'];
+function _oiCanDelete() { return _INTL_DELETE_ROLES.includes(typeof ROLE !== 'undefined' ? ROLE : ''); }
 async function deleteIntlOrder(recId, opts) {
+  if (!_oiCanDelete()) { toast('Παραγγελία σβήνουν μόνο owner, dispatcher και accountant', 'warn'); return; }
   if (!confirm(await _oiDeleteConfirmText(recId))) return;
 
   try {
@@ -4347,7 +4353,7 @@ async function deleteIntlOrder(recId, opts) {
     let _delFail = 0;
 
     // 0. The ORDER itself goes FIRST (13/9 dispatcher audit, same as
-    // deleteNatlOrder): a dispatcher may delete only split legs, so the old
+    // deleteNatlOrder; since 4/12 owner and dispatcher delete any order, T162): a dispatcher could then delete only split legs, so the old
     // order-last flow removed every child (loads, stops, ramp, PA) and then got
     // 403 on the order — a live «zombie» with nothing under it. A refused delete
     // now stops here, before anything is touched, and says why. The child
