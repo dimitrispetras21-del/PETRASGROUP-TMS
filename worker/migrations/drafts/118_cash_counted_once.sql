@@ -9,7 +9,8 @@
 --   1. 118_cash_counted_once_dryrun.sql   this block + its proofs, then a deliberate error: NOTHING kept
 --   2. 118_cash_counted_once.sql          (this file)
 --   3. 118_cash_counted_once_verify.sql   read-only, one row, every column true
---   then the Worker deploy (it reads the new column) and the front-end merge, the same sitting.
+--   then the merge of the PR, then the Worker deploy from main with that merge in it (it reads the new column), the
+--   same sitting. Never a Worker with the new column before this file: its paper read would fail on every trip.
 -- ASCII only. ONE DO block = ONE statement: an error anywhere undoes all of it.
 --
 -- WHAT IT CHANGES (no table, no row: two views)
