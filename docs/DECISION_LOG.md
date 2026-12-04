@@ -6437,3 +6437,10 @@ SELECT μετά την εκτέλεση: #525 και #528 στο RT-1240 (closed
 **Τι μένει να μετρηθεί:** το πρώτο σβήσιμο του app_errors γίνεται στις 28/1/2027 (σήμερα 0 γραμμές πάνω από 6 μήνες). Η πρώτη αποθήκευση μετά τον Worker 7ab12acd δείχνει αν το `audit_log` δέχεται ακόμη νέες γραμμές (πρέπει: ο Worker κράτησε INSERT).
 **Επαναφορά:** `117_audit_log_standard_rollback.sql`, μετά `116_app_errors_retention_rollback.sql`.
 **Ποιος:** ValueDriven (Nick), εκτέλεση και έλεγχοι.
+
+### 2026-12-04 · Διαγραφή παραγγελίας: μόνο owner και dispatcher, διεθνή και εθνικά (T162, ValueDriven)
+
+**Επιλογή:** διεθνή παραγγελία σβήνουν μόνο owner και dispatcher, όπως τα εθνικά v5 (`plan_delete`). Ο Worker το ελέγχει πριν από τη βάση (`ORDER_DELETE_ROLES`), η οθόνη κρύβει το κουμπί. Το PATCH των management και accountant μένει όπως είναι.
+**Εναλλακτικές:** να μείνει η απόφαση της 22/9/2026 (σβήνουν και management και accountant) και να ανοίξουν και τα εθνικά: δίνει διαγραφή σε ρόλους που δεν την έχουν χρησιμοποιήσει ποτέ.
+**Απόδειξη:** `audit_log` 28/7 έως 4/12/2026: `cascade_delete` σε παραγγελίες owner 58, dispatcher 54, management και accountant 0· tests με control πάνω στο `origin/main`.
+**Ποιος:** ValueDriven (Nick), 4/12/2026· ο owner ενημερώθηκε με email της ίδιας μέρας (θέμα 6) και μπορεί να το αλλάξει.

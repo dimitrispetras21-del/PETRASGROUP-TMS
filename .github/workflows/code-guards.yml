@@ -128,6 +128,22 @@ jobs:
           node --test
           worker/test/costs-slow.test.mjs tests/costs-load-logged.test.js
 
+  order-delete-roles:
+    name: Only owner and dispatcher delete an order
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # T162 (ValueDriven 4/12): the Worker refuses an order delete for every role but owner and dispatcher before
+      # any DB call, and the front hides «Διαγραφή» with the same list as the national side. Node only, no npm install.
+      - name: Run the order delete role tests
+        run: >-
+          node --test
+          worker/test/delete-order-confirm.test.mjs tests/order-delete-roles.test.mjs
+
   data-standard:
     name: app_errors kept 6 months, audit_log append-only and changed-only
     runs-on: ubuntu-latest
