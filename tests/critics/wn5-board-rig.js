@@ -135,6 +135,12 @@ async function openBoard(browser, origin, opts = {}) {
       entry.status = status;
       return json(route, out, status);
     }
+    // POST /changes (core/fresh-on-return.js): the Worker's «nothing new» answer, counted in S.changes like S.config.
+    // The facade's {ok:true} has no `latest`: the app logs «changes: answer 200», which fails «sheet» (its console check).
+    if (m === 'POST' && u.pathname === '/changes') {
+      S.changes = (S.changes || 0) + 1;
+      return json(route, { latest: 0, tables: {}, n: 0, more: false });
+    }
     return json(route, m === 'GET' ? { records: [] } : { ok: true });   // the facade: masters, the old board's reads
   });
   await page.goto('app.html');

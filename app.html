@@ -114,7 +114,7 @@
 <script src="core/dkv-parser.js?v=1794030000"></script>
 <script src="core/constants.js?v=1793820000"></script>
 <script src="core/auth.js?v=1791464457"></script>
-<script src="core/api.js?v=1795700000"></script>
+<script src="core/api.js?v=1795730000"></script>
 <!-- 2a. National v5 (F4α): the one client of /plan/* — inert at load, used only by the v5 board (FEATURES.WN_V5). -->
 <script src="core/plan-api.js?v=1794540000"></script>
 <!-- 2b. National v5 F5 (FE-1): PlanConfig.load() = has day L happened (GET /plan/config); inert at load. -->
@@ -123,7 +123,7 @@
 <script src="core/relogin.js?v=1793482508"></script>
 <script src="core/sw-update.js?v=1793482508"></script>
 <!-- T188: the page read again when someone else changed it or the user comes back to the tab, never over an open form; inert at load. -->
-<script src="core/fresh-on-return.js?v=1795700000"></script>
+<script src="core/fresh-on-return.js?v=1795800000"></script>
 <script src="core/countries.js?v=1788767479"></script>
 <script src="core/utils.js?v=1793482508"></script>
 <!-- The printed week (owner 10/11): pure, plain rows in and HTML out; the board modules feed it. -->
@@ -131,7 +131,7 @@
 <script src="core/tms-week.js?v=1791046616"></script>
   <script src="core/share-helpers.js?v=1790108919"></script>
 <script src="core/ui.js?v=1792010591"></script>
-<script src="core/entity.js?v=1795670000"></script>
+<script src="core/entity.js?v=1795720000"></script>
 <script src="core/data-helpers.js?v=1791230000"></script>
 <script src="core/plain-ref.js?v=1794460000"></script>
 <script src="core/form-helpers.js?v=1795700000"></script>
@@ -145,7 +145,7 @@
 <script src="core/load-plan.js?v=1794770000"></script>
 <script src="core/vs-dates.js?v=1791757438"></script>
 <script src="core/pa-helpers.js?v=1791147854"></script>
-<script src="core/router.js?v=1795700000"></script>
+<script src="core/router.js?v=1795800000"></script>
 <script src="core/icons.js?v=1791745808"></script>
 <script src="core/command-palette.js?v=1791745808"></script>
 <script src="core/metrics.js?v=1792620991"></script>
@@ -174,19 +174,19 @@
 <!-- 3. Modules -->
 <script src="modules/preorder.js?v=1793185134"></script>
 <script src="modules/dashboard.js?v=1792009610"></script>
-<script src="modules/weekly_intl.js?v=1795250000"></script>
+<script src="modules/weekly_intl.js?v=1795750000"></script>
 <script src="modules/weekly_intl_v2.js?v=1794770000"></script>
 <script src="modules/wi4_actions.js?v=1794720000"></script>
 <script src="modules/weekly_natl.js?v=1794720000"></script>
   <script src="modules/daily_ramp.js?v=1793213921"></script>
-  <script src="modules/costs.js?v=1794530000"></script>
+  <script src="modules/costs.js?v=1795900000"></script>
   <script src="modules/payroll.js?v=1791230000"></script>
   <script src="modules/payroll_print.js?v=1791230000"></script>
   <script src="modules/expenses.js?v=1792092833"></script>
   <script src="modules/expenses_import.js?v=1794030000"></script>
   <script src="modules/maintenance.js?v=1793185189"></script>
-  <script src="modules/orders_intl.js?v=1795640000"></script>
-  <script src="modules/orders_intl_group.js?v=1795640000"></script>
+  <script src="modules/orders_intl.js?v=1795770000"></script>
+  <script src="modules/orders_intl_group.js?v=1795770000"></script>
 <script src="modules/orders_natl.js?v=1794190000"></script>
 <!-- 3a. Weekly National v5 (F4α): inert while FEATURES.WN_V5 is 'off' (one seam line in modules/weekly_natl.js). -->
 <script src="modules/weekly_natl_v5.js?v=1795680000"></script>
@@ -203,19 +203,19 @@
   <script src="modules/orders_catalog.js?v=1793780000"></script>
   <script src="modules/orders_noprice_view.js?v=1794460000"></script>
   <script src="modules/orders_invoice_ops.js?v=1794460000"></script>
-  <script src="modules/orders_week_view.js?v=1794740000"></script>
+  <script src="modules/orders_week_view.js?v=1795740000"></script>
   <script src="modules/orders_invoicing_view.js?v=1794460000"></script>
 
 <script src="modules/locations.js?v=1793820000"></script>
 <script src="modules/locations_map.js?v=1788704486"></script>
-<script src="modules/daily_ops.js?v=1792786966"></script>
+<script src="modules/daily_ops.js?v=1795790000"></script>
 <script src="modules/pallet_upload.js?v=1788600711"></script>
 <script src="modules/pallet_ledger.js?v=1794140000"></script>
 <script src="modules/pallets_week.js?v=1794370000"></script>
 <script src="modules/performance.js?v=1793187358"></script>
 <script src="modules/ceo_dashboard.js?v=1792102843"></script>
 <script src="modules/metrics_audit.js?v=1793213921"></script>
-<script src="modules/audit_trail.js?v=1795690000"></script>
+<script src="modules/audit_trail.js?v=1796000000"></script>
 <script src="modules/notifications.js?v=1791978903"></script>
 
 <!-- 4. Global error handlers + Init -->
@@ -276,8 +276,9 @@ function init() {
 }
 init();
 
-// T188 (26/11): other users' changes reach the open page (POST /changes every 30 s while visible) and a return to the
-// tab draws a page over 60 s old again; never over a form (core/fresh-on-return.js).
+// T188 (26/11), T218 (30/11): other users' changes reach the open page (POST /changes every 30 s while visible): busy
+// pages show the count and wait for ↻, the others redraw after 2 min idle; a return after 5 min away draws the page
+// again; never over a form (core/fresh-on-return.js).
 if (typeof tmsFreshWatch === 'function') tmsFreshWatch();
 
 // Register Service Worker for offline mode + auto-update

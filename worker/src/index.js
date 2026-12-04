@@ -340,7 +340,7 @@ async function auditMany(env, entries) {
   if (!entries || !entries.length) return;
   try {
     const now = (/* @__PURE__ */ new Date()).toISOString();
-    await dbInsertMany(env, "audit_log", entries.map((entry) => ({
+    await dbInsertMany(env, "audit_log", entries.map(auditSlim).map((entry) => ({
       actor: entry.actor,
       role: entry.role,
       action: entry.action,
@@ -766,7 +766,37 @@ function can(role, table, method) {
 __name(can, "can");
 
 // src/middleware/audit.js
+// The audit_log standard (ops T126, 3/12/2026): an UPDATE row keeps only the keys that changed, both sides, instead
+// of the whole row twice (an orders update stored 123 keys twice while 2 changed on average; updates were ~70% of the
+// table). Only when before and after are plain objects with the SAME keys (a row read before and the row PostgREST
+// returned): any other shape (before not read, a subset, a patch body) is stored whole, as before. Kept even when
+// unchanged, because readers need them: the record's handle (audit_trail.js _AUDIT_LABEL_KEYS, id, legacy_id), the
+// truck/partner pair of an order (check P-03 reads both from before), taken/given of a pallet movement
+// (pallet_ledger.js compares the newest pair with the panel). create/delete and every other action: whole, as before.
+const AUDIT_KEEP_KEYS = /* @__PURE__ */ new Set(["id", "legacy_id", "code", "reference", "name", "stop_label", "plate", "license_plate"]);
+const AUDIT_KEEP_BY_TABLE = { orders: ["truck_id", "partner_id"], national_orders: ["truck_id", "partner_id"], pl_movements: ["taken", "given"] };
+function auditPlain(o) {
+  return !!o && typeof o === "object" && !Array.isArray(o);
+}
+function auditSlim(entry) {
+  const b = entry.before, a = entry.after;
+  if (entry.action !== "update" || !auditPlain(b) || !auditPlain(a)) return entry;
+  const kb = Object.keys(b), ka = Object.keys(a);
+  if (kb.length !== ka.length || kb.some((k) => !Object.prototype.hasOwnProperty.call(a, k))) return entry;
+  const keep = AUDIT_KEEP_BY_TABLE[entry.table] || [];
+  const before = {}, after = {};
+  for (const k of kb) {
+    if (AUDIT_KEEP_KEYS.has(k) || keep.includes(k) || JSON.stringify(b[k]) !== JSON.stringify(a[k])) {
+      before[k] = b[k] === undefined ? null : b[k];
+      after[k] = a[k] === undefined ? null : a[k];
+    }
+  }
+  return { ...entry, before, after };
+}
+__name(auditPlain, "auditPlain");
+__name(auditSlim, "auditSlim");
 async function audit(env, entry) {
+  entry = auditSlim(entry);
   try {
     await dbInsert(env, "audit_log", {
       actor: entry.actor,
@@ -6128,6 +6158,16 @@ async function handleCosts(request, url, origin, env) {
     console.error(`COSTS ${method} ${url.pathname}`, e.message);
     if (schemaBehindF3(e)) {
       return jsonError("Η βάση δεν έχει ακόμη την 072b / 073 (τμήματα οχήματος, κόστος συνεργατών) — ο Worker μπήκε πριν από το SQL· σειρά: 072b → 073 → Worker· ενημέρωσε τον Δημήτρη (f3_missing)", 503, origin, env);
+    }
+    // A READ the database could not answer for now: slow, not broken, so 503 with words the page can show, the same
+    // rule as /plan/* (planError «slow»): statement_timeout 57014 (8 s), no free connection PGRST003, schema cache not
+    // ready PGRST002. Production 2/12: ct_v_rt_pnl hit 57014 while the database swapped (ops T233), and the page said
+    // only «Costs request failed». dbSelect/dbSelectRaw keep the PostgREST body in the message. A write keeps the
+    // 500 below: one statement failing says nothing about the others.
+    const slowCode = method === "GET" ? (`${String((e && e.message) || "")} ${JSON.stringify((e && e.pg) || {})}`.match(/"(57014|PGRST003|PGRST002)"/) || [])[1] : null;
+    if (slowCode) {
+      const what = slowCode === "57014" ? "Η βάση άργησε να απαντήσει" : slowCode === "PGRST003" ? "Η βάση δεν είχε ελεύθερη σύνδεση" : "Η βάση δεν ήταν έτοιμη";
+      return jsonError(`${what}, τα νούμερα δεν φορτώθηκαν· ξαναδοκίμασε σε λίγο (slow)`, 503, origin, env);
     }
     return jsonError("Costs request failed", 500, origin, env);
   }

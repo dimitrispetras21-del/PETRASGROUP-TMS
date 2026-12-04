@@ -429,6 +429,8 @@ function readTable(S, tid, rid, f, tbl) {
       if (S.fail.crossWeek) return [{ error: { type: 'SERVER_ERROR', message: 'rig: forced W+1 failure' } }, 500];
       out = tbl.filter(r => String(r.fields['Week Number']) === g[1]);
     } else if ((g = f.match(/\{Group ID\}='([^']+)'/))) out = tbl.filter(r => r.fields['Group ID'] === g[1]);
+    // LoadGroup.readMembers (#324, 16/11): the group's members by a case-insensitive SEARCH of the key in {Group ID}.
+    else if ((g = f.match(/^SEARCH\(LOWER\("([^"]+)"\), LOWER\(\{Group ID\}\)\)$/))) out = tbl.filter(r => String(r.fields['Group ID'] || '').toLowerCase().includes(g[1].toLowerCase()));
     else if ((g = f.match(/\{Matched Import ID\}='([^']+)'/))) out = tbl.filter(r => r.fields['Matched Import ID'] === g[1]);
     else if ((g = f.match(/\{Rotation ID\}='([^']+)'/))) out = tbl.filter(r => r.fields['Rotation ID'] === g[1]);
     else if ((g = f.match(/\{Parent Order\}='([^']+)'/))) out = tbl.filter(r => link(r.fields['Parent Order']) === g[1]);
@@ -1520,41 +1522,24 @@ async function scnDrops(browser, origin) {
 }
 
 async function scnJoin(browser, origin) {
-  // J10: a free group with no truck (I016+I017) joins the free group on our
-  // truck (I014+I015) through the menu panel — every member moves. The
-  // handler string comes from the v4 menu, and the SAME string runs on v1
-  // (only the label is relabelled, §e.9).
+  // J10 and the panel twin left the board with PR #322 (owner 15/11, decision 3 of
+  // docs/design/redesign-2026-11/groupage-from-the-form.md): a groupage is built and ordered only in the
+  // international form, because the board's windows wrote the members' order but never «Load Seq».
+  // What stays on the board is one door into the form (_wiGroupFormItem): «Άνοιγμα στη φόρμα» on a
+  // groupage, «Κάν' το groupage» on a single load. The form's own build is not this rig's subject.
   const scn = 'join.J10';
-  let handler = null;
-  {
-    const { page } = await openBoard(browser, origin);
-    handler = await openMenu(page, 'recWiI014').then(m => (m.items.find(i => /^Groupage εισαγωγών…$/.test(i.label)) || {}).onclick || null);
-    await page.context().close();
-  }
-  ok(scn, 'the v4 menu offers «Groupage εισαγωγών…»', !!handler, handler);
-  if (!handler) return;
-  const res = await twin(browser, origin, scn, async (page) => {
-    const pick = await rowOf(page, 'recWiI016');
-    // As a user reaches it: from the row, on screen. The handler is eval'd
-    // here, and the old panel places itself under its anchor row — with the
-    // row below the fold (v4 opens at the top of the week) it flipped above
-    // an off-screen anchor and its buttons were out of reach.
-    await page.evaluate(([js]) => { const r = eval(js)('recWiI014'); if (r) r.scrollIntoView({ block: 'center' }); }, [ROW_JS]);
-    const okOpen = await page.evaluate(h => { try { (0, eval)(h); return true; } catch (e) { return String(e); } }, handler);
-    await page.waitForTimeout(400);
-    // A click that never landed is a failed check, never a silent pass.
-    const picked = await page.locator(`#wi-panel .wiGrpPick[value="${pick}"]`).check({ timeout: 5000 }).then(() => true, () => false);
-    const title = await page.evaluate(() => ({ t: (document.querySelector('#wi-panel .wi-panel-title') || {}).textContent || '', b: (document.querySelector('#wi-panel .wi-panel-ft .btn-primary') || {}).textContent || '' }));
-    const confirmed = await page.locator('#wi-panel .wi-panel-ft .btn-primary').click({ timeout: 5000 }).then(() => true, () => false);
-    await page.waitForTimeout(1500);
-    return { okOpen, title, picked, confirmed };
-  });
-  ok(scn, 'panel opened on both boards', res.off.r.okOpen === true && res.on.r.okOpen === true, [res.off.r.okOpen, res.on.r.okOpen]);
-  ok(scn, 'the pick and the confirm click landed on both boards', res.off.r.picked && res.off.r.confirmed && res.on.r.picked && res.on.r.confirmed, { v1: res.off.r, v4: res.on.r });
-  ok(scn, 'v4 panel title + primary button relabelled «Groupage εισαγωγών»', /Groupage εισαγωγών/.test(res.on.r.title.t) && /Groupage εισαγωγών/.test(res.on.r.title.b), res.on.r.title);
-  ok(scn, 'v4 writes = v1 writes; every member of the joining group moved', JSON.stringify(res.on.w) === JSON.stringify(res.off.w) && res.on.w.length >= 2, { v1: res.off.w, v4: res.on.w });
-  ok(scn, 'table: I016 and I017 carry I014\'s Group ID and truck', ['recWiI016', 'recWiI017'].every(id => fld(res.on.S, id, 'Group ID') === fld(res.on.S, 'recWiI014', 'Group ID') && link(fld(res.on.S, id, 'Truck')) === 'recWiT018'));
-  ok(scn, 'final ORDERS table identical', res.on.db === res.off.db);
+  const { page } = await openBoard(browser, origin);
+  const grp = await openMenu(page, 'recWiI014');
+  const labels = grp.items.map(i => i.label);
+  ok(scn, 'the board no longer offers «Groupage εισαγωγών…» / «Groupage εξαγωγών…»', !labels.some(l => /^Groupage (εισαγωγών|εξαγωγών)…$/.test(l)), labels);
+  // The handler too: with the form switched off the same label is drawn disabled, with no handler.
+  const open = grp.items.find(i => i.label === 'Άνοιγμα στη φόρμα') || {};
+  ok(scn, 'a groupage (I014+I015) offers «Άνοιγμα στη φόρμα», enabled (_wiGroupOpen)', /^_wiGroupOpen\(\d+\)/.test(open.onclick || ''), { labels, onclick: open.onclick || null });
+  await page.keyboard.press('Escape'); await page.waitForTimeout(150);
+  const one = await openMenu(page, 'recWiE007');
+  const make = one.items.find(i => i.label === 'Κάν\' το groupage') || {};
+  ok(scn, 'a single load (E007) offers «Κάν\' το groupage», its handler names E007 first (_wiGroupForm; run in tests/wi-weekly-doors.test.js)', /_wiGroupForm\('recWiE007',false,true\)/.test(make.onclick || ''), { label: make.label || null, onclick: make.onclick || null });
+  await page.context().close();
 }
 
 // The handler string of a v4 menu item, by label — top level first, then the
@@ -1608,12 +1593,8 @@ async function scnTwins(browser, origin) {
     { scn: 'twins.member', oid: 'recWiE011', label: /^Βγάλε από το groupage$/,
       act: async (page) => { await confirmIfAsked(page, 3000); await page.waitForTimeout(1500); return {}; },
       check: (S) => { const g = ['recWiE011', 'recWiE012', 'recWiE013'].map(id => fld(S, id, 'Group ID') || null); return g.filter(Boolean).length === 2 && new Set(g.filter(Boolean)).size === 1; } },
-    { scn: 'twins.groupBuild', oid: 'recWiE007', label: /^Groupage εξαγωγών…$/,
-      act: async (page) => {
-        const pick = await page.evaluate(() => { const i = document.querySelector('#wi-panel .wiGrpPick'); if (i) { i.checked = true; i.dispatchEvent(new Event('change', { bubbles: true })); } return i ? i.value : null; });
-        const clicked = !!pick && await page.locator('#wi-panel .wi-panel-ft .btn-primary').click({ timeout: 5000 }).then(() => true, () => false);
-        await confirmIfAsked(page, 2000); await page.waitForTimeout(1500); return { pick, clicked }; },
-      check: (S) => !!fld(S, 'recWiE007', 'Group ID') && S.db[T.ORDERS].filter(o => o.fields['Group ID'] && o.fields['Group ID'] === fld(S, 'recWiE007', 'Group ID')).length >= 2 },
+    // twins.groupBuild (the board's «Groupage εξαγωγών…» panel) left with PR #322 (owner 15/11, decision 3);
+    // scnJoin checks the one door into the form that replaced it.
     { scn: 'twins.relay', oid: 'recWiE007', label: /τοπικό οδηγό/,
       act: async (page) => {
         await page.waitForSelector('#rly_submit', { timeout: 6000 }).catch(() => {});
@@ -2098,7 +2079,8 @@ async function scnMenu(browser, origin) {
       const mem = m.items.filter(i => i.member);
       ok(scn, 'groupage ×3: one «▸» line per member (box icon + chevron), each with its own «Άνοιγμα παραγγελίας»', mem.length === 3 && mem.every(i => i.icon)
         && memberSubs.length === 3 && memberSubs.every(s => /^Άνοιγμα παραγγελίας/.test((s.items[0] || {}).label || '')), { mem, subs: memberSubs.map(s => s.items.map(i => i.label)) });
-      ok(scn, 'relabels: «Groupage εξαγωγών…», «Εκτύπωση / WhatsApp…»', top.some(i => /^Groupage εξαγωγών/.test(i.label)) && top.concat(subItems).some(i => /^Εκτύπωση \/ WhatsApp/.test(i.label)), top.map(i => i.label));
+      // «Groupage εξαγωγών…» left the board with PR #322 (owner 15/11, decision 3): a groupage opens in the form.
+      ok(scn, 'relabels: «Άνοιγμα στη φόρμα», «Εκτύπωση / WhatsApp…»', top.some(i => /^Άνοιγμα στη φόρμα$/.test(i.label) && /^_wiGroupOpen\(\d+\)/.test(i.onclick || '')) && top.concat(subItems).some(i => /^Εκτύπωση \/ WhatsApp/.test(i.label)), top.map(i => i.label));
     }
     await page.keyboard.press('Escape'); await page.waitForTimeout(150);
     if (m.how === 'plane') {
@@ -2807,18 +2789,11 @@ async function scnKeys(browser, origin) {
   await page.keyboard.press('ArrowDown');
   ok('keys', 'with the command palette open nothing acts', (await st()).focus === f0);
   await page.evaluate(() => { const p = document.getElementById('cmdk-overlay'); if (p) { p.style.display = 'none'; if (p.dataset.rig) p.remove(); } });
-  // core/ui.js is shared on purpose: Weekly National's ⋯ menu gets the same
-  // keys — Esc closes it, ← under it leaves WNATL.week (F1).
-  await page.evaluate(() => navigate('weekly_natl')); await page.waitForTimeout(2500);
-  const wn = await page.evaluate(() => ({ btn: !!document.querySelector('#content .wk-more-t'), week: typeof WNATL !== 'undefined' ? WNATL.week : null }));
-  if (wn.btn) {
-    await page.click('#content .wk-more-t'); await page.waitForTimeout(100);
-    await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(600);
-    const wl = await page.evaluate(() => ({ week: WNATL.week, open: !document.querySelector('#content .wk-more-m').hidden }));
-    await page.keyboard.press('Escape'); await page.waitForTimeout(100);
-    const we = await page.evaluate(() => { const t = document.querySelector('#content .wk-more-t'); return { open: !document.querySelector('#content .wk-more-m').hidden, exp: t.getAttribute('aria-expanded'), focus: document.activeElement === t }; });
-    ok('keys', 'Weekly National ⋯: ← under it leaves WNATL.week, Esc closes it and focuses ⋯', wl.week === wn.week && wl.open && !we.open && we.exp === 'false' && we.focus, { wn, wl, we });
-  } else ok('keys', 'Weekly National renders its ⋯ menu in the rig', false, wn);
+  // Weekly National's menu and the arrow keys: since national v5 went on for everyone (28537f32, 28/10, WN_V5 'on')
+  // the old board with its ⋯ (.wk-more-t) is never drawn. v5's ✈ menu (role=menu, → under it changes no week, Esc
+  // closes it; ← is checked inside a submenu) is checked in its own rig, tests/critics/wn5-board-rig.js, against a
+  // /plan/board this rig does not stub. The old board stays in the code as the rollback (config.js WN_V5 'pilot'/'off'):
+  // no rig drives its keys any more; the shared wk-more key handling is still checked through «Προβολή» above.
   // Off the page: a v4 key must never act on another page.
   await page.evaluate(() => navigate('dashboard')); await page.waitForTimeout(1200);
   const errs0 = S.pageErrors.length;
@@ -3111,7 +3086,9 @@ async function scnSaveFail(browser, origin) {
     // The form's create, as orders_intl does it: the record exists, then the
     // pending match is consumed (the rig does not type the whole order form).
     S.fail.patch = {}; S.log = [];
-    S.db[T.ORDERS].push({ id: 'recWiNEW901', fields: { Type: 'International', Direction: 'Import', Status: 'Pending', 'Loading DateTime': '2026-10-08T05:00:00.000Z', 'Delivery DateTime': '2026-10-10T07:00:00.000Z', 'Total Pallets': 4 } });
+    // 'Order No' as the base gives every order (orders.id): since PR #333 (24/11) a match reads the import's own
+    // trip first and refuses an order with no number (as recWiNEW902 above).
+    S.db[T.ORDERS].push({ id: 'recWiNEW901', fields: { Type: 'International', Direction: 'Import', Status: 'Pending', 'Order No': 9903, 'Loading DateTime': '2026-10-08T05:00:00.000Z', 'Delivery DateTime': '2026-10-10T07:00:00.000Z', 'Total Pallets': 4 } });
     await page.evaluate(() => _wiConsumePendingMatch('recWiNEW901', { Direction: 'Import' }));
     await page.evaluate(() => { if (typeof closeModal === 'function') closeModal(); });
     await page.waitForTimeout(500); await settle(page, S, 1500);
@@ -3810,8 +3787,10 @@ async function scnOffline(browser, origin) {
     const r = await page.evaluate(() => (WINTL._syncLog || {}).recWiE007 || null);
     const ev = await evs(page);
     const ticks = ev.filter(e => e.k === 'toast' && /✓/.test(String(e.a[0]))).map(e => String(e.a[0]));
-    ok(scn, 'logged «Χωρίς σύνδεση — … μπήκε σε αναμονή, δεν είναι ακόμη στη βάση», never «η ανάθεση γράφτηκε»', st === 'err' && !!r && /Χωρίς σύνδεση/.test(r.msg), r);
-    ok(scn, 'no ✓ toast, no downstream sync, zero PATCHes at the facade (queued only)', !ticks.length && !ev.some(e => e.k === 'sync') && !patches(S).length, { ticks, p: patches(S) });
+    // T8 (owner 27/11/2026): nothing is queued offline any more; the save is refused at once and said
+    // («Δεν υπάρχει σύνδεση: αυτή η αλλαγή δεν στάλθηκε», core/api.js), the row says it was not written.
+    ok(scn, 'refused and logged «ΔΕΝ γράφτηκε», never «η ανάθεση γράφτηκε» (T8: no queue)', st === 'err' && !!r && /ΔΕΝ γράφτηκε/.test(r.msg), r);
+    ok(scn, 'no ✓ toast, no downstream sync, zero PATCHes at the facade (refused in the browser)', !ticks.length && !ev.some(e => e.k === 'sync') && !patches(S).length, { ticks, p: patches(S) });
     await page.context().setOffline(false);
     await page.context().close();
   }
@@ -3826,7 +3805,7 @@ async function scnOffline(browser, origin) {
     const st = await syncSettled(page, 'recWiE006', 30000);
     const r = await page.evaluate(() => (WINTL._syncLog || {}).recWiE006 || null);
     const ev = await evs(page);
-    ok(scn, 'the match is logged «Χωρίς σύνδεση — … μπήκε σε αναμονή», not «Αποθηκεύτηκε»', st === 'err' && !!r && /Χωρίς σύνδεση/.test(r.msg), r);
+    ok(scn, 'the match is refused and logged «ΔΕΝ γράφτηκε», not «Αποθηκεύτηκε» (T8: no queue)', st === 'err' && !!r && /ΔΕΝ γράφτηκε/.test(r.msg), r);
     ok(scn, 'no downstream sync for it, zero PATCHes at the facade', !ev.some(e => e.k === 'sync') && !patches(S).length, patches(S));
     await page.context().setOffline(false);
     await page.context().close();
@@ -4789,7 +4768,9 @@ async function scnVs(browser, origin) {
     await vsOpenForm(page);
     const l0 = S.log.length;
     const ev = await vsSubmit(page, S);
-    const op = S.log.slice(l0).filter(x => x.k === 'patch' && x.tid === T.ORDERS && x.id === VS.O && x.fields && 'Direction' in x.fields);
+    // The form's own PATCH: since T208 (30/11) an edit sends only what changed, so it is the one that carries the
+    // 'Veroia Switch' (always sent, the plan_bridge_on_order anchor), no longer the one that carries 'Direction'.
+    const op = S.log.slice(l0).filter(x => x.k === 'patch' && x.tid === T.ORDERS && x.id === VS.O && x.fields && 'Veroia Switch' in x.fields);
     ok(scn, 'the form saved the order', op.length === 1 && op[0].status === 200, op.map(x => x.status));
     ok(scn, 'no cross-dock in the order\'s PATCH (it already has one)', op[0] && !('Cross-dock Date' in op[0].fields) && !('VS CD Date' in op[0].fields), op[0] && Object.keys(op[0].fields));
     const cdw = S.log.slice(l0).filter(x => x.k === 'patch' && x.id === VS.CD);
@@ -4811,7 +4792,7 @@ async function scnVs(browser, origin) {
     ok(scn, 'both delivery dates moved one day in the form', moved.every(Boolean), moved);
     const l1 = S.log.length;
     await vsSubmit(page, S);
-    const op2 = S.log.slice(l1).filter(x => x.k === 'patch' && x.tid === T.ORDERS && x.id === VS.O && x.fields && 'Direction' in x.fields);
+    const op2 = S.log.slice(l1).filter(x => x.k === 'patch' && x.tid === T.ORDERS && x.id === VS.O && x.fields && 'Veroia Switch' in x.fields);
     ok(scn, 'still no cross-dock in the order\'s PATCH', op2[0] && !('Cross-dock Date' in op2[0].fields) && !('VS CD Date' in op2[0].fields), op2[0] && op2[0].fields);
     const trig = S.log.slice(l1).filter(x => x.k === 'trigger' && x.name === '028 cross-dock');
     ok(scn, 'the cross-dock moved ONCE (7/10 → 8/10)', trig.length === 1 && vsRow(S, T.ORDERS, VS.O)['VS CD Date'] === '2026-10-08', [trig, vsRow(S, T.ORDERS, VS.O)['VS CD Date']]);

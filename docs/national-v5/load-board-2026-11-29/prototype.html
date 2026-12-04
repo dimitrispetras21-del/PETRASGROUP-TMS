@@ -1,0 +1,923 @@
+<!doctype html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Φορτία · πρωτότυπο</title>
+<!-- DESIGN PROTOTYPE ONLY. No application code, no writes anywhere. Every name, plate and reference here is invented.
+     Owner 30/11/2026: one column on the left with the loads per day and their shipments; on the right the formation, frames to drag the
+     shipments into, each with its own date; location name, pallets, reference; one colour per load; what was dropped stays and turns faint;
+     as dense as the dispatcher's own sheet; it opens over the Weekly. -->
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* The look is the redesign system of the project (docs/design/redesign-2026-11): ink on white, hairlines, Manrope, colour only as a small signal.
+   Tokens, the sheet over a page, the day cards, the segmented control, the tile and the dashed slot are taken from its _system.css. */
+:root{--ink:#000010;--body:#333340;--help:#666873;--faint:#A9ABB3;--line:#E9EAEB;--line-2:#F1F2F4;--bg:#F5F6F7;--navy:#0B1929;
+  --accent:#0B63CE;--link:#0A54B0;--accent-bg:#E6F0FC;--red:#C92A31;--amber:#A8520A;--amber-line:#E8B45A;
+  --ease:cubic-bezier(.2,.8,.2,1);--shadow-float:0 24px 60px -24px rgba(10,18,32,.32),0 0 0 1px rgba(10,18,32,.06)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:400 13.5px/1.35 'Manrope',system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--body);background:var(--bg);overflow:hidden;-webkit-font-smoothing:antialiased}
+button,select,input{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer;padding:0}
+h1,h2,h3{margin:0}
+.sp{flex:1}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+
+/* ---------- behind: a rough stand-in of the Weekly (not a design of it) ---------- */
+.wk{position:fixed;inset:0 0 34px 0;display:grid;grid-template-columns:68px minmax(0,1fr)}
+.wk .rail{background:var(--navy)}
+.wk .main{padding:22px 24px;min-width:0;overflow:auto}
+.wk .top{display:flex;align-items:center;gap:12px;height:44px;margin-bottom:14px}
+.wk h1{font-size:30px;font-weight:400;letter-spacing:-.6px;color:var(--ink)}
+.wk .wkno{color:var(--help)}
+.wk .open{margin-left:auto;height:40px;padding:0 18px;border-radius:999px;background:var(--ink);color:#fff;font-weight:500;transition:transform 140ms var(--ease)}
+.wk .open:active{transform:scale(.98)}
+.wday{background:#fff;border-radius:16px;margin-top:10px;padding:10px 20px 12px}
+.wday h3{font-size:16px;font-weight:600;color:var(--ink);margin-bottom:4px}
+.wday .cols{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.wday .lbl{font-size:11px;font-weight:500;letter-spacing:.07em;text-transform:uppercase;color:var(--help);height:22px;display:flex;align-items:center}
+.ld{display:flex;align-items:center;gap:10px;min-height:38px;color:var(--ink);font-weight:500}
+.ld small{font-size:13px;font-weight:400;color:var(--help)}
+.ld .tile{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;flex:none;outline:1.5px dashed var(--red);outline-offset:-1.5px;color:var(--red)}
+.ld.has .tile{outline:0;background:var(--ink);color:#fff}
+.ld .tile svg,.plate svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- the board: a sheet that opens over the Weekly and covers it ---------- */
+.ov{position:fixed;inset:0 0 34px 0;z-index:10;background:rgba(0,0,16,.5);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);padding:20px 22px;display:grid}
+.ov[hidden]{display:none}
+.panel input{-webkit-user-select:text;user-select:text}
+.panel{-webkit-user-select:none;user-select:none;position:relative;min-height:0;min-width:0;background:var(--bg);border-radius:24px;box-shadow:var(--shadow-float);display:grid;grid-template-rows:auto auto minmax(0,1fr);overflow:hidden}
+.ph{display:flex;align-items:center;gap:14px;height:64px;padding:0 16px 0 26px;background:#fff;border-bottom:1px solid var(--line)}
+.ph h2{font-size:24px;font-weight:400;letter-spacing:-.5px;color:var(--ink);margin-right:6px}
+.tabs{display:inline-flex;flex:none;background:var(--bg);border-radius:999px;padding:3px}
+.tabs button{height:32px;padding:0 14px;border-radius:999px;display:inline-flex;align-items:center;gap:8px;font-weight:500;color:var(--help);transition:color 120ms}
+.tabs button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.tabs b{font-weight:600;font-variant-numeric:tabular-nums}
+.bad{color:var(--red);font-weight:600}
+/* the list of the local loads that are not done yet: a quiet word and a count in the head; the list opens under it */
+.lwrap{position:relative;flex:none}
+.lchip{height:32px;padding:0 12px;border:1px solid var(--line);border-radius:999px;font-weight:500;color:var(--body);white-space:nowrap}
+.lchip b{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;margin-left:4px}
+.lchip.on{background:var(--ink);border-color:var(--ink);color:#fff} .lchip.on b{color:#fff}
+.lchip .nt{display:inline-block;vertical-align:-3px;margin-left:2px}
+.lpop{position:absolute;left:0;top:40px;z-index:30;min-width:340px;max-height:320px;overflow-y:auto;padding:6px;border-radius:14px;background:#fff;box-shadow:var(--shadow-float)}
+.lrow{display:flex;align-items:center;gap:10px;min-height:32px;padding:0 10px;border-radius:8px;cursor:pointer;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lrow span:first-child{font-weight:600;color:var(--ink);min-width:74px}
+.lrow em{font-style:normal;font-size:12px;color:var(--help);min-width:54px}
+.lrow .pls{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--body)}
+.lrow b{font-weight:700;color:var(--ink)}
+.frame.flash{animation:flash 1100ms var(--ease)}
+@keyframes flash{from{box-shadow:0 0 0 2px var(--accent)}to{box-shadow:0 0 0 2px transparent}}
+/* what he has picked, before he carries it: the sum is the thing he is adding up to a truck */
+.selp{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 4px 0 12px;border-radius:999px;background:var(--accent-bg);color:var(--link);font-weight:500;white-space:nowrap}
+.selp b{font-weight:700;font-variant-numeric:tabular-nums}
+.selp kbd{font:inherit;font-size:12px;padding:1px 6px;border-radius:5px;background:#fff}
+.selp button{width:24px;height:24px;border-radius:50%;font-size:15px;line-height:1;color:var(--link)}
+/* a write that takes long is said, quietly; one that fails is said in the bar at the bottom */
+.wr{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--help);white-space:nowrap}
+.wr:empty{display:none}
+.wr::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--help);animation:pulse 900ms ease-in-out infinite alternate}
+@keyframes pulse{from{opacity:.25}to{opacity:1}}
+.ic{flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;color:var(--body);transition:background 120ms,transform 140ms var(--ease)}
+.ic:active{transform:scale(.96)} .ic[disabled]{color:var(--faint);cursor:default}
+.ic svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.ic.redo svg{transform:scaleX(-1)}
+.pbw{min-height:0;overflow-x:auto;overflow-y:hidden}      /* only in a very narrow window do the two columns scroll sideways; the header and its × stay in reach */
+.pb{display:grid;grid-template-columns:minmax(272px,352px) minmax(0,1fr);height:100%;min-width:580px}
+
+/* left: the loads he sent here, a card per day; under each load its shipments */
+.left{min-height:0;overflow-y:auto;padding:14px 8px 20px 18px}
+.day{background:#fff;border-radius:16px;padding:1px 0 4px;margin-bottom:8px;transition:box-shadow 120ms}
+.left.tg .day{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.dayh,.rday{display:flex;align-items:baseline;gap:10px;font-size:14.5px;font-weight:600;color:var(--ink)}
+.dayh{padding:9px 60px 3px 16px}
+.dayh b,.rday b{font-weight:500;font-size:13px;color:var(--help);font-variant-numeric:tabular-nums}
+.dayh .bx{align-self:center;display:grid;margin-right:-3px} .dayh .bx svg{width:15px;height:15px;stroke:var(--help);fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}      /* the stock is a place, not a day: one small sign before its name */
+.oh .since{margin-left:9px;font-size:12px;font-weight:500;color:var(--help)}      /* in the stock an order says which day it was for; nothing more */
+.dayh.past,.dayh.past b{color:var(--help)}      /* a day that has passed steps back, on both sides. What still waits under it keeps its ink. Nothing on this board is red: owner 30/11, «δεν μου άρεσε αυτό με το κόκκινο» */
+.empty{padding:26px 16px;color:var(--help);text-align:center}
+/* a load: its reference stands on top, and one spine in its colour starts UNDER the reference and runs beside its points (owner 30/11:
+   «θέλω το χρωματιστό περιθώριο να ξεκινάει κάτω από το reference»). The end of the reference is written in the same colour.
+   The colour is never alone: the reference is always there to read. --oh is the height of the head: the spine reads it, so the two cannot drift */
+.ord{--oh:24px;position:relative;padding:3px 10px 3px 32px}
+.ord + .ord::before{content:'';position:absolute;left:16px;right:16px;top:0;border-top:1px solid var(--line-2)}
+.ord::after{content:'';position:absolute;left:16px;top:calc(var(--oh) + 8px);bottom:8px;width:4px;border-radius:2px;background:var(--c)}
+.ord.done::after{opacity:.35}                                 /* all of it is placed: the colour steps back, it does not go away (it is how he finds it on the right) */
+.left .row,.left .oh{scroll-margin-top:12px}
+/* the order stands on top, by itself: a heading, not one more line of the list (owner 30/11: «το order θέλω να βγαίνει πάνω μόνο του, να μην φαίνεται ως σημείο»).
+   Larger and heavier than a line, at the left edge where its colour begins; the points of the order sit under it, a step further in. 24px and not more: at 30 a full week on the left passed two screens, at 26 the sixth order fell off the first screen */
+.oh{position:relative;display:flex;align-items:center;height:var(--oh);margin-left:-16px;padding:0 50px 0 0;font-size:12.5px;color:var(--help);cursor:grab;user-select:none;touch-action:none;font-variant-numeric:tabular-nums}
+/* it carries its WHOLE reference (owner 30/11); the end of it, which is what every line on the right carries, is the part in the order's colour */
+.oh .ref{font-size:15px;font-weight:700;letter-spacing:.01em;color:var(--c)}
+.oh .ref i{font-style:normal;font-weight:600;color:var(--help)}
+.oh.done{cursor:default;color:#6F7380}
+
+/* one line = one shipment: location and pallets; in a frame also the mark and the reference of its load */
+.row{position:relative;display:flex;align-items:center;gap:8px;min-height:26px;padding:2px 26px 2px 6px;border-radius:8px;color:var(--ink);cursor:grab;user-select:none;touch-action:none}
+.row .mk{flex:none;width:5px;height:16px;border-radius:2.5px;background:var(--c)}
+.left .row .mk{display:none}
+/* the name is never cut: a long one goes to a second line. The few states that need a word sit next to it, and under it when there is no room */
+.pl{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;column-gap:6px;row-gap:1px;font-weight:500;line-height:1.25}
+.nm{min-width:0;overflow-wrap:break-word}
+.pl small{flex-basis:100%;font-weight:400;font-size:12px;color:var(--help)}                         /* picked up there before the hub */
+.rf{flex:none;font-size:12px;font-weight:700;color:var(--c);font-variant-numeric:tabular-nums}
+/* the numbers stand in one column. Left: what still waits, and «/15» when that is not all of it. In a frame: what that load holds, nothing else */
+.n{flex:none;display:flex;align-items:baseline;font-variant-numeric:tabular-nums}
+.n b{min-width:26px;text-align:right;font-weight:600;font-size:14.5px}
+.n small{font-size:12px;color:var(--help)}
+.n s{color:var(--help)}                                                                               /* the one struck number on the board: what the order said, when he marked that some of it does not exist */
+.left .n small{width:24px}
+.row.over .n b{color:var(--amber)} .left .row.over{cursor:default}                                                                  /* the loads hold more of it than the order now says */
+/* ONE sign for «look here» (owner 14/11: a small circle with «!», the message when the pointer is on it, no explanations standing on the screen).
+   Amber: worth a look. Red is kept for the one thing that may shout on this board */
+.nt{flex:none;width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--amber);color:var(--amber);font-style:normal;font-size:11px;font-weight:700;line-height:16px;text-align:center;cursor:help}
+.tip{position:fixed;left:0;top:0;z-index:120;max-width:280px;padding:7px 10px;border-radius:10px;background:var(--ink);color:#fff;font-size:12.5px;font-weight:500;line-height:1.35;box-shadow:var(--shadow-float);pointer-events:none}
+.tip[hidden]{display:none}
+/* all of it is in a frame: the line stays in its place and gives up its ink. It is still text he reads (it is how he checks what he has placed): 4.7:1 on white */
+.row.done{color:#6F7380;cursor:default}
+.row.done .pl{font-weight:400} .row.done .n b{font-weight:500} .row.done .n small,.row.done .n s{color:inherit}
+.row.done.just{animation:fade 260ms var(--ease)}
+@keyframes fade{from{color:var(--ink)}}
+.row.lift{opacity:.35}
+.row.hl{background:var(--bg)}
+.row.sel{background:var(--accent-bg)}
+.row.cur{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.row.in{animation:in 240ms var(--ease)}
+@keyframes in{from{opacity:.3;transform:translateY(3px)}to{opacity:1;transform:none}}
+.row.free .mk,.row.lost .mk{background:#C9CDD4} .row.free .rf{color:var(--faint);font-weight:400}                                        /* typed straight into a frame, no load behind it yet */
+.row.free .rf{margin:0 -4px;padding:0 4px;border-radius:5px;cursor:pointer}      /* the «—» is where a line without an order gets one */
+.frame.typing{align-self:start;padding:4px 0 6px}
+.lk{position:fixed;left:0;top:0;z-index:110;width:268px;padding:6px;border-radius:14px;background:#fff;box-shadow:var(--shadow-float)}
+.lkrow{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:0 8px;border-radius:8px;text-align:left;color:var(--ink);font-variant-numeric:tabular-nums}
+.lkrow b{flex:none;min-width:40px;font-size:12px;font-weight:700;color:var(--c)} .lkrow span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500} .lkrow i{flex:none;font-style:normal;font-weight:600}
+.lkrow:hover,.lkrow:focus-visible{background:var(--bg);outline:0}
+.lkin{display:block;width:100%;height:30px;margin-top:4px;border:1px solid #D9DBE0;border-radius:8px;padding:0 9px;font:inherit;color:var(--ink);background:#fff}
+.lkin:first-child{margin-top:0}
+.lkin:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-bg)}
+.lkin.bad{border-color:var(--red);box-shadow:0 0 0 3px #FCEBEC}
+.row.lost .rf{color:var(--help);font-weight:500;text-decoration:line-through}      /* its order was deleted outside: the reference is still there to read (5.6:1), struck */
+/* the small round controls: quiet until the pointer is on their line */
+.x,.back,.cp{position:absolute;right:3px;top:50%;width:20px;height:20px;margin-top:-10px;border-radius:50%;display:grid;place-items:center;color:var(--help);font-size:15px;line-height:1;cursor:pointer;opacity:0;transition:opacity 120ms,background 120ms}
+.oh .back{right:3px}
+.cp svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.cp.ok{opacity:1;color:#067A46}
+.frame .row .n{cursor:text}
+@media (hover:hover){
+  .ic:not([disabled]):hover{background:var(--bg)}
+  .row:not(.done):not(.sel):hover{background:var(--bg)}
+  .row:hover .x,.oh:hover .back,.frame:hover .cp,.frame:hover .add,.frame:hover .loc{opacity:1}
+  .loc:not(.on):hover{background:var(--bg);color:var(--ink)}
+  .x:hover,.back:hover,.cp:hover{background:#E6E8EC;color:var(--ink)}
+  .frame .row .n:hover b{text-decoration:underline}
+  .orow:hover,.lrow:hover{background:var(--bg)}
+  .lchip:not(.on):hover{background:var(--bg)}
+  .date:hover{background-color:var(--bg)}
+}
+@media (hover:none){ .x,.back,.cp,.add,.loc{opacity:1} }
+/* only what he sends is on the board: the loads that are not here wait in one quiet line at the top, and come in with one click */
+.outh{display:flex;align-items:center;gap:8px;width:100%;height:36px;margin-bottom:10px;padding:0 14px;border:1px dashed #C9CDD4;border-radius:999px;color:var(--body);font-weight:500}
+.outh b{font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.outh svg{width:12px;height:12px;margin-left:auto;stroke:var(--help);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;transition:transform 160ms var(--ease)}
+.outh.on svg{transform:rotate(180deg)}
+.outs{background:#fff;border-radius:16px;padding:6px 8px;margin:-2px 0 10px}
+.orow{display:flex;align-items:center;gap:10px;min-height:32px;padding:0 8px;border-radius:8px;font-size:13px;cursor:pointer;font-variant-numeric:tabular-nums}
+.orow b{font-weight:600;color:var(--ink)}
+.orow .pls{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--help)}
+.orow i{width:22px;height:22px;border-radius:50%;border:1px solid #D5D8DD;display:grid;place-items:center;font-style:normal;color:var(--help);font-size:14px;line-height:1}
+
+/* right: the formation. Day by day, the frames he drags into; each has its own date */
+.right{min-height:0;overflow-y:auto;padding:14px 22px 26px 10px}
+.frames{display:grid;grid-template-columns:repeat(auto-fill,minmax(232px,1fr));gap:8px 10px;align-items:stretch}      /* the loads of one row stand at one height */
+.rday{grid-column:1/-1;align-items:center;min-height:28px;margin-top:6px;padding:0 6px;border-radius:8px}
+.rday:first-child{margin-top:0}
+.rday.tg{color:var(--link);background:var(--accent-bg);box-shadow:inset 0 0 0 1.5px var(--accent)}      /* where what he carries will land is never in doubt */
+.rday.past{color:var(--help)}
+.rday > span:first-child{min-width:124px}      /* the «+» of the empty days stand in one column, whatever the length of the day's name */
+/* a day with nothing built yet takes one line: its name and the place to start its first load */
+.rday .plus{height:26px;min-width:72px;display:grid;place-items:center;border:1px dashed #C9CDD4;border-radius:999px;color:var(--help);font-style:normal;font-size:15px;font-weight:400;line-height:1}
+.rday.tg .plus,.frame.new.tg{border:1px solid var(--accent);background:var(--accent-bg);color:var(--link)}
+.frame{position:relative;display:flex;flex-direction:column;background:#fff;border-radius:14px;padding:6px 6px 4px 8px;transition:box-shadow 120ms}
+.frame.tg{box-shadow:0 0 0 2px var(--accent);background:#FAFCFF}
+.fh{position:relative;display:flex;align-items:center;gap:8px;height:26px;padding:0 26px 0 6px}
+/* the day of a frame is the day it sits under; the control to change it is a small calendar, not the date written once more */
+.date{appearance:none;-webkit-appearance:none;width:28px;height:26px;margin-left:-4px;border:0;border-radius:8px;padding:0;color:transparent;cursor:pointer;
+  background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23666873' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='3.5' width='11' height='10' rx='2'/%3E%3Cpath d='M2.5 6.5h11M5.5 2v3M10.5 2v3'/%3E%3C/svg%3E") no-repeat center/15px}
+.date option{color:#000010}
+/* «Τοπικό»: the load goes to the local driver. Off, it is a quiet word that shows when the pointer is on the load; on, it stays, in ink */
+.loc{flex:none;height:20px;padding:0 8px;border:1px solid #D5D8DD;border-radius:999px;font-size:11.5px;font-weight:600;line-height:18px;color:var(--help);opacity:0;transition:opacity 120ms,background 120ms}
+.loc.on{opacity:1;background:var(--ink);border-color:var(--ink);color:#fff}
+.plate{display:flex;align-items:center;gap:6px;min-width:0;height:24px;margin:0 26px 2px 6px;font-size:12.5px;color:var(--help);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plate i{flex:none;width:20px;height:20px;border-radius:6px;background:var(--ink);color:#fff;display:grid;place-items:center}
+.plate svg{width:12px;height:12px}
+/* the total of a load, as at the foot of a truck in his sheet; the thin line under it is how full the truck is. Over the truck: amber, and by how much */
+.tot{margin-left:auto;min-width:26px;text-align:right;font-weight:700;font-size:14.5px;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tot small{font-weight:600;font-size:12px;margin-left:4px}
+.tot.over{color:var(--amber)}
+.tot.pre{color:var(--link)} .tot.pre.over{color:var(--amber)}      /* while he carries over the load: what its total will be if he lets go here */
+.cap{height:3px;border-radius:2px;background:var(--line);margin:1px 26px 3px 6px;overflow:hidden}
+.cap i{display:block;height:100%;border-radius:2px;background:var(--help)}
+.cap.over i{background:var(--amber)}
+/* an hour is a note beside the name: small, grey, never in the way. Where there is none, a clock shows only under the pointer and takes no room in the line */
+.hr{flex:none;margin:0 -3px;padding:0 3px;border-radius:5px;font-size:12px;font-weight:500;color:var(--help);font-variant-numeric:tabular-nums;white-space:nowrap;cursor:text}
+.hr.none{position:relative;width:0;margin:0 0 0 -8px;padding:0;cursor:pointer}
+.hr.none i{position:absolute;right:0;top:50%;width:20px;height:20px;margin-top:-10px;border-radius:50%;display:grid;place-items:center;color:var(--help);background:var(--bg);opacity:0;transition:opacity 120ms,background 120ms}
+.hr.none svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+@media (hover:hover){ .row.free:hover .rf{color:var(--link)} .row.free .rf:hover{background:var(--accent-bg)} .row:hover .hr.none i{opacity:1} .hr.none i:hover,.hr:not(.none):hover{background:#E6E8EC;color:var(--ink)} }
+@media (hover:none){ .hr.none{width:20px;margin:0} .hr.none i{position:static;margin:0;opacity:1} }
+body.carrying .hr.none i{opacity:0!important}
+.row .hin{flex:none;width:11ch;height:22px;border:0;border-radius:6px;padding:0 5px;font-weight:500;font-size:12px;font-variant-numeric:tabular-nums;color:var(--ink);background:#fff;outline:2px solid var(--accent)}
+.row .hin.bad{outline-color:var(--red)}
+.row .nin{width:4ch;height:22px;border:0;border-radius:6px;padding:0 3px;text-align:right;font-weight:600;font-size:14.5px;color:var(--ink);background:#fff;outline:2px solid var(--accent)}
+.row .nin.bad{outline-color:var(--red)} .addin input.bad{border-color:var(--red);box-shadow:0 0 0 3px #FCEBEC}
+.add{height:16px;margin:auto 26px 0 6px;border-radius:8px;display:grid;place-items:center;color:var(--faint);font-size:15px;line-height:1;cursor:pointer;opacity:0;transition:opacity 120ms}
+.addin{display:grid;grid-template-columns:minmax(0,1fr) 56px;gap:6px;margin:4px 26px 2px 6px}
+.addin input{height:30px;min-width:0;border:1px solid #D9DBE0;border-radius:8px;padding:0 9px;color:var(--ink);background:#fff}
+.addin input:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-bg)}
+.addin input:last-child{text-align:right;font-weight:600}
+.frame.new{display:grid;place-items:center;align-self:start;height:40px;border:1px dashed #C9CDD4;background:none;color:var(--help);font-size:16px}      /* the place for the next load is a slim strip, never the biggest thing in the row */
+/* where a line will land among the stops of a load */
+.ins{position:fixed;left:0;top:0;z-index:90;height:2px;border-radius:2px;background:var(--accent);pointer-events:none}
+
+/* what he carries rides beside and below the pointer, never on top of the place he is aiming at; it carries the reference, because five lines may have the same name */
+.fly{position:fixed;left:0;top:0;z-index:100;pointer-events:none;background:#fff;border-radius:10px;box-shadow:var(--shadow-float)}
+.fly .x,.fly .back{display:none}
+/* dropped on the head of a load that cannot take all of it: only what fits goes in, and the head says how many that is while he is over it.
+   Real text in the head (not a decoration): it must be there to read, with nothing on top of it */
+.fitp{flex:none;height:20px;padding:0 9px;border-radius:999px;background:var(--accent);color:#fff;font-size:11.5px;font-weight:600;line-height:20px;white-space:nowrap}
+.frame[data-fit] .loc{display:none}
+/* while something is in his hand, nothing that only shows under the pointer shows: the word «Τοπικό», copy, +, × */
+body.carrying .loc:not(.on),body.carrying .cp,body.carrying .add,body.carrying .x,body.carrying .back{opacity:0!important}
+/* what he carries says how many lines and pallets go together */
+.fly .more{position:absolute;right:-8px;top:-12px;height:20px;padding:0 8px;border-radius:999px;background:var(--accent);color:#fff;font-size:11.5px;font-weight:600;line-height:20px;white-space:nowrap}
+.fly .more:empty{display:none}
+/* what the board has to say sits in a strip under its head and pushes the two columns down: a notice that stays until he closes it must never lie on top of a load */
+#msg{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
+#msg:not(:empty){padding:10px 22px 0 18px}
+.msg{display:flex;align-items:center;gap:10px;max-width:calc(100% - 40px);padding:10px 12px 10px 14px;border-radius:14px;background:var(--ink);color:#fff;font-weight:500}
+.msg i{flex:none;width:7px;height:7px;border-radius:50%;background:#FF6B70}
+.msg button{flex:none;width:24px;height:24px;border-radius:50%;color:rgba(255,255,255,.72);font-size:16px;line-height:1}
+
+/* the strip of the prototype (not part of the design) */
+.hx{position:fixed;left:0;right:0;bottom:0;height:34px;z-index:50;background:#0B1220;color:#94A3B8;display:flex;align-items:center;gap:6px;padding:0 12px;font-size:12px;white-space:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.hx em{font-style:normal;margin:0 2px 0 8px;opacity:.7} .hx em:first-child{margin-left:0}
+.hx button{height:24px;padding:0 9px;border-radius:6px;background:#1E293B;color:#E2E8F0;font-size:12px}
+.hx button.on{background:var(--accent);color:#fff}
+.hx .tst{flex:none;padding:2px 8px;border-radius:4px;background:#FACC15;color:#0B1220;font-size:11px;font-weight:700;letter-spacing:.06em}
+.hx .cnt{margin-left:auto;color:#E2E8F0} .hx .cnt b{font-size:14px;margin-left:4px}
+@media (prefers-reduced-motion:reduce){ *{transition:none!important;animation:none!important} }
+</style>
+</head>
+<body>
+<div class="wk"><div class="rail"></div><div class="main">
+  <div class="top"><h1>Εβδομαδιαίο Εθνικών</h1><span class="wkno" id="wkno"></span><button class="open" data-open="1">Φορτία</button></div>
+  <div id="wkrows"></div>
+</div></div>
+<div class="ov" id="ov"><div class="panel">
+  <div class="ph" id="ph"></div>
+  <div id="msg"></div>
+  <div class="pbw"><div class="pb"><div class="left" id="left"></div><div class="right" id="right"></div></div></div>
+</div></div>
+<div class="hx" id="hx"></div>
+<script>
+(function () {
+'use strict';
+var $ = function (s, r) { return (r || document).querySelector(s); }, $$ = function (s, r) { return [].slice.call((r || document).querySelectorAll(s)); };
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+var CAP = 33, DN = ['Κυρ', 'Δευ', 'Τρι', 'Τετ', 'Πεμ', 'Παρ', 'Σαβ'], DNL = ['Κυριακή', 'Δευτέρα', 'Τρίτη', 'Τετάρτη', 'Πέμπτη', 'Παρασκευή', 'Σάββατο'];
+/* one colour per load, for its spine, its mark and the end of its reference. Twelve, every one dark enough to be read as text on white (4.7:1 or more),
+   in an order that keeps loads that follow each other far apart, also for eyes that confuse red with green (measured: palette-check.js); no red and
+   no amber among them: those two mean something on this board. Twelve colours cannot all differ for every eye (blue and violet are one colour to some),
+   so the colour is never the only thing that tells loads apart: the end of the reference is always written, in that colour */
+var PAL = ['#0B63CE', '#0B8043', '#B3267E', '#27378F', '#1F78B4', '#6B3FD4', '#7A1070', '#1B5E20', '#0A7F8C', '#8A2BA6', '#7A7300', '#4A5568'];
+var IC = { undo: '<svg viewBox="0 0 16 16"><path d="M5.5 3.5L2.5 6.5l3 3"/><path d="M2.5 6.5h7a4 4 0 010 8H7"/></svg>', x: '<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+  truck: '<svg viewBox="0 0 16 16"><path d="M1.5 4h8v7h-8zM9.5 6.5h3l2 2.2V11h-5z"/><circle cx="4.5" cy="12" r="1.3"/><circle cx="11.5" cy="12" r="1.3"/></svg>',
+  box: '<svg viewBox="0 0 16 16"><path d="M2 3.5h12v3H2z"/><path d="M3 6.5v6h10v-6"/><path d="M6.5 9h3"/></svg>',
+  clock: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2 1.3"/></svg>' };
+function dObj(iso) { var a = iso.split('-'); return new Date(+a[0], +a[1] - 1, +a[2]); }
+function dDay(iso) { return DN[dObj(iso).getDay()]; }
+function dShort(iso) { var d = dObj(iso); return DN[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1); }
+function dLong(iso) { var d = dObj(iso); return DNL[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1); }
+function dAdd(iso, k) { var d = dObj(iso); d.setDate(d.getDate() + k); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function pals(n) { return n + (n === 1 ? ' παλέτα' : ' παλέτες'); }
+
+/* ================= scenarios (synthetic). An order: kind, its WHOLE reference as the base has it (most are ten digits, some are short), day, shipments.
+   A shipment: [location, pallets, picked up at, arrives at the hub on] ================= */
+var SC = {
+  W: { name: 'Τετάρτη W49', wk: 'W49', mon: '2026-11-23', today: '2026-11-25', kind: 'A', make: function (o) {   /* one real week of his sheet, every name and reference replaced */
+      o('A', '4500127098', '2026-11-21', [['Kiato Pack', 5]]);                                   /* left over from last week: the board is never cut by week */
+      o('A', '4500127101', '2026-11-25', [['Argos Pack', 26], ['Nafplio Coop', 6]]);
+      o('A', '4500127102', '2026-11-25', [['Argos Pack', 16], ['Skydra Agro', 3], ['Nafplio Coop', 13]]);
+      o('A', '4500127103', '2026-11-25', [['Argos Pack', 16], ['Skydra Agro', 3], ['Korinthos Fresh', 13]]);
+      o('A', '4500127104', '2026-11-25', [['Argos Pack', 15], ['Sparti Coop', 2], ['Tripoli Agro', 13]]);
+      o('A', '4500127105', '2026-11-27', [['Argos Pack', 16], ['Skydra Agro', 1], ['Korinthos Fresh', 14]]);
+      o('A', '4500127106', '2026-11-27', [['Argos Pack', 10], ['Skydra Agro', 3], ['Kiato Pack', 18]]);
+      o('A', '4500127107', '2026-11-28', [['Argos Pack', 14], ['Skydra Agro', 1], ['Aigio Fresh', 17]]);
+      o('A', '4500127108', '2026-11-28', [['Pyrgos Coop', 21], ['Argos Pack', 11]]);
+      o('A', '4500127109', '2026-11-28', [['Argos Pack', 20], ['Sparti Coop', 2], ['Nafplio Coop', 8]]);
+      o('A', '4500127110', '2026-11-29', [['Argos Pack', 14], ['Skydra Agro', 2], ['Kiato Pack', 16]], true);      /* true = not sent to the board yet */
+      o('A', '4500127111', '2026-11-30', [['Argos Pack', 13], ['Kalamata Agro', 16], ['Skydra Agro', 3]], true);
+      o('K', '3800454471', '2026-11-25', [['Attiki Market', 15], ['Thermi Foods', 10], ['Larisa Depot', 8]]);
+      o('K', '3800454480', '2026-11-25', [['Patra Market', 20]]);
+      o('K', '3800454493', '2026-11-26', [['Attiki Market', 22], ['Ioannina Foods', 8]], true); },
+    arrive: [['A', '4500127112', '2026-11-30', [['Argos Pack', 12], ['Nafplio Coop', 9]]], ['A', '4500127113', '2026-12-01', [['Pyrgos Coop', 18], ['Argos Pack', 14]]]] },
+  B: { name: 'Παράδειγμα Β', wk: 'W42', mon: '2026-10-12', today: '2026-10-13', kind: 'K', make: function (o) {    /* the owner's example of deliveries: 91 pallets → 33 · 26 · 28 · 4 */
+      o('K', '3800454471', '2026-10-13', [['Attiki Market', 15], ['Thermi Foods', 10], ['Larisa Depot', 8]]);
+      o('K', '3800454480', '2026-10-13', [['Patra Market', 20]]);
+      o('K', '3800454493', '2026-10-13', [['Attiki Market', 22], ['Ioannina Foods', 8]]);
+      o('K', '2231', '2026-10-13', [['Larisa Depot', 8, 'Naousa Coop']]);
+      o('K', '3800454502', '2026-10-15', [['Attiki Market', 12, '', '2026-10-15'], ['Volos Depot', 9, '', '2026-10-15']]); } },
+  A: { name: 'Παράδειγμα Α', wk: 'W42', mon: '2026-10-12', today: '2026-10-15', kind: 'A', make: function (o) {    /* the owner's example of collections: 62 pallets → 30 · 32 */
+      o('A', '4500125101', '2026-10-15', [['Katerini Coop', 12], ['Larisa Agro', 10]]);
+      o('A', '4500125102', '2026-10-15', [['Naousa Coop', 20]]);
+      o('A', '4500125103', '2026-10-15', [['Volos Pack', 14], ['Trikala Agro', 6]]); } }
+};
+var TRUCKS = [['ΗΜΑ 4102', 'Οδηγός Β'], ['ΗΜΑ 4106', 'Οδηγός Ζ'], ['Συνεργάτης Α', 'ΧΚΑ 3167']];
+
+/* ================= state. Two layers that never mix:
+   what comes from OUTSIDE (the orders and their numbers, a truck given by the Weekly, a new order) and HIS OWN work (the frames and their lines,
+   «δεν υπάρχουν», what is sent to the board). Only his own work can be taken back; nothing from outside is ever in the history ================= */
+var S = null, ui = null, scen = 'W', fresh1 = {}, prevDone = {}, quiet = false;
+var cfg = { writeMs: 140, slowMs: 2600, sayAfter: 600 };
+/* ids never come from the state he can go back to: one counter for the whole session, so a step back can never hand out an id that is already taken */
+var SEQ = 1; function nid(p) { return p + (SEQ++); }
+/* an order carries its whole reference; `ref` is the end of it (the last four), the way he writes it on every line of his sheet */
+function makeOrder(kind, full, day, ships, off) { var ref = String(full).slice(-4); return { id: nid('o'), kind: kind, full: String(full), ref: ref, day: day, sent: !off, col: S.orders.filter(function (o) { return o.kind === kind; }).length % PAL.length,
+    ships: ships.map(function (x) { return { id: nid('s'), place: x[0], n: x[1], from: x[2] || '', arr: x[3] || '', was: 0, gone: 0 }; }) }; }
+function addOrder(kind, ref, day, ships, off) { S.orders.push(makeOrder(kind, ref, day, ships, off)); }
+function start(k) { scen = k || scen; var sc = SC[scen], open = S ? S.open : true, slow = ui ? ui.slow : false; SEQ = 1; if (edit) { edit.cancel(); edit = null; } kb = null; cancelCarry();
+  ui = { moves: 0, undo: [], redo: [], pending: [], ext: [], failNext: false, slow: slow, msg: '', alerts: [], allAlerts: false, ack: {}, locOpen: false, noOpen: false, past: false, kept: {}, stk: {}, hmem: {}, info: false, note: '', tk: 0, today: sc.today, outOpen: false, arrive: (sc.arrive || []).slice(), sel: {}, cur: null, last: null };
+  S = { kind: sc.kind, orders: [], frames: [], open: open };
+  sc.make(addOrder); prevDone = {}; render(); $('#left').scrollTop = 0; $('#right').scrollTop = 0; }
+function find(id) { for (var i = 0; i < S.orders.length; i++) for (var j = 0; j < S.orders[i].ships.length; j++) if (S.orders[i].ships[j].id === id) return { o: S.orders[i], s: S.orders[i].ships[j] }; return null; }
+function order(id) { return S.orders.filter(function (o) { return o.id === id; })[0] || null; }
+function placed(id) { var t = 0; S.frames.forEach(function (f) { f.items.forEach(function (it) { if (it.ship === id) t += it.n; }); }); return t; }
+/* what is still to be placed: what the order says, less what is in frames, less what he said does not exist.
+   Below zero only when the order was made smaller from outside under loads he had built: the board says so, it never corrects it by itself */
+/* «δεν υπάρχουν» is never more than what the order has left after what is in loads: if the order shrinks under it, it shrinks with it (the excess is not the loads' fault) */
+function goneOf(s) { return Math.min(s.gone, Math.max(0, s.n - placed(s.id))); }
+function rest(id) { var s = find(id).s; return s.n - placed(id) - goneOf(s); }
+function frame(id) { return S.frames.filter(function (f) { return f.id === id; })[0] || null; }
+function keyOf(it) { return it.free ? it.key : it.ship; }
+function item(f, k) { return f.items.filter(function (x) { return keyOf(x) === k; })[0] || null; }
+function total(f) { return f.items.reduce(function (a, it) { return a + it.n; }, 0); }
+function prune() { S.frames = S.frames.filter(function (f) { return f.items.length || f.truck; }); }      /* an empty frame is gone, unless the Weekly already gave it a truck: that never vanishes */
+/* what must always hold, whatever happened: no two things share an id, every line of a frame is whole pallets of something real and of its own kind,
+   a shipment is in a frame once, and nothing of an order that is not on the board sits in a frame */
+function check() { var bad = [], seen = {};
+  function once(id) { if (seen[id]) bad.push(id); seen[id] = 1; }      /* two things with one id is the worst there is: a drop would land on the wrong one */
+  S.orders.forEach(function (o) { once(o.id); o.ships.forEach(function (s) { once(s.id); if (!(s.n >= 1) || s.gone < 0 || (!o.sent && placed(s.id) > 0)) bad.push(s.id); }); });
+  S.frames.forEach(function (f) { once(f.id); var in1 = {}; f.items.forEach(function (it) { var k = keyOf(it), q = it.free ? null : find(it.ship); if (in1[k]) bad.push(k); in1[k] = 1; if (it.free) once(it.key);
+    if (!(it.n >= 1) || it.n !== Math.round(it.n) || (!it.free && (!q || q.o.kind !== f.kind))) bad.push(k); }); }); return bad; }
+/* no act of his may ever put more of a shipment into loads than the order has; only a change from outside can leave it so */
+function overs() { var m = {}; S.orders.forEach(function (o) { o.ships.forEach(function (s) { var v = placed(s.id) - s.n; if (v > 0) m[s.id] = v; }); }); return m; }
+function worse(o0) { var o1 = overs(), k; for (k in o1) if (o1[k] > (o0[k] || 0)) return true; return false; }
+
+/* ================= his own work as a flat list of facts, and an act as the few facts it changed (before → after) ================= */
+function mine() { var m = {};
+  S.frames.forEach(function (f) { m['F:' + f.id] = JSON.stringify([f.kind, f.day, f.items, f.local ? 1 : 0]); });
+  S.orders.forEach(function (o) { m['T:' + o.id] = o.sent ? '1' : '0'; o.ships.forEach(function (s) { if (s.gone) m['G:' + s.id] = String(s.gone); }); }); return m; }
+function diff(a, b) { var p = { b: {}, a: {} }, k; for (k in a) if (a[k] !== b[k]) { p.b[k] = a[k]; p.a[k] = k in b ? b[k] : null; } for (k in b) if (!(k in a)) { p.b[k] = null; p.a[k] = b[k]; } return p; }
+function apply(side) { var went = []; Object.keys(side).forEach(function (k) { var v = side[k], id = k.slice(2), t = k.charAt(0);
+    if (t === 'F') { var f = frame(id);
+      if (v === null) { if (f) { if (f.truck) { f.items = []; f.local = false; } else S.frames.splice(S.frames.indexOf(f), 1); } return; }
+      var x = JSON.parse(v); if (!f) { f = { id: id, truck: null }; S.frames.push(f); }
+      if (f.truck && f.day && f.day !== x[1]) went.push('Το φορτίο του ' + f.truck[0] + ' πήγε ' + dLong(x[1]) + '.');      /* a step back or forward (or a write that failed) may take a load that has a truck to another day: it is his own earlier work, so it is not refused; it is said, with the plate */
+      f.kind = x[0]; f.day = x[1]; f.local = !!x[3]; f.items = x[2].filter(function (it) { return it.free || find(it.ship); }); }
+    else if (t === 'G') { var q = find(id); if (q) q.s.gone = v === null ? 0 : +v; }
+    else { var o = order(id); if (o) o.sent = v === '1'; } });
+  S.frames.sort(function (a, b) { return +a.id.slice(1) - +b.id.slice(1); }); prune(); return went; }
+/* what an act touched: its frames, and every shipment in them. Two acts that share none of these do not depend on each other */
+function touch(p) { var t = {}; [p.b, p.a].forEach(function (side) { Object.keys(side).forEach(function (k) { var v = side[k], c = k.charAt(0); t[k] = 1;
+    if (c === 'F' && v) JSON.parse(v)[2].forEach(function (it) { t['S:' + keyOf(it)] = 1; });
+    else if (c === 'G') t['S:' + k.slice(2)] = 1;
+    else if (c === 'T') { var o = order(k.slice(2)); if (o) o.ships.forEach(function (s) { t['S:' + s.id] = 1; }); } }); }); return t; }
+
+/* ================= acts: immediate, checked, and each one can be taken back by itself ================= */
+function say(t, info) { ui.msg = t || ''; ui.info = !!info; }
+function note(t) { ui.note = ui.note ? ui.note + ' ' + t : t; }
+/* `what` names the act in plain words, for the moment the base says no */
+function seenState() { var m = {}; S.orders.forEach(function (o) { o.ships.forEach(function (s) { if (s.was) m[s.id] = placed(s.id) + '|' + s.gone; }); }); return m; }
+function act(fn, what) { var before = mine(), snap = JSON.stringify(S), o0 = overs(), s0 = seenState(), r;
+  try { r = fn(); } catch (err) { r = false; }      /* a move that cannot be made leaves everything exactly as it was */
+  if (r !== false) prune();
+  if (r === false || check().length || worse(o0)) { S = JSON.parse(snap); ui.note = ''; return false; }
+  var p = diff(before, mine()); if (!Object.keys(p.a).length) { ui.note = ''; return false; }
+  p.l = what || ''; p.k = S.kind; p.t = touch(p);
+  keep(p); var s1 = seenState(), sk; for (sk in s1) if (s1[sk] !== s0[sk]) ui.ack[sk] = find(sk).s.n;      /* he has just worked on that shipment as it now is: its «!» has done its job */
+  ui.undo.push(p); ui.redo = []; ui.moves++; say(ui.note, true); ui.note = ''; write(p); render(); return true; }
+/* every act is a write to the base. It is on the screen at once; if it takes long the head says «Γράφεται…»; if the base says no, back() */
+function write(p) { var my = ui, fail = ui.failNext; ui.failNext = false; p.t0 = Date.now(); ui.pending.push(p);
+  setTimeout(function () { if (ui !== my) return; ui.pending.splice(ui.pending.indexOf(p), 1); if (fail && !p.dead) back(p); status(); flushExt(); }, ui.slow ? cfg.slowMs : cfg.writeMs);
+  setTimeout(function () { if (ui === my) status(); }, cfg.sayAfter + 10); }
+function status() { var el = $('#wr'); if (el) el.textContent = ui.pending.some(function (p) { return Date.now() - p.t0 >= cfg.sayAfter; }) ? 'Γράφεται…' : ''; }
+/* the base said no to one act: that act goes back, and with it only the later acts that were built on it (same frame, same shipment).
+   Everything else he did in the meantime stays; what he is carrying or typing stays in his hand; and the board names all that went back */
+function back(p) { var i = ui.undo.indexOf(p), t = {}, k, went = [], out = []; for (k in p.t) t[k] = 1;
+  function dep(q) { if (!Object.keys(q.t).some(function (x) { return t[x]; })) return false; for (var x in q.t) t[x] = 1; return true; }
+  if (i >= 0) { out = [p]; ui.undo.slice(i + 1).forEach(function (q) { if (dep(q)) out.push(q); });
+    out.slice().reverse().forEach(function (q) { went = went.concat(apply(q.b)); keep(q); q.dead = 1; ui.undo.splice(ui.undo.indexOf(q), 1); }); ui.moves -= out.length; }
+  /* what he had taken back and could bring forward again: only what was built on the failed act is gone; anything else can still come forward */
+  var chron = ui.redo.slice().reverse(), at = chron.indexOf(p), drop = []; chron.forEach(function (q, n) { if (q === p || (n > at && dep(q))) drop.push(q); });
+  ui.redo = ui.redo.filter(function (q) { return drop.indexOf(q) < 0; });
+  if (!out.length) { render(); return; }      /* he had already taken that act back himself: nothing on the board goes back, so nothing is said (a notice would name something that is fine as it is) */
+  var names = out.map(function (q) { return q.l; }).filter(Boolean);
+  /* this notice is not replaced by his next move: it stays until he closes it. With a slow line he is already doing the next thing when it comes */
+  ui.alerts.push('Δεν γράφτηκ' + (names.length > 1 ? 'αν ' + names.length + ' κινήσεις: ' : 'ε: ') + names.join(' · ') + '. ' + (names.length > 1 ? 'Γύρισαν' : 'Γύρισε') + ' όπως ήταν.' + (went.length ? ' ' + went.join(' ') : '')); redraw(); }
+/* a step back or forward gives him his own earlier work. If an order shrank in the meantime that may be more than it now has: it is not refused, it is said */
+function stepped(o0, went) { var o1 = overs(), names = [], k; for (k in o1) if (o1[k] > (o0[k] || 0)) names.push(nameOf(k) + ' (' + o1[k] + ' παραπάνω)');
+  say((went || []).concat(names.length ? ['Στο μεταξύ η παραγγελία μίκρυνε: τα φορτία έχουν τώρα περισσότερες από όσες λέει. ' + names.join(' · ') + '.'] : []).join(' '), true); }
+function undo() { var p = ui.undo.pop(); if (!p) return; var o0 = overs(), went = apply(p.b); keep(p); ui.redo.push(p); S.kind = p.k; ui.moves--; stepped(o0, went); render(); }
+function redo() { var p = ui.redo.pop(); if (!p) return; var o0 = overs(), went = apply(p.a); keep(p); ui.undo.push(p); S.kind = p.k; ui.moves++; stepped(o0, went); render(); }
+function nameOf(id) { var q = find(id); return q ? q.s.place + ' -' + q.o.ref : ''; }
+/* into a frame: more of a shipment that is already there adds to its line; otherwise a new line, where he dropped it (or at the end) */
+function addTo(f, id, n, at, h) { var it = item(f, id); fresh1[f.id + '|' + id] = 1; if (it) { it.n += n; if (h && !it.h) it.h = h; return false; } it = { ship: id, n: n }; if (h) it.h = h;      /* an hour he noted travels with its line; it never replaces one that is already there */
+  if (at == null || at >= f.items.length) f.items.push(it); else f.items.splice(at, 0, it); return true; }
+function past(day) { if (day < ui.today) note('Η ' + dLong(day) + ' έχει περάσει: το φορτίο γράφτηκε εκεί.'); }      /* allowed (some loads are written after the fact), and said */
+/* where a drop lands: an existing frame, or a new one on a day (the day he dropped on, else the day of the load it comes from) */
+function target(t, kind, day0) { if (t.frame) return frame(t.frame); var f = { id: nid('f'), kind: kind, day: t.day || day0, items: [], truck: null, local: false }; S.frames.push(f); past(f.day); return f; }
+/* shipments from the left into a frame: all that is left of each. With `fit` (dropped on the head of a load that cannot take it all): only what fits, in the order they stand on the left */
+function put(ids, t) { ids = ids.filter(function (id) { return find(id) && !find(id).o.del && rest(id) > 0; }); if (!ids.length) return false;
+  var q0 = find(ids[0]), sum = ids.reduce(function (a, id) { return a + rest(id); }, 0), whole = ids.length > 1 && ids.every(function (id) { return find(id).o === q0.o; }) && q0.o.ships.every(function (s) { return rest(s.id) <= 0 || ids.indexOf(s.id) >= 0; });
+  var what = ids.length === 1 ? nameOf(ids[0]) : whole ? 'όλο το -' + q0.o.ref : ids.length + ' γραμμές, ' + pals(sum), full = false;
+  var ok = act(function () { var f = target(t, q0.o.kind, q0.o.day); if (!f) return false; S.kind = f.kind;      /* what he just did is always on the tab he is looking at */
+    var room = CAP - total(f), fit = !!t.fit || (!!t.head && sum > room), at = t.at, took = 0;      /* on the head of a load: judged NOW, against the board as it is at the drop (an order may have grown while he carried) */
+    ids.forEach(function (id) { var r = rest(id), n = r;
+      if (fit) { if (r > room) { if (took || room < 1) return; n = room; } room -= n; }      /* whole lines while they fit; a line is cut only when it is the first thing that goes in, never a crumb of a second one */
+      took += n; if (addTo(f, id, n, at) && at != null) at++; });
+    if (!took) { full = fit; return false; } ids.forEach(function (id) { if (rest(id) <= 0) delete ui.sel[id]; }); }, what);      /* what did not go in stays picked */
+  if (!ok && full) { say('Το φορτίο είναι γεμάτο: δεν μπήκε τίποτα.', true); render(); }
+  return ok; }
+/* a load that already has a truck changes day: allowed, and said at once */
+function moved(f, day) { if (f && f.truck) note('Το φορτίο του ' + f.truck[0] + ' πήγε ' + dLong(day) + '.'); past(day); }
+/* a line of a frame: to another place among the stops of its own frame, to another frame, to a new one on some day, or back to the left */
+function moveItem(fromId, k, t) { var a0 = frame(fromId), it0 = a0 && item(a0, k); if (!it0) return false; var what = it0.free ? it0.place : nameOf(it0.ship), full = false;
+  var ok = act(function () { var a = frame(fromId), it = item(a, k), i = a.items.indexOf(it); S.kind = a.kind;
+    if (t.frame === fromId) { if (t.at == null) return false; var to = t.at > i ? t.at - 1 : t.at; if (to === i) return false; a.items.splice(i, 1); a.items.splice(to, 0, it); return; }      /* the order of the stops */
+    if (t.left) { if ((it.free || find(it.ship).o.del) && !t.del) return false; a.items.splice(i, 1); return; }      /* a line with no order behind it (never had one, or its order was deleted outside) has nowhere to go back to: a drop on the left never loses it; only its own × deletes it */
+    /* the only line of a frame, to another day: the frame itself goes there. Not when the Weekly gave it a truck: then the truck stays on its day and a new load starts there */
+    if (!t.frame && a.items.length === 1 && !a.truck) { if ((t.day || a.day) === a.day) return false; a.day = t.day; past(t.day); return; }
+    var b = t.frame ? frame(t.frame) : null, n = it.n; if (t.frame && !b) return false;
+    if (b && (t.fit || (t.head && it.n > CAP - total(b)))) { n = Math.min(it.n, CAP - total(b)); if (n < 1) { full = true; return false; } }      /* on the head of a load, judged at the drop: only what fits moves, the rest stays where it was */
+    var all = n === it.n; if (all) a.items.splice(i, 1); else it.n -= n;
+    if (!b) { b = target(t, a.kind, a.day); if (!b) return false; }
+    if (it.free) { var x = all ? it : { free: 1, key: nid('x'), place: it.place, n: n }; if (!all && it.h) x.h = it.h; if (t.at == null || t.at >= b.items.length) b.items.push(x); else b.items.splice(t.at, 0, x); } else addTo(b, it.ship, n, t.at, it.h); },
+    what + (t.frame === fromId ? ', σειρά' : t.del ? ', σβήσιμο' : ''));
+  if (!ok && full) { say('Το φορτίο είναι γεμάτο: δεν μπήκε τίποτα.', true); render(); }
+  return ok; }
+/* part of a shipment: the number on a line of a frame is typed; what is left stays on the left, in ink. More than there is = all of it, and it says how many that is */
+function setQty(fid, k, n) { var f0 = frame(fid), it0 = f0 && item(f0, k); if (!it0 || !(n >= 1) || n !== Math.round(n)) return false; var msg = '';
+  if (!it0.free) { var gone0 = find(it0.ship).o.del, max = it0.n + (gone0 ? 0 : Math.max(0, rest(it0.ship))); if (n > max) { n = max; msg = gone0 ? 'Η παραγγελία του ' + nameOf(it0.ship) + ' σβήστηκε: ο αριθμός της γραμμής μόνο μικραίνει.' : 'Το ' + nameOf(it0.ship) + ' έχει ' + pals(find(it0.ship).s.n) + '.'; } }      /* a line whose order is gone has nothing to take more from: the board says that, not what the order used to have */
+  if (n === it0.n) { if (!msg) return false; say(msg, true); render(); return true; }
+  ui.note = msg; return act(function () { var f = frame(fid), it = f && item(f, k); if (!it) return false; it.n = n; }, (it0.free ? it0.place : nameOf(it0.ship)) + ' → ' + n); }
+function setDay(fid, day) { var f0 = frame(fid); return act(function () { var f = frame(fid); if (!f || f.day === day) return false; f.day = day; moved(f, day); }, f0 ? 'φορτίο ' + dShort(f0.day) + ' → ' + dShort(day) : ''); }
+/* «να πάει σε τοπικό» (owner 30/11): a load of the right column is given to the local driver. It is said on the load, on the Weekly behind and in the text for the driver */
+function setLocal(fid, on) { return act(function () { var f = frame(fid); if (!f || !!f.local === !!on) return false; f.local = !!on; }, on ? 'φορτίο σε τοπικό' : 'φορτίο όχι τοπικό'); }
+/* hours (owner 29/11: «ώρες αλλάζουν. Δίνουμε απλά δυνατότητα να σημειώσει ώρες. Όχι δεσμευτικό ή υποχρεωτικό. Μπορεί απλά να κάνει σύσταση το σύστημα την επόμενη
+   φορά εκ μνήμης»): a note on a line of a load and nothing more. It is never asked for, it stops nothing and no rule reads it. The board remembers the last hour
+   he wrote for a place and offers it inside the field the next time he goes to write one there: Enter takes it, typing replaces it, leaving the field does not write it */
+function hour1(v) { var m = /^(\d{1,2})(?:[:.]?(\d{2}))?$/.exec(v); if (!m) return null; var h = +m[1], mi = m[2] ? +m[2] : 0; if (h > 23 || mi > 59) return null; return (h < 10 ? '0' : '') + h + ':' + (mi < 10 ? '0' : '') + mi; }
+function hourOf(v) { v = String(v == null ? '' : v).replace(/\s+/g, ''); if (!v) return ''; var a = v.split(/[-–]/); if (a.length > 2) return null; var x = hour1(a[0]), y = a.length === 2 ? hour1(a[1]) : ''; return x === null || y === null ? null : y ? x + '–' + y : x; }      /* «8», «830», «8:30», «8.30», «8-10»: as he would jot it. Anything else is refused, never guessed */
+function placeOf(it) { return it.free ? it.place : find(it.ship).s.place; }
+function hkey(f, it) { return f.kind + '|' + placeOf(it).toLowerCase(); }
+function hint(f, it) { return ui.hmem[hkey(f, it)] || ''; }
+function setHour(fid, k, text) { var h = hourOf(text), f0 = frame(fid), it0 = f0 && item(f0, k); if (!it0 || h === null || (it0.h || '') === h) return false;
+  return act(function () { var f = frame(fid), it = f && item(f, k); if (!it) return false; if (h) { it.h = h; ui.hmem[hkey(f, it)] = h; } else delete it.h; }, placeOf(it0) + (h ? ', ώρα ' + h : ', χωρίς ώρα')); }
+/* «πρώτα φορτίο, μετά παραγγελία» (owner 29/11: «θέλω να μπορεί ο χρήστης να ανοίξει νέο shipment γρήγορα με λίγες λέξεις ώστε να το προγραμματίσει, και μετά να πρέπει
+   να το μετασχηματίσει σε παραγγελία, με λίγα βήματα»; until when: «ως την τιμολόγηση»).
+   1. He opens a load by typing: the «+» of a day takes a place and a number, and the load is there.
+   2. A line typed like that has no order. It says so («!») and it is counted in the head of the board («Χωρίς παραγγελία N») for as long as it has none, even after
+      its load has left the board: nothing that was carried stays without an order without a word.
+   3. It gets its order from its own «—», in one of two ways: it is tied to an order that waits on the left (the same place first), or it becomes a new order.
+      Tied, it is an ordinary line of that order: as many pallets as the order still has; what is over stays a line without an order */
+function addFreeDay(day, place, n) { return act(function () { var f = target({ day: day }, S.kind, day); if (!f) return false; f.items.push({ free: 1, key: nid('x'), place: place, n: n }); }, place + ' ' + n + ', νέο φορτίο ' + dShort(day)); }
+function loose() { var a = []; S.frames.forEach(function (f) { f.items.forEach(function (it) { if (it.free || find(it.ship).o.del) a.push({ f: f, it: it }); }); }); return a.sort(function (x, y) { return x.f.day < y.f.day ? -1 : x.f.day > y.f.day ? 1 : 0; }); }
+function cands(fid, key) { var f = frame(fid), it = f && item(f, key), a = []; if (!it || !it.free) return a; var pl = it.place.toLowerCase();
+  S.orders.forEach(function (o) { if (o.kind === f.kind && o.sent && !o.del) o.ships.forEach(function (s) { if (rest(s.id) > 0) a.push({ o: o, s: s, same: s.place.toLowerCase() === pl ? 0 : 1 }); }); });
+  return a.sort(function (x, y) { return x.same - y.same || (x.o.day < y.o.day ? -1 : x.o.day > y.o.day ? 1 : 0); }); }
+function linkFree(fid, key, sid) { var f0 = frame(fid), it0 = f0 && item(f0, key), q0 = find(sid); if (!it0 || !it0.free || !q0 || q0.o.del || !q0.o.sent || q0.o.kind !== f0.kind || !(rest(sid) > 0)) return false;
+  return act(function () { var f = frame(fid), it = item(f, key), i = f.items.indexOf(it), m = Math.min(it.n, rest(sid)), ex = item(f, sid); S.kind = f.kind;
+    if (m < it.n) { it.n -= m; note('Το -' + q0.o.ref + ' είχε ' + pals(m) + ' να περιμένουν: δέθηκαν αυτές, ' + (it.n === 1 ? 'μία μένει' : it.n + ' μένουν') + ' χωρίς παραγγελία.'); } else f.items.splice(i, 1);
+    if (ex) { ex.n += m; if (it.h && !ex.h) ex.h = it.h; } else { var x = { ship: sid, n: m }; if (it.h) x.h = it.h; f.items.splice(i, 0, x); } fresh1[f.id + '|' + sid] = 1; delete ui.sel[sid]; }, it0.place + ' → -' + q0.o.ref); }
+/* the order itself is written by the order form, where the client and the money are: for the board it is a fact from outside, so no step back here takes it away
+   (a step back unties the line; the order goes on waiting on the left). In this prototype the reference stands for that form */
+function orderFromFree(fid, key, ref) { var f0 = frame(fid), it0 = f0 && item(f0, key); ref = String(ref == null ? '' : ref).trim(); if (!it0 || !it0.free || !/^[0-9A-Za-z][0-9A-Za-z\-\/]{2,19}$/.test(ref)) return false;
+  if (S.orders.some(function (o) { return o.full === ref && !o.del; })) { say('Υπάρχει ήδη παραγγελία ' + ref + ': δέσε τη γραμμή με εκείνη.', true); return false; }
+  var o = makeOrder(f0.kind, ref, f0.day, [[it0.place, it0.n]]); S.orders.push(o); return linkFree(fid, key, o.ships[0].id) ? o.id : false; }
+function addFree(fid, place, n) { return act(function () { var f = frame(fid); if (!f) return false; f.items.push({ free: 1, key: nid('x'), place: place, n: n }); }, place + ' ' + n); }
+/* only what he sends is on the board. A load goes back out only while nothing of it is in a frame */
+/* «αν επιλέξω τοπικό, θα μένει στον πίνακα, και θα εμφανίζεται και στη λίστα με τα τοπικά. από τη λίστα φεύγουν μόνο όσα έχουν γίνει. έχουν γίνει μόνο όταν παρέλθει η ημέρα» (owner 30/11) */
+function locals() { return S.frames.filter(function (f) { return f.local && f.day >= ui.today; }).sort(function (a, b) { return a.day < b.day ? -1 : a.day > b.day ? 1 : +a.id.slice(1) - +b.id.slice(1); }); }
+/* what is on the board (owner 30/11): a load stays until its day has passed, then it leaves by itself. «Done» is read from the clock, never written.
+   Whether it ever got a truck is the Weekly's business, not the board's: weekend loads must not pile up here on Monday.
+   And one quiet door («Περασμένα») brings back everything that left, to be corrected after the fact */
+function asks(f) { return f.items.some(function (it) { return it.free || find(it.ship).o.del || rest(it.ship) < 0; }); }
+/* owner 30/11, after he saw the first form: «αν έχει εκτελεστεί θέλω να φεύγει από πίνακα. απλά θέλω να μου δίνεται η δυνατότητα να διορθώσω κάποια πράγματα».
+   So nothing that was carried out stays, with no exception: not the load he has just corrected (it leaves when he closes «Περασμένα»), not the load that still
+   has a «!» (the sign moves onto the word «Περασμένα», so what still asks for him is never out of sight without a word). What never went into a load was not
+   carried out: it goes on waiting on the left. `kept` only holds what he wrote on a past day while the door is closed, so a drop never vanishes under his hand */
+function showF(f) { return f.day >= ui.today || ui.past || ui.kept[f.id] === ui.today; }
+function showO(o) { if (o.del) return false; return o.day >= ui.today || ui.past || ui.kept[o.id] === ui.today || o.ships.some(function (s) { return rest(s.id) > 0; }); }
+/* «απόθεμα» (owner 30/11: «τι θα κάνουμε με τα πράγματα που μένουν ως απόθεμα; θεωρητικά, θα έπρεπε κάπου να εμφανίζονται»): what was sent here for a day that
+   has passed and never went into a load. It is not scattered under grey days: it stands in ONE card on top of the left column, with its sum, and is dragged
+   into a load like any other line. Inside it only what remains is listed (what was carried out has left; «Περασμένα» shows the whole order again).
+   A line he loads from there keeps its place, faint, until he closes «Περασμένα» or the day ends (ui.stk), so nothing jumps or vanishes under his hand */
+function stays(s) { return rest(s.id) > 0 || ui.stk[s.id] === ui.today; }
+function inStock(o) { return o.day < ui.today && o.ships.some(stays); }
+function showS(o, s) { return !inStock(o) || ui.past || stays(s) || rest(s.id) < 0 || !!(s.was && ui.ack[s.id] !== s.n); }
+function awayAsks(kind) { if (ui.past) return false; return S.frames.some(function (f) { return f.kind === kind && !showF(f) && asks(f); }) || S.orders.some(function (o) { return o.kind === kind && o.sent && !o.del && !showO(o) && o.ships.some(function (s) { return s.was && ui.ack[s.id] !== s.n; }); }); }
+function gone(kind) { var was = ui.past, n; ui.past = false; n = S.frames.filter(function (f) { return f.kind === kind && !showF(f); }).length + (S.orders.some(function (o) { return o.kind === kind && o.sent && !o.del && !showO(o); }) ? 0.5 : 0); ui.past = was; return n; }
+function keep(p) { if (ui.past) return; [p.b, p.a].forEach(function (side) { Object.keys(side).forEach(function (k) { var id = k.slice(2), c = k.charAt(0), f, q, o;
+    if (c === 'F') { f = frame(id); if (f && f.day < ui.today) ui.kept[f.id] = ui.today; var v = side[k]; if (v) JSON.parse(v)[2].forEach(function (it) { q = it.free ? null : find(it.ship); if (q && q.o.day < ui.today) ui.kept[q.o.id] = ui.today; }); }
+    else if (c === 'G') { q = find(id); if (q && q.o.day < ui.today) ui.kept[q.o.id] = ui.today; }
+    else { o = order(id); if (o && o.day < ui.today) ui.kept[o.id] = ui.today; } }); }); }
+function untouched(o) { return o.ships.every(function (s) { return placed(s.id) === 0 && !s.gone; }); }
+function send(id) { var o0 = order(id); return act(function () { var o = order(id); if (!o || o.sent || o.del) return false; o.sent = true; }, o0 ? 'το -' + o0.ref + ' στον πίνακα' : ''); }
+function unsend(id) { var o0 = order(id); return act(function () { var o = order(id); if (!o || !o.sent || o.del || !untouched(o)) return false; o.sent = false; }, o0 ? 'το -' + o0.ref + ' εκτός πίνακα' : ''); }
+/* «these do not exist»: what is left of a shipment was never loaded. An explicit act of his; the board never does it by itself */
+function strike(id) { return act(function () { var q = find(id), r = q && !q.o.del ? rest(id) : 0; if (!(r > 0)) return false; q.s.gone += r; }, nameOf(id) + ', δεν υπάρχουν'); }
+/* and the way back, in the same place: they do exist after all */
+function unstrike(id) { return act(function () { var q = find(id); if (!q || q.o.del || !q.s.gone) return false; q.s.gone = 0; }, nameOf(id) + ', υπάρχουν'); }
+/* «σωστό το φύλλο»: the load as he writes it himself, ready for the driver and the ramp: DAY, then LOCATION (-reference) pallets, then the total */
+function caps(s) { return String(s).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+function sheet(fid) { var f = frame(fid); if (!f) return ''; var rows = f.items.map(function (it) { var h = it.h ? ' ' + it.h : ''; if (it.free) return caps(it.place) + h + '\t' + it.n; var q = find(it.ship);
+    return caps(q.s.place) + ' (-' + q.o.ref + ')' + (q.s.from ? ' ↑ ' + caps(q.s.from) : '') + h + '\t' + it.n; });
+  return caps(dLong(f.day)) + '\n' + rows.join('\n') + '\n\t' + total(f) + (f.local ? '\tΤΟΠΙΚΟ' : '') + (f.truck ? '\t' + f.truck[0] : ''); }
+
+/* ================= what comes from outside. It changes the orders or gives a truck; it never touches his history, so no step back can undo it or move it ================= */
+/* while he carries something or types, what comes from outside waits: nothing moves under his hand, and nothing he is typing is written by it */
+function busy() { return !!(carry || down || edit || kb || lk); }
+function external(fn) { if (busy()) { ui.ext.push(fn); return; } fn(); render(); }
+function flushExt() { if (!ui || !ui.ext.length || busy()) return; ui.ext.splice(0).forEach(function (fn) { fn(); }); render(); }
+/* an order changes under him: more pallets, or fewer. Nothing is corrected by the board: the line says what waits now (or how many too many are in loads) and what it was */
+function extChange(d, id) { var hit = id || null;
+  if (!hit) S.frames.forEach(function (f) { if (f.kind === S.kind) f.items.forEach(function (it) { if (!hit && !it.free && !find(it.ship).s.was && !find(it.ship).o.del) hit = it.ship; }); });
+  if (!hit) S.orders.forEach(function (o) { if (o.kind === S.kind && o.sent && !o.del) o.ships.forEach(function (s) { if (!hit && !s.was) hit = s.id; }); });
+  if (hit) external(function () { var q = find(hit); if (!q || q.o.del) return; var n = Math.max(1, q.s.n + d); if (n === q.s.n) return; q.s.was = q.s.was || q.s.n; q.s.n = n; if (q.s.n === q.s.was) q.s.was = 0; });
+  return hit; }
+/* an order is deleted outside (the office cancels it) while pallets of it may already sit in his loads. The board never empties a load by itself: the pallets stay
+   where he put them, each line says its order is gone (grey, the reference struck, «!») and he decides: take the line out with its ×, or leave it until the order
+   is entered again. What was still waiting of it on the left goes with the order. The order stays in the state, only marked: his history still points at its
+   shipments, so no step back or forward can ever lose a line. The notice stays until he closes it: it may come while he is in the middle of something else */
+function extDelete(id) { var hit = id || null;
+  if (!hit) S.orders.forEach(function (o) { if (!hit && o.kind === S.kind && o.sent && !o.del && o.ships.some(function (s) { return placed(s.id) > 0; })) hit = o.id; });
+  if (!hit) S.orders.forEach(function (o) { if (!hit && o.kind === S.kind && o.sent && !o.del) hit = o.id; });
+  if (hit) external(function () { var o = order(hit), n = 0; if (!o || o.del) return; o.del = true; o.ships.forEach(function (s) { n += placed(s.id); delete ui.sel[s.id]; if (ui.cur === s.id) ui.cur = null; });
+    ui.alerts.push('Η παραγγελία ' + o.full + ' σβήστηκε.' + (n ? ' ' + (n === 1 ? 'Μία παλέτα της μένει' : n + ' παλέτες της μένουν') + ' στα φορτία σου: οι γραμμές της έχουν το «!».' : '')); });
+  return hit; }
+/* the Weekly gives a truck to a load that is written (never to one whose write is still on its way) */
+function extTruck(id) { var wait = {}; ui.pending.forEach(function (p) { for (var k in p.t) wait[k] = 1; });
+  var f = id ? frame(id) : S.frames.filter(function (f) { return f.kind === S.kind && !f.truck && !wait['F:' + f.id]; })[0]; if (!f || f.truck || wait['F:' + f.id]) return null; var t = TRUCKS[ui.tk++ % TRUCKS.length], fid = f.id;
+  external(function () { var g = frame(fid); if (g) g.truck = t; }); return fid; }
+/* a new order is never on the board by itself: it waits outside until he sends it */
+function extArrive() { var na = ui.arrive.shift(); if (!na) return null; var o = makeOrder(na[0], na[1], na[2], na[3], true); external(function () { S.orders.push(o); }); return o.id; }
+
+/* ================= drawing ================= */
+function vars(o) { return '--c:' + PAL[o.col]; }
+function bang(t, ack) { return '<em class="nt"' + (ack ? ' data-ack="' + ack + '"' : '') + ' data-tip="' + esc(t) + '" title="" role="img" aria-label="' + esc(t) + '">!</em>'; }
+/* a line on the left. The number is what still waits: «26» all of it, «10/15» part of it, and when nothing waits the line is faint and says what was loaded
+   (with what the order said struck out, if he marked that some of it does not exist). An order that changed under him carries the «!» until he has dealt with it */
+function rowL(o, s) { var g = goneOf(s), r = rest(s.id), done = r === 0, over = r < 0, late = r > 0 && o.day < ui.today, part = !done && r !== s.n, p = placed(s.id);
+  var tip = s.place + ' · -' + o.ref + ' · ' + (over ? 'τα φορτία έχουν ' + p + ', η παραγγελία λέει ' + s.n + ': ' + (-r) + ' παραπάνω' : done ? (p ? pals(p) + ', όλες σε φορτίο' : 'καμία παλέτα σε φορτίο') : r + (part ? ' από ' + s.n : '') + ' παλέτες περιμένουν')
+    + (s.from ? ' · παραλαβή από ' + s.from : '') + (g ? ' · ' + g + ' δεν υπάρχουν' : '') + (s.was ? ' · η παραγγελία άλλαξε, ήταν ' + s.was : '') + (late ? ' · περιμένει από ' + dShort(o.day) : '');
+  return '<div class="row' + (done ? ' done' : '') + (over ? ' over' : '') + (ui.sel[s.id] ? ' sel' : '') + (ui.cur === s.id ? ' cur' : '') + (done && prevDone[s.id] === false && !quiet ? ' just' : '')
+    + '" style="' + vars(o) + '" data-ship="' + s.id + '" title="' + esc(tip) + '">'
+    + '<span class="pl"><span class="nm">' + esc(s.place) + '</span>' + (s.from ? '<small>από ' + esc(s.from) + '</small>' : '') + '</span>'
+    + (s.was && ui.ack[s.id] !== s.n ? bang('Η παραγγελία άλλαξε: έλεγε ' + (ui.ack[s.id] != null ? ui.ack[s.id] : s.was) + ', τώρα λέει ' + s.n + '.' + (over ? ' Τα φορτία έχουν ' + (-r) + ' παραπάνω.' : '') + (g ? ' ' + g + ' δεν υπάρχουν.' : '') + ' Κλικ: το είδα.', s.id) : '')
+    + '<span class="n"><b>' + (done ? s.n - g : over ? '−' + (-r) : r) + '</b><small>' + (done ? (g ? '<s>' + s.n + '</s>' : '') : part ? '/' + s.n : '') + '</small></span>'
+    + (r > 0 ? '<span class="x" data-x="1" title="Δεν υπάρχουν">⊘</span>' : s.gone ? '<span class="x" data-x="1" data-un="1" title="Υπάρχουν τελικά">↺</span>' : '') + '</div>'; }
+/* the hour of a stop: there when he wrote one; otherwise a small clock that shows only while the pointer is on the line, and takes no room in it */
+function hourIn(f, it) { return it.h ? '<span class="hr" data-hour="1" title="" data-tip="Ώρα, σημείωση. Κλικ για αλλαγή.">' + esc(it.h) + '</span>' : ''; }      /* with the name: beside it, and under it when the line has no room (the name is never squeezed) */
+function hourOut(f, it) { var m = hint(f, it); return it.h ? '' : '<span class="hr none" data-hour="1" title="" data-tip="' + esc('Ώρα, αν θέλεις.' + (m ? ' Την προηγούμενη φορά εδώ: ' + m + '.' : '')) + '"><i>' + IC.clock + '</i></span>'; }
+/* a line of a frame: what that load holds of the shipment, as he writes it in his sheet */
+function rowF(o, s, it, f) { var r = rest(s.id), early = s.arr && f.day < s.arr, held = f.day !== o.day;
+  if (o.del) return '<div class="row lost" data-ship="' + s.id + '" data-frame="' + f.id + '" title="' + esc(s.place + ' · ' + pals(it.n) + ' · η παραγγελία ' + o.full + ' σβήστηκε') + '"><i class="mk"></i><span class="pl"><span class="nm">' + esc(s.place) + '</span>' + hourIn(f, it) + '</span>' + hourOut(f, it)
+    + bang('Η παραγγελία ' + o.full + ' σβήστηκε. Οι παλέτες μένουν εδώ: βγάλε τη γραμμή με το ×, ή άφησέ τη ώσπου να ξαναπεραστεί η παραγγελία.') + '<span class="rf">-' + esc(o.ref) + '</span><span class="n"><b>' + it.n + '</b></span><span class="x" data-x="1" title="Σβήσιμο">×</span></div>';
+  var tip = s.place + ' · -' + o.ref + ' · ' + pals(it.n) + ' σε αυτό το φορτίο' + (it.n < s.n ? ', από ' + s.n : '') + (s.from ? ' · παραλαβή από ' + s.from : '')
+    + (r < 0 ? ' · τα φορτία έχουν ' + (-r) + ' παραπάνω από όσες λέει τώρα η παραγγελία (' + s.n + ')' : '') + (held ? ' · ήταν για ' + dShort(o.day) : '') + (early ? ' · φτάνει ' + dShort(s.arr) + ', μετά από αυτό το φορτίο' : '');
+  return '<div class="row' + (r < 0 ? ' over' : '') + (fresh1[f.id + '|' + s.id] && !quiet ? ' in' : '') + '" style="' + vars(o) + '" data-ship="' + s.id + '" data-frame="' + f.id + '" title="' + esc(tip) + '">'
+    + '<i class="mk"></i><span class="pl"><span class="nm">' + esc(s.place) + '</span>' + hourIn(f, it) + (s.from ? '<small>από ' + esc(s.from) + '</small>' : '')
+    + '</span>' + hourOut(f, it)
+    + (early ? bang('Φτάνει στον κόμβο ' + dLong(s.arr) + ', μετά από αυτό το φορτίο.') : r < 0 ? bang('Η παραγγελία λέει τώρα ' + s.n + ': τα φορτία έχουν ' + (-r) + ' παραπάνω.') : '')
+    + '<span class="rf">-' + esc(o.ref) + '</span><span class="n"><b>' + it.n + '</b></span><span class="x" data-x="1" title="Πίσω">×</span></div>'; }
+function freeHTML(it, f) { var c = cands(f.id, it.key)[0], near = c && !c.same ? ' Αριστερά περιμένει το -' + c.o.ref + ' για το ίδιο σημείο.' : '';
+  return '<div class="row free" data-ship="' + it.key + '" data-frame="' + f.id + '" title="' + esc(it.place + ' · ' + pals(it.n) + ' · χωρίς παραγγελία ακόμη') + '"><i class="mk"></i><span class="pl"><span class="nm">' + esc(it.place) + '</span>' + hourIn(f, it) + '</span>' + hourOut(f, it) + bang('Χωρίς παραγγελία ακόμη.' + near + ' Κλικ: δέσε τη με παραγγελία, ή κάνε τη παραγγελία.') + '<span class="rf" title="" data-tip="Δέσε τη με παραγγελία, ή κάνε τη παραγγελία.">—</span><span class="n"><b>' + it.n + '</b></span><span class="x" data-x="1" title="Σβήσιμο">×</span></div>'; }
+function byDay(a, b) { return a.day < b.day ? -1 : a.day > b.day ? 1 : 0; }
+function shown(kind) { return S.orders.filter(function (o) { return o.kind === kind && o.sent && showO(o); }).sort(byDay); }
+/* the lines that still wait, in the order they are on the screen */
+function inkIds() { var a = []; shown(S.kind).forEach(function (o) { o.ships.forEach(function (s) { if (rest(s.id) > 0) a.push(s.id); }); }); return a; }
+function selIds() { return inkIds().filter(function (id) { return ui.sel[id]; }); }
+/* the days of the formation: from today to the day after the last order sent here; before today, only the days that already have a load or still have something waiting
+   (some loads are written after the fact: the day they belong to must be there to drop on) */
+function dayList(kind) { var a = ui.today, b = null, days = {};
+  S.orders.forEach(function (o) { if (o.kind !== kind || !o.sent || o.del) return; if (!b || o.day > b) b = o.day; if (o.day < a && o.ships.some(function (s) { return rest(s.id) > 0; })) days[o.day] = 1; });
+  if (!b && !S.frames.some(function (f) { return f.kind === kind; })) return []; b = dAdd(b && b > a ? b : a, 1);
+  S.frames.forEach(function (f) { if (f.kind !== kind || !showF(f)) return; days[f.day] = 1; if (f.day > b) b = f.day; });
+  for (var d = a; d <= b; d = dAdd(d, 1)) days[d] = 1; return Object.keys(days).sort(); }
+/* the days a load can be moved to by its calendar: a week back from today, to a week after the last day on the board; never a fixed week */
+function calDays(kind, own) { var m = {}, last = ui.today, d; dayList(kind).forEach(function (x) { m[x] = 1; if (x > last) last = x; }); for (d = dAdd(ui.today, -7); d <= dAdd(last, 7); d = dAdd(d, 1)) m[d] = 1; m[own] = 1; return Object.keys(m).sort(); }
+function waits(kind, day) { var t = 0; S.orders.forEach(function (o) { if (o.kind === kind && o.sent && !o.del && (!day || o.day === day)) o.ships.forEach(function (s) { t += Math.max(0, rest(s.id)); }); }); return t; }
+function render() { if (tipEl) tipEl.hidden = true; var k = S.kind, bad = check().length, keepL = $('#left').scrollTop, keepR = $('#right').scrollTop, ink = inkIds(), nowDone = {};
+  Object.keys(ui.sel).forEach(function (id) { if (!find(id) || rest(id) <= 0) delete ui.sel[id]; }); if (ui.cur && ink.indexOf(ui.cur) < 0) ui.cur = null;
+  var sel = selIds(), pick = kb ? kb.ids : sel, sum = pick.reduce(function (a, id) { return a + Math.max(0, rest(id)); }, 0);
+  $('#ov').hidden = !S.open; $('#wkno').textContent = SC[scen].wk;
+  $('#ph').innerHTML = '<h2>Φορτία</h2><div class="tabs" role="tablist">'
+    + '<button role="tab" data-kind="A" class="' + (k === 'A' ? 'on' : '') + '" title="Παλέτες που δεν μπήκαν ακόμη σε φορτίο">Άνοδος <b>' + waits('A') + '</b></button>'
+    + '<button role="tab" data-kind="K" class="' + (k === 'K' ? 'on' : '') + '" title="Παλέτες που δεν μπήκαν ακόμη σε φορτίο">Κάθοδος <b>' + waits('K') + '</b></button></div>'
+    + (bad ? '<span class="bad">Οι παλέτες δεν συμφωνούν</span>' : '')
+    + (pick.length ? '<span class="selp" title="Όσα έχεις επιλέξει"><span><b>' + sum + '</b> ' + (sum === 1 ? 'παλέτα' : 'παλέτες') + ' · ' + pick.length + (pick.length === 1 ? ' γραμμή' : ' γραμμές') + '</span>' + (kb ? '<kbd>← →</kbd><kbd>Enter</kbd>' : '') + '<button data-unsel="1" aria-label="Καμία επιλογή">×</button></span>' : '')
+    + (gone(k) || ui.past ? '<button class="lchip' + (ui.past ? ' on' : '') + '" data-past="1" aria-pressed="' + (ui.past ? 'true' : 'false') + '" title="Φορτία και παραγγελίες που η ημέρα τους πέρασε">Περασμένα' + (Math.floor(gone(k)) ? ' <b>' + Math.floor(gone(k)) + '</b>' : '') + (awayAsks(k) ? ' ' + bang('Κάτι εκεί θέλει ακόμη κάτι από σένα: γραμμή χωρίς παραγγελία, ή αλλαγή παραγγελίας που δεν έχεις δει.') : '') + '</button>' : '')
+    + (locals().length ? '<span class="lwrap"><button class="lchip' + (ui.locOpen ? ' on' : '') + '" data-locals="1" aria-expanded="' + (ui.locOpen ? 'true' : 'false') + '" title="Τα τοπικά που δεν έχουν γίνει ακόμη">Τοπικά <b>' + locals().length + '</b></button>'
+      + (ui.locOpen ? '<div class="lpop" role="list">' + locals().map(function (f) { var pl = []; f.items.forEach(function (it) { var p = it.free ? it.place : find(it.ship).s.place; if (pl.indexOf(p) < 0) pl.push(p); });
+          return '<div class="lrow" role="listitem" data-goto="' + f.id + '" title="Δείξε το φορτίο"><span>' + dShort(f.day) + '</span><em>' + (f.kind === 'A' ? 'Άνοδος' : 'Κάθοδος') + '</em><span class="pls">' + esc(pl.join(' · ') || '—') + (f.truck ? ' · ' + esc(f.truck[0]) : '') + '</span><b>' + total(f) + '</b></div>'; }).join('') + '</div>' : '') + '</span>' : '')
+    + (loose().length ? '<span class="lwrap"><button class="lchip' + (ui.noOpen ? ' on' : '') + '" data-noord="1" aria-expanded="' + (ui.noOpen ? 'true' : 'false') + '" title="Γραμμές σε φορτία που δεν έχουν παραγγελία: τη θέλουν ως την τιμολόγηση">Χωρίς παραγγελία <b>' + loose().length + '</b></button>'
+      + (ui.noOpen ? '<div class="lpop" role="list">' + loose().map(function (x) { return '<div class="lrow" role="listitem" data-goto="' + x.f.id + '" title="Δείξε το φορτίο"><span>' + dShort(x.f.day) + '</span><em>' + (x.f.kind === 'A' ? 'Άνοδος' : 'Κάθοδος') + '</em><span class="pls">' + esc(placeOf(x.it)) + (x.it.free ? '' : ' · σβήστηκε το -' + esc(find(x.it.ship).o.ref)) + '</span><b>' + x.it.n + '</b></div>'; }).join('') + '</div>' : '') + '</span>' : '')
+    + '<span class="sp"></span><span class="wr" id="wr" role="status"></span>'
+    + '<button class="ic" data-undo="1" ' + (ui.undo.length ? '' : 'disabled') + ' title="Αναίρεση" aria-label="Αναίρεση">' + IC.undo + '</button>'
+    + (ui.redo.length ? '<button class="ic redo" data-redo="1" title="Ξανά" aria-label="Ξανά">' + IC.undo + '</button>' : '')
+    + '<button class="ic" data-close="1" title="Κλείσιμο" aria-label="Κλείσιμο">' + IC.x + '</button>';
+  /* left: day, then each load of that day with its shipments. Nothing ever leaves this list */
+  var lh = '', last = null;
+  var outs = S.orders.filter(function (o) { return o.kind === k && !o.sent && !o.del; }).sort(byDay);
+  if (outs.length) { lh += '<button class="outh' + (ui.outOpen ? ' on' : '') + '" data-out="1" title="Παραγγελίες που δεν έχουν σταλεί στον πίνακα">Εκτός πίνακα <b>' + outs.length + '</b><svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg></button>';
+    if (ui.outOpen) lh += '<div class="outs">' + outs.map(function (o) { var tot = o.ships.reduce(function (a, s) { return a + s.n; }, 0);
+      return '<div class="orow" data-send="' + o.id + '" title="' + esc('Στον πίνακα · παραγγελία ' + o.full) + '"><span>' + dShort(o.day) + '</span><b>-' + esc(o.ref) + '</b><span class="pls">' + esc(o.ships.map(function (s) { return s.place; }).join(' · ')) + '</span><span>' + tot + '</span><i>+</i></div>'; }).join('') + '</div>'; }
+  /* first the stock, then a card per day; in it every load of that day, with one spine in its colour along its lines */
+  S.orders.forEach(function (o) { o.ships.forEach(function (s) { nowDone[s.id] = rest(s.id) === 0; if (o.sent && !o.del && o.day < ui.today && rest(s.id) > 0) ui.stk[s.id] = ui.today; }); });
+  function ordHTML(o, stock) { var tot = 0, rem = 0; o.ships.forEach(function (s) { tot += s.n; rem += Math.max(0, rest(s.id)); });
+    return '<div class="ord' + (rem === 0 ? ' done' : '') + '" style="' + vars(o) + '"><div class="oh' + (rem === 0 ? ' done' : '') + '" data-order="' + o.id + '" title="' + esc('Παραγγελία ' + o.full + ': ' + pals(tot) + (rem < tot ? ', περιμένουν ' + rem : '')) + '"><span class="ref">' + (o.full.length > 4 ? '<i>' + esc(o.full.slice(0, -4)) + '</i>' : '') + esc(o.ref) + '</span>'
+      + (stock ? '<span class="since" title="' + esc('Ήταν για ' + dLong(o.day)) + '">' + dShort(o.day) + '</span>' : '') + '<span class="sp"></span>'
+      + '<span class="ot">' + (rem > 0 && rem < tot ? rem + '/' + tot : tot) + '</span>' + (untouched(o) ? '<span class="back" data-unsend="' + o.id + '" title="Εκτός πίνακα">×</span>' : '') + '</div>'
+      + o.ships.filter(function (s) { return showS(o, s); }).map(function (s) { return rowL(o, s); }).join('') + '</div>'; }
+  var all = shown(k), stock = all.filter(inStock), sw = 0;
+  if (stock.length) { stock.forEach(function (o) { o.ships.forEach(function (s) { sw += Math.max(0, rest(s.id)); }); });
+    lh += '<section class="day stock"><h3 class="dayh"><i class="bx">' + IC.box + '</i><span>Απόθεμα</span><span class="sp"></span><b title="Παλέτες από ημέρες που πέρασαν και δεν μπήκαν σε φορτίο">' + sw + '</b></h3>' + stock.map(function (o) { return ordHTML(o, true); }).join('') + '</section>'; }
+  all.forEach(function (o) { if (inStock(o)) return;
+    if (o.day !== last) { var w = 0; all.forEach(function (x) { if (x.day === o.day && !inStock(x)) x.ships.forEach(function (s) { w += Math.max(0, rest(s.id)); }); });
+      lh += (last ? '</section>' : '') + '<section class="day"><h3 class="dayh' + (o.day < ui.today ? ' past' : '') + '"><span>' + dLong(o.day) + '</span><span class="sp"></span><b title="Παλέτες της ημέρας που δεν μπήκαν ακόμη σε φορτίο">' + w + '</b></h3>'; last = o.day; }
+    lh += ordHTML(o, false); });
+  $('#left').innerHTML = lh + (last ? '</section>' : stock.length ? '' : '<div class="empty">Καμία παραγγελία στον πίνακα.</div>');
+  prevDone = nowDone;
+  /* right: day by day. Under each day its frames, and a place to start the next one */
+  var rh = '<div class="frames">';
+  dayList(k).forEach(function (d) { var fs = S.frames.filter(function (f) { return f.kind === k && f.day === d && showF(f); }), sum = fs.reduce(function (a, f) { return a + total(f); }, 0);
+    rh += '<div class="rday' + (d < ui.today ? ' past' : '') + '" data-day="' + d + '"' + (d < ui.today ? ' title="Η ημέρα έχει περάσει"' : '') + '><span>' + dLong(d) + '</span>' + (sum ? '<b title="Παλέτες σε φορτία αυτή την ημέρα">' + sum + '</b>' : '')
+      + (fs.length ? '' : '<i class="plus" data-slot="' + d + '" title="Νέο φορτίο ' + dShort(d) + '">+</i>') + '</div>';
+    fs.forEach(function (f) { var t = total(f), days = calDays(k, f.day);
+      rh += '<div class="frame" data-frame="' + f.id + '"><div class="fh"><select class="date" data-date="' + f.id + '" aria-label="Ημέρα φορτίου" title="Ημέρα φορτίου">'
+        + days.map(function (x) { return '<option value="' + x + '"' + (x === f.day ? ' selected' : '') + '>' + dShort(x) + '</option>'; }).join('') + '</select>'
+        + '<button class="loc' + (f.local ? ' on' : '') + '" data-local="' + f.id + '" aria-pressed="' + (f.local ? 'true' : 'false') + '" title="' + (f.local ? 'Τοπικό φορτίο · κλικ για να μην είναι' : 'Να πάει σε τοπικό') + '">Τοπικό</button>'
+        + '<button class="cp" data-copy="' + f.id + '" title="Αντιγραφή για τον οδηγό και τη ράμπα" aria-label="Αντιγραφή φορτίου"><svg viewBox="0 0 14 14"><rect x="4.5" y="4.5" width="7" height="7" rx="1.5"/><path d="M9.5 4.5v-1a1.5 1.5 0 00-1.5-1.5H4A1.5 1.5 0 002.5 3.5v4A1.5 1.5 0 004 9h.5"/></svg></button>'
+        + '<span class="tot' + (t > CAP ? ' over' : '') + '" title="' + (t > CAP ? (t - CAP) + ' παραπάνω από ' + CAP : 'Χωρούν ακόμη ' + (CAP - t) + ' (' + CAP + ' το φορτηγό)') + '">' + t + (t > CAP ? '<small>+' + (t - CAP) + '</small>' : '') + '</span></div>'
+        + '<div class="cap' + (t > CAP ? ' over' : '') + '"><i style="width:' + Math.min(100, Math.round(t / CAP * 100)) + '%"></i></div>'
+        + (f.truck ? '<div class="plate" title="Φορτηγό από το Εβδομαδιαίο"><i>' + IC.truck + '</i>' + esc(f.truck[0] + ' · ' + f.truck[1]) + '</div>' : '')
+        + f.items.map(function (it) { if (it.free) return freeHTML(it, f); var q = find(it.ship); return rowF(q.o, q.s, it, f); }).join('')
+        + '<div class="add" data-add="' + f.id + '" title="Γραμμή χωρίς παραγγελία">+</div></div>'; });
+    if (fs.length) rh += '<div class="frame new" data-day="' + d + '" data-slot="' + d + '" title="Νέο φορτίο ' + dShort(d) + '">+</div>'; });
+  $('#right').innerHTML = rh + '</div>'; fresh1 = {}; quiet = false;
+  $('#left').scrollTop = keepL; $('#right').scrollTop = keepR;
+  var hid = ui.allAlerts || ui.alerts.length <= 2 ? 0 : ui.alerts.length - 2; if (ui.alerts.length <= 2) ui.allAlerts = false;      /* at most two notices stand on the board; the older ones wait behind one line and none is thrown away */
+  $('#msg').innerHTML = (hid ? '<div class="msg" role="alert"><i></i><span>Και ' + hid + ' ακόμη</span><button data-allalerts="1" style="width:auto;padding:0 8px;font-size:12.5px">Όλες</button></div>' : '')
+    + ui.alerts.map(function (a, i) { return i < hid ? '' : '<div class="msg" role="alert"><i></i><span>' + esc(a) + '</span><button data-msgx="' + i + '" aria-label="Κλείσιμο">×</button></div>'; }).join('')
+    + (ui.msg ? '<div class="msg" role="' + (ui.info ? 'status' : 'alert') + '">' + (ui.info ? '' : '<i></i>') + '<span>' + esc(ui.msg) + '</span><button data-msgx="i" aria-label="Κλείσιμο">×</button></div>' : '');
+  /* behind: what he built is already on the Weekly, without a truck */
+  var wd = dayList('A').concat(dayList('K')).filter(function (d, i, a) { return a.indexOf(d) === i; }).sort(), wk = '';
+  wd.forEach(function (d) { function cell(kind) { return S.frames.filter(function (f) { return f.kind === kind && f.day === d; }).map(function (f) { var pl = [];
+        f.items.forEach(function (it) { var p = it.free ? it.place : find(it.ship).s.place; if (pl.indexOf(p) < 0) pl.push(p); });
+        return '<div class="ld' + (f.truck ? ' has' : '') + '"><span class="tile">' + IC.truck + '</span><span>' + esc(pl.join(' · ') || '—') + ' <small>' + total(f) + ' παλ. · ' + (f.local ? 'τοπικό · ' : '') + (f.truck ? esc(f.truck[0] + ' · ' + f.truck[1]) : 'χωρίς φορτηγό') + '</small></span></div>'; }).join(''); }
+    wk += '<div class="wday"><h3>' + dLong(d) + '</h3><div class="cols"><div><div class="lbl">Κάθοδος</div>' + cell('K') + '</div><div><div class="lbl">Άνοδος</div>' + cell('A') + '</div></div></div>'; });
+  $('#wkrows').innerHTML = wk;
+  /* the strip must read as a test tool, never as part of the board: the owner pressed «Αύριο» and asked why pallets and days turned red */
+  $('#hx').innerHTML = '<b class="tst">ΔΟΚΙΜΗ</b><em>όχι μέρος του πίνακα · σενάριο</em>' + Object.keys(SC).map(function (x) { return '<button data-scen="' + x + '" class="' + (x === scen ? 'on' : '') + '">' + SC[x].name + '</button>'; }).join('')
+    + '<em>Από έξω</em><button data-h="arrive"' + (ui.arrive.length ? '' : ' disabled style="opacity:.4"') + '>Νέα παραγγελία</button><button data-h="change">Παραγγελία +2</button><button data-h="less">Παραγγελία −3</button><button data-h="delete">Σβήστηκε παραγγελία</button><button data-h="truck">Φορτηγό από το Εβδομαδιαίο</button><button data-h="tomorrow">Πέρασε μία ημέρα</button><em>σήμερα: ' + dShort(ui.today) + '</em>'
+    + '<em>Εγγραφή</em><button data-h="fail" class="' + (ui.failNext ? 'on' : '') + '">Η επόμενη αποτυγχάνει</button><button data-h="slow" class="' + (ui.slow ? 'on' : '') + '">Αργή</button>'
+    + '<span class="cnt">Κινήσεις <b id="moves">' + ui.moves + '</b></span>';
+  status(); if (carry) relift(); if (kb) markKb(); }
+/* a redraw that he did not ask for (the base said no): what he is typing stays open with what he typed, what he carries stays in his hand */
+function redraw() { closeLk(); var re = edit && edit.snap(); if (edit) { edit.cancel(); edit = null; } render(); if (!re) return;
+  if (re.t === 'n' || re.t === 'h') { var row = $('.frame[data-frame="' + re.f + '"] .row[data-ship="' + re.k + '"]'); if (row) { if (re.t === 'n') editN(row, re.v, re.c); else editH(row, re.v, re.c); return; } }
+  else { var ad = re.f ? $('[data-add="' + re.f + '"]') : $('[data-slot="' + re.d + '"]'); if (ad) { addLine(ad, re.a, re.b, re.on, re.c); return; } }
+  if (ui.alerts.length) ui.alerts[ui.alerts.length - 1] += ' Αυτό που έγραφες δεν μπήκε.'; else say('Αυτό που έγραφες δεν μπήκε.'); render(); }
+
+/* ================= dragging with the pointer ================= */
+var down = null, carry = null, lastPt = null, raf = 0, kb = null, synth = false;
+var insEl = document.createElement('div'); insEl.className = 'ins'; insEl.hidden = true; document.body.appendChild(insEl);
+document.addEventListener('pointerdown', function (e) { if (e.button !== 0) return; var t = e.target; synth = false;      /* a new press: nothing is owed to the one before */
+  if (lk && !t.closest('.lk')) { closeLk(); flushExt(); t = document.elementFromPoint(e.clientX, e.clientY) || t; }
+  if (t.closest('.lk')) return;
+  if ((ui.locOpen || ui.noOpen) && !t.closest('.lwrap')) { ui.locOpen = ui.noOpen = false; $$('.lpop').forEach(function (x) { x.remove(); }); $$('[data-locals],[data-noord]').forEach(function (x) { x.classList.remove('on'); }); }      /* the list closes when he presses anywhere else (taken away by hand: a redraw here would eat his press) */
+  if (t.closest('.nin,.hin,.addin')) return;
+  if (edit) { edit.end(); t = document.elementFromPoint(e.clientX, e.clientY) || t;      /* a number he left open is settled first (written if it is a number, said if not); only then does the new gesture start, on what is now under the pointer */
+    var ctl = t.closest('button,[data-x],[data-send],[data-unsend],[data-add],[data-slot],[data-ack],.row.free .rf,.row.free .nt'); if (ctl) { synth = true; ctl.click(); return; }
+    var sl = t.closest('select'); if (sl) { sl.focus(); try { sl.showPicker(); } catch (x) {} return; } }      /* the calendar he pressed was redrawn too: it is opened for him */      /* the board was redrawn under his finger, so the browser would drop this click: the control he pressed is pressed for him */
+  if (kb) { kb = null; render(); t = document.elementFromPoint(e.clientX, e.clientY) || t; }
+  if (t.closest('.nt') || t.closest('.row.free .rf') || t.closest('[data-x]') || t.closest('select') || t.closest('input') || t.closest('button') || t.closest('[data-add]') || t.closest('[data-unsend]') || t.closest('[data-send]')) return;
+  var row = t.closest('.row[data-ship]'), oh = t.closest('.oh[data-order]');
+  if (row && !row.classList.contains('done') && (row.dataset.frame || !row.classList.contains('over'))) { down = { x: e.clientX, y: e.clientY, key: row.dataset.ship, frame: row.dataset.frame || null, onN: !!row.dataset.frame && !!t.closest('.n'), onH: !!row.dataset.frame && !!t.closest('[data-hour]'), shift: e.shiftKey };      /* the number and the hour of a line are part of the line: pressed and dragged they carry it, pressed and let go they open to be written */ e.preventDefault(); }
+  else if (oh && !oh.classList.contains('done')) { down = { x: e.clientX, y: e.clientY, order: oh.dataset.order }; e.preventDefault(); }
+  else if (t.closest('.left,.right') && Object.keys(ui.sel).length) { ui.sel = {}; render(); } });
+/* the elements of what he carries, looked up again after any redraw */
+function srcEls(c) { if (c.order) return $$('#left .oh[data-order="' + c.order + '"]'); if (c.frame) return $$('.frame[data-frame="' + c.frame + '"] .row[data-ship="' + c.key + '"]');
+  return c.ids.map(function (id) { return $('#left .row[data-ship="' + id + '"]'); }).filter(Boolean); }
+function relift() { carry.srcs = srcEls(carry); carry.srcs.forEach(function (el) { el.classList.add('lift'); }); }
+function startCarry() { var c = { key: down.key || null, frame: down.frame || null, order: down.order || null, ids: null, tgt: null, n: 0 };
+  if (c.order) { var o = order(c.order); if (!o) { down = null; return; } o.ships.forEach(function (s) { c.n += Math.max(0, rest(s.id)); }); }
+  else if (c.frame) { var f = frame(c.frame), it = f && item(f, c.key); if (!it) { down = null; return; } c.n = it.n; }
+  else { c.ids = ui.sel[c.key] || down.shift ? inkIds().filter(function (id) { return ui.sel[id] || id === c.key; }) : [c.key]; c.ids.forEach(function (id) { c.n += Math.max(0, rest(id)); }); }      /* a picked line carries all the picked ones. A line that is NOT picked goes alone (a pick he forgot, out of sight, must never ride along); with Shift held it goes together with the picked ones */
+  var els = srcEls(c), el = c.ids ? $('#left .row[data-ship="' + c.key + '"]') : els[0]; if (!el) { down = null; return; }
+  var fly;
+  if (c.ids) { var q = find(c.key); fly = document.createElement('div'); fly.className = 'row'; fly.style.cssText = vars(q.o);      /* a line from the left is drawn as it will stand in a load: mark, name, reference, pallets */
+    fly.innerHTML = '<i class="mk"></i><span class="pl"><span class="nm">' + esc(q.s.place) + '</span></span><span class="rf">-' + esc(q.o.ref) + '</span><span class="n"><b>' + rest(c.key) + '</b></span>'; }
+  else { fly = el.cloneNode(true); fly.classList.remove('hl', 'in', 'sel', 'cur'); }
+  fly.classList.add('fly'); fly.style.width = (c.order ? 200 : 236) + 'px';
+  c.more = document.createElement('b'); c.more.className = 'more'; c.said = c.ids && c.ids.length > 1 ? c.ids.length + ' γραμμές · ' + c.n : ''; c.more.textContent = c.said; fly.appendChild(c.more);
+  document.body.appendChild(fly); document.body.classList.add('carrying'); c.fly = fly; carry = c; relift(); }
+/* how many of what he carries would go in on the head of a load with this much room (the same rule as the drop itself) */
+function fits(room) { if (carry.frame) return Math.max(0, Math.min(carry.n, room)); var o = carry.order && order(carry.order), ids = carry.ids || (o ? o.ships.map(function (s) { return s.id; }) : []), took = 0;
+  ids.forEach(function (id) { var r = find(id) ? rest(id) : 0; if (r < 1) return; if (r <= room) { took += r; room -= r; } else if (!took && room >= 1) { took += room; room = 0; } }); return took; }
+function unpreview() { $$('.fitp').forEach(function (x) { x.remove(); }); $$('.tot[data-orig]').forEach(function (x) { x.innerHTML = x.dataset.orig; x.className = x.dataset.was; x.removeAttribute('data-orig'); x.removeAttribute('data-was'); }); }
+function aim(pt) { var over = null;
+  $$('.tg').forEach(function (x) { x.classList.remove('tg'); }); $$('[data-fit]').forEach(function (x) { x.removeAttribute('data-fit'); }); insEl.hidden = true; unpreview();
+  var el = document.elementFromPoint(pt.clientX, pt.clientY), tgt = null;
+  if (el) { var fr = el.closest('.frame[data-frame]'), slot = el.closest('.frame.new,.rday'), lf = el.closest('.left');
+    if (fr) { var fid = fr.dataset.frame, f = frame(fid), rows = $$('.row', fr), at = rows.length, i, rc, head = !!el.closest('.fh,.cap,.plate');
+      for (i = 0; i < rows.length; i++) { rc = rows[i].getBoundingClientRect(); if (pt.clientY < rc.top + rc.height / 2) { at = i; break; } }
+      if (carry.frame === fid) { i = f ? f.items.indexOf(item(f, carry.key)) : -1; if (!head && rows.length > 1 && at !== i && at !== i + 1) tgt = { frame: fid, at: at }; }      /* inside its own frame: the order of the stops */
+      else if (f) { over = fr; tgt = { frame: fid, at: head ? null : at, head: head };
+        /* the load shows what its total WILL be, before he lets go: on its body everything he carries goes in (over the truck: amber, with how many too many);
+           on its head only what fits. The two places do different things in the same drag, so the difference is on the screen, not only in a manual */
+        var room = CAP - total(f), part = head && carry.n > room, goes = part ? fits(room) : carry.n, will = total(f) + goes, tt = $('.tot', fr);
+        if (part) { fr.dataset.fit = goes > 0 ? 'χωρούν ' + goes : 'γεμάτο'; var hp = document.createElement('b'); hp.className = 'fitp'; hp.textContent = fr.dataset.fit; if (tt) tt.parentNode.insertBefore(hp, tt); }
+        if (tt && goes > 0) { tt.dataset.orig = tt.innerHTML; tt.dataset.was = tt.className; tt.className = 'tot pre' + (will > CAP ? ' over' : ''); tt.innerHTML = will + (will > CAP ? '<small>+' + (will - CAP) + '</small>' : ''); } }
+      if (tgt) { fr.classList.add('tg'); if (tgt.at != null && rows.length) { rc = (at < rows.length ? rows[at] : rows[rows.length - 1]).getBoundingClientRect(); insEl.hidden = false; insEl.style.width = rc.width + 'px';
+          insEl.style.transform = 'translate(' + rc.left + 'px,' + ((at < rows.length ? rc.top : rc.bottom) - 1) + 'px)'; } } }
+    else if (slot) { var a = carry.frame && frame(carry.frame);
+      if (!(a && a.items.length === 1 && !a.truck && a.day === slot.dataset.day)) { tgt = { day: slot.dataset.day }; slot.classList.add('tg'); } }      /* its own day, and it is alone in its frame: there is nowhere to go */
+    else if (lf && carry.frame && carry.key.charAt(0) !== 'x') { tgt = { left: true }; lf.classList.add('tg'); } }
+  /* what he carries rides beside and below the pointer; over a load he is aiming at it steps out of that load (under it, or above it near the bottom of the window): never on top of the lines he is about to add to */
+  var fx = Math.min(pt.clientX + 14, window.innerWidth - 252), fy = pt.clientY + 16;
+  if (over) { var R = over.getBoundingClientRect(), fh = carry.fly.offsetHeight || 30; if (fy < R.bottom + 6 && fy + fh > R.top) { fy = R.bottom + 8; if (fy + fh > window.innerHeight - 44) fy = R.top - fh - 8; } }
+  carry.fly.style.transform = 'translate(' + fx + 'px,' + fy + 'px)';
+  carry.tgt = tgt; }
+/* near the top or the bottom of the formation the list scrolls by itself while he carries; after any scroll (the wheel too) the place under the pointer is looked up again */
+function autoScroll() { raf = 0; if (!carry || !lastPt) return; var sc = $('#right'), r = sc.getBoundingClientRect(), dy = 0;
+  if (lastPt.clientX < r.left) return; if (lastPt.clientY > r.bottom - 40) dy = 9; else if (lastPt.clientY < r.top + 30) dy = -9;
+  if (!dy) return; var was = sc.scrollTop; sc.scrollTop = was + dy; if (sc.scrollTop !== was) { aim(lastPt); raf = requestAnimationFrame(autoScroll); } }
+window.addEventListener('pointermove', function (e) { if (down && !carry && (Math.abs(e.clientX - down.x) > 4 || Math.abs(e.clientY - down.y) > 4)) startCarry();
+  if (carry) { lastPt = { clientX: e.clientX, clientY: e.clientY }; aim(lastPt); if (!raf) raf = requestAnimationFrame(autoScroll); } });
+$('#right').addEventListener('scroll', function () { if (carry && lastPt) aim(lastPt); });
+function cancelCarry() { document.body.classList.remove('carrying'); unpreview(); if (carry) { carry.fly.remove(); $$('.lift').forEach(function (x) { x.classList.remove('lift'); }); carry = null; } down = null; lastPt = null; insEl.hidden = true;
+  $$('.tg').forEach(function (x) { x.classList.remove('tg'); }); $$('[data-fit]').forEach(function (x) { x.removeAttribute('data-fit'); }); }
+window.addEventListener('pointerup', function (e) {
+  if (carry) { var c = carry, t = c.tgt, ok = null; cancelCarry(); flushExt();      /* what came from outside while he carried is on the board first: his drop is judged against the board as it now is */
+    if (t) { if (c.order) { var o = order(c.order); if (!t.left) ok = o ? put(o.ships.map(function (s) { return s.id; }), t) : false; }
+      else if (c.frame) ok = moveItem(c.frame, c.key, t);
+      else if (!t.left) ok = put(c.ids, t);
+      if (ok === false && !ui.msg) { say('Η κίνηση δεν έγινε: αυτό που κρατούσες άλλαξε στο μεταξύ.'); render(); } }      /* never a drop that does nothing and says nothing */
+    flushExt(); return; }
+  var d = down; down = null;
+  if (d && (d.onN || d.onH)) { var row = $('.frame[data-frame="' + d.frame + '"] .row[data-ship="' + d.key + '"]'); if (row) { if (d.onH) editH(row); else editN(row); } }
+  else if (d && d.key && !d.frame) pick([d.key], e.shiftKey);      /* a click on a line that waits picks it (again: lets it go); Shift picks all between */
+  else if (d && d.order) { var o2 = order(d.order); if (o2) pick(o2.ships.map(function (s) { return s.id; }).filter(function (id) { return rest(id) > 0; })); }      /* a click on the head of a load picks all of it that waits */
+  flushExt(); });
+window.addEventListener('pointercancel', function () { cancelCarry(); flushExt(); });
+window.addEventListener('blur', function () { cancelCarry(); flushExt(); });
+function pick(ids, range) { var ink = inkIds(); ids = ids.filter(function (id) { return ink.indexOf(id) >= 0; }); if (!ids.length) return;
+  if (range && ui.last && ink.indexOf(ui.last) >= 0 && ids.length === 1) { var a = ink.indexOf(ui.last), b = ink.indexOf(ids[0]); ink.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(function (id) { ui.sel[id] = 1; }); }
+  else { var all = ids.every(function (id) { return ui.sel[id]; }); ids.forEach(function (id) { if (all) delete ui.sel[id]; else ui.sel[id] = 1; }); }
+  ui.last = ids[ids.length - 1]; render(); }
+
+/* ================= the «—» of a line without an order: tie it to an order that waits, or make it an order ================= */
+var lk = null;
+function closeLk() { if (lk) { lk.el.remove(); lk = null; } }
+function openLk(row) { closeLk(); var fid = row.dataset.frame, key = row.dataset.ship, f = frame(fid), it = f && item(f, key); if (!it || !it.free) return; if (tipEl) tipEl.hidden = true;
+  var cs = cands(fid, key).slice(0, 6), el = document.createElement('div'); el.className = 'lk'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Παραγγελία για τη γραμμή ' + it.place);
+  el.innerHTML = cs.map(function (c) { return '<button class="lkrow" data-tie="' + c.s.id + '" style="' + vars(c.o) + '" title="' + esc('Δέσε με την παραγγελία ' + c.o.full) + '"><b>-' + esc(c.o.ref) + '</b><span>' + esc(c.s.place) + '</span><i>' + rest(c.s.id) + '</i></button>'; }).join('')
+    + '<input class="lkin" placeholder="Αναφορά νέας παραγγελίας" aria-label="Αναφορά νέας παραγγελίας">';
+  document.body.appendChild(el); var r = row.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+  el.style.transform = 'translate(' + Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w))) + 'px,' + Math.round(r.bottom + 4 + h > window.innerHeight - 8 ? r.top - h - 4 : r.bottom + 4) + 'px)';
+  lk = { fid: fid, key: key, el: el }; var inp = $('.lkin', el); if (!cs.length) inp.focus();
+  el.addEventListener('click', function (e) { var b = e.target.closest('[data-tie]'); if (!b || !lk) return; var a = lk; closeLk(); if (!linkFree(a.fid, a.key, b.dataset.tie)) render(); flushExt(); });
+  inp.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); closeLk(); flushExt(); return; } if (e.key !== 'Enter' || !lk) return; e.preventDefault(); if (!inp.value.trim()) return;
+    var a = lk, res = orderFromFree(a.fid, a.key, inp.value); if (res === false) { inp.classList.add('bad'); inp.select(); if (ui.msg) render(); return; } closeLk(); flushExt(); });      /* a reference that cannot be: the field stays open, marked, and the board says why when there is a why */
+  inp.addEventListener('input', function () { inp.classList.remove('bad'); }); }
+
+/* ================= typing: a number of a line, or a line with no order behind it ================= */
+var edit = null;      /* a number or a line being typed: nothing from outside, and no failure, ever writes it for him */
+function whole(v) { v = String(v).trim(); return /^\d{1,2}$/.test(v) ? +v : NaN; }      /* whole pallets only: «2,5» or «1e1» is not turned into something else, it is refused */
+function editN(row, text, caret) { var sp = $('.n', row), fid = row.dataset.frame, k = row.dataset.ship, f = frame(fid), it = f && item(f, k); if (!sp || !it) return;
+  var inp = document.createElement('input'); inp.className = 'nin'; inp.inputMode = 'numeric'; inp.value = text == null ? it.n : text; inp.setAttribute('aria-label', 'Παλέτες σε αυτό το φορτίο'); sp.replaceWith(inp); inp.focus(); if (text == null) inp.select(); else { var cc = caret == null ? inp.value.length : caret; inp.setSelectionRange(cc, cc); } var done = false;
+  function end(ok, key) { if (done) return; var v = whole(inp.value), same = String(inp.value).trim() === String(it.n);
+    if (ok && key && !(v >= 1)) { inp.classList.add('bad'); inp.select(); return; }       /* something that cannot be: the number stays open, in red */
+    done = true; edit = null; flushExt();
+    if (ok && !(v >= 1) && !same) { say('Ο αριθμός δεν μπήκε: θέλει ακέραιες παλέτες, από 1 ως 99.', true); render(); }      /* he clicked away from something that is not a number: it is not written, and that is said */
+    else if (!(ok && v >= 1 && setQty(fid, k, v))) render();
+    flushExt(); }
+  edit = { cancel: function () { done = true; }, end: function () { end(true); }, snap: function () { return { t: 'n', f: fid, k: k, v: inp.value, c: inp.selectionStart }; } };
+  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); end(true, true); } else if (e.key === 'Escape') { e.preventDefault(); end(false); } e.stopPropagation(); });
+  inp.addEventListener('input', function () { inp.classList.remove('bad'); });
+  inp.addEventListener('blur', function () { end(true); }); }
+/* the hour of a stop, typed where it shows. What the board offers from memory is in the field, selected: Enter takes it; leaving the field writes only what he typed himself */
+function editH(row, text, caret) { var sp = $('.hr', row), fid = row.dataset.frame, k = row.dataset.ship, f = frame(fid), it = f && item(f, k); if (!sp || !it) return;
+  var inp = document.createElement('input'), typed = text != null, done = false; inp.className = 'hin'; inp.placeholder = 'ώρα'; inp.setAttribute('aria-label', 'Ώρα, προαιρετική'); inp.value = text == null ? (it.h || hint(f, it)) : text; sp.remove(); $('.nm', row).after(inp); inp.focus();      /* the field stands with the name, like the hour it becomes */
+  if (text == null) inp.select(); else { var cc = caret == null ? inp.value.length : caret; inp.setSelectionRange(cc, cc); }
+  function end(ok, key) { if (done) return; var h = hourOf(inp.value);
+    if (ok && key && h === null) { inp.classList.add('bad'); inp.select(); return; }      /* something that is not an hour: the field stays open, marked */
+    done = true; edit = null; flushExt();
+    if (ok && h === null && typed) { say('Η ώρα δεν μπήκε: γράψε την όπως 8, 8:30 ή 8-10.', true); render(); }
+    else if (!(ok && h !== null && (key || typed) && setHour(fid, k, inp.value))) render();
+    flushExt(); }
+  edit = { cancel: function () { done = true; }, end: function () { end(true); }, snap: function () { return { t: 'h', f: fid, k: k, v: inp.value, c: inp.selectionStart }; } };
+  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); end(true, true); } else if (e.key === 'Escape') { e.preventDefault(); end(false); } e.stopPropagation(); });
+  inp.addEventListener('input', function () { typed = true; inp.classList.remove('bad'); });
+  inp.addEventListener('blur', function () { end(true); }); }
+/* a line with no load behind it, typed where it goes: a location and a number, as he writes them in his sheet */
+function addLine(el, pl0, n0, on, caret) { var fid = el.dataset.add || '', day = fid ? '' : el.dataset.slot, box = document.createElement('div'); box.className = 'addin';
+  box.innerHTML = '<input placeholder="Τοποθεσία" aria-label="Τοποθεσία"><input inputmode="numeric" placeholder="παλ." aria-label="Παλέτες">';
+  if (fid) el.replaceWith(box); else { var host = document.createElement('div'); host.className = 'frame typing'; host.appendChild(box);      /* a load opened by typing: the «+» of a day becomes the place where its first line is written */
+    if (el.classList.contains('frame')) el.replaceWith(host); else { el.closest('.rday').after(host); el.style.visibility = 'hidden'; } }
+  var a = box.firstChild, b = box.lastChild, done = false; a.value = pl0 || ''; b.value = n0 || ''; var fx = on === 'b' ? b : a, fc = caret == null ? fx.value.length : caret; fx.focus(); fx.setSelectionRange(fc, fc);
+  function end(ok, key) { if (done) return; var pl = a.value.trim(), n = whole(b.value);
+    if (ok && key && !(pl && n >= 1)) { var w = pl ? b : a; w.classList.add('bad'); w.focus(); return; }
+    done = true; edit = null; flushExt();
+    if (ok && pl && n >= 1) { if (!(fid ? addFree(fid, pl, n) : addFreeDay(day, pl, n))) render(); }
+    else { if (ok && (pl || b.value)) say('Η γραμμή δεν μπήκε: θέλει τοποθεσία και ακέραιες παλέτες, από 1 ως 99.', true); render(); }
+    flushExt(); }
+  edit = { cancel: function () { done = true; }, end: function () { end(true); }, snap: function () { var fo = document.activeElement === b ? b : a; return { t: 'a', f: fid, d: day, a: a.value, b: b.value, on: fo === b ? 'b' : 'a', c: fo.selectionStart }; } };
+  box.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if (e.target === a && !b.value) b.focus(); else end(true, true); } else if (e.key === 'Escape') { e.preventDefault(); end(false); } e.stopPropagation(); });
+  box.addEventListener('input', function (e) { e.target.classList.remove('bad'); });
+  box.addEventListener('focusout', function (e) { if (!box.contains(e.relatedTarget)) end(true); }); }
+
+/* ================= clicks, keys ================= */
+document.addEventListener('click', function (e) { var t = e.target; if (e.isTrusted && synth) { synth = false; return; }      /* the browser's own click of that same press, if it comes: already done above */
+  var kd = t.closest('[data-kind]'); if (kd) { S.kind = kd.dataset.kind; ui.cur = null; kb = null; render(); return; }
+  if (t.closest('[data-undo]')) { undo(); return; }
+  if (t.closest('[data-redo]')) { redo(); return; }
+  if (t.closest('[data-close]')) { S.open = false; kb = null; render(); return; }
+  if (t.closest('[data-open]')) { S.open = true; render(); return; }
+  if (t.closest('[data-allalerts]')) { ui.allAlerts = true; render(); return; }
+  var mx = t.closest('[data-msgx]'); if (mx) { if (mx.dataset.msgx === 'i') ui.msg = ''; else ui.alerts.splice(+mx.dataset.msgx, 1); render(); return; }
+  if (t.closest('[data-unsel]')) { ui.sel = {}; kb = null; render(); return; }
+  var ad = t.closest('[data-add]'); if (ad) { addLine(ad); return; }
+  var ns = t.closest('[data-slot]'); if (ns && !t.closest('.typing')) { addLine(ns); return; }      /* a load can start from a place and a number, with no order behind it yet */
+  var fl = t.closest('.row.free'); if (fl && (t.closest('.nt') || t.closest('.rf'))) { openLk(fl); return; }
+  if (t.closest('[data-out]')) { ui.outOpen = !ui.outOpen; render(); return; }
+  var sd = t.closest('[data-send]'); if (sd) { send(sd.dataset.send); return; }
+  var us = t.closest('[data-unsend]'); if (us) { unsend(us.dataset.unsend); return; }
+  var ak = t.closest('[data-ack]'); if (ak) { var qa = find(ak.dataset.ack); if (qa) { ui.ack[qa.s.id] = qa.s.n; render(); } return; }
+  if (t.closest('[data-past]')) { ui.past = !ui.past; ui.kept = {}; ui.stk = {}; render(); return; }      /* closing the door = he is done correcting: everything that was carried out is away again */
+  if (t.closest('[data-locals]')) { ui.locOpen = !ui.locOpen; ui.noOpen = false; render(); return; }
+  if (t.closest('[data-noord]')) { ui.noOpen = !ui.noOpen; ui.locOpen = false; render(); return; }
+  var gt = t.closest('[data-goto]'); if (gt) { var gf = frame(gt.dataset.goto); ui.locOpen = ui.noOpen = false; if (gf) { S.kind = gf.kind; if (!showF(gf)) { ui.past = true; ui.kept = {}; ui.stk = {}; }      /* a load that has left is shown by opening «Περασμένα» */
+      render(); var ge = $('.frame[data-frame="' + gf.id + '"]'); if (ge) { if (ge.scrollIntoView) ge.scrollIntoView({ block: 'center' }); ge.classList.add('flash'); } } else render(); return; }
+  var lc = t.closest('[data-local]'); if (lc) { var lf = frame(lc.dataset.local); lc.blur(); if (lf) setLocal(lf.id, !lf.local); return; }
+  var cp = t.closest('[data-copy]'); if (cp) { var txt = sheet(cp.dataset.copy); window.__lastCopy = txt; cp.blur(); cp.classList.add('ok'); setTimeout(function () { cp.classList.remove('ok'); }, 1100);
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).catch(function () {}); return; }
+  var x = t.closest('[data-x]'); if (x) { var row = x.closest('.row'); if (row.dataset.frame) moveItem(row.dataset.frame, row.dataset.ship, { left: true, del: true }); else if (x.dataset.un) unstrike(row.dataset.ship); else strike(row.dataset.ship); return; }
+  var sc = t.closest('[data-scen]'); if (sc) { start(sc.dataset.scen); return; }
+  var h = t.closest('[data-h]'); if (h) { var a = h.dataset.h;
+    if (a === 'change') extChange(2); else if (a === 'less') extChange(-3); else if (a === 'truck') extTruck();
+    else if (a === 'arrive') extArrive(); else if (a === 'delete') extDelete();
+    else if (a === 'tomorrow') { ui.today = dAdd(ui.today, 1); render(); }
+    else if (a === 'slow') { ui.slow = !ui.slow; render(); }
+    else { ui.failNext = !ui.failNext; render(); } } });
+document.addEventListener('change', function (e) { var d = e.target.closest('[data-date]'); if (d) setDay(d.dataset.date, d.value); });
+/* the keyboard, for the one who does this all day: ↑ ↓ walk the lines that wait, Space picks, Enter lifts what is picked (or the line he is on),
+   ← → walk the loads and the places for a new one, Enter puts it there. Nothing moves or fades in after a key: it is simply there */
+function kbTargets() { return $$('#right .frame[data-frame], #right [data-slot]'); }
+function markKb() { var ts = kbTargets(); if (!ts.length) { kb = null; return; } kb.ti = (kb.ti % ts.length + ts.length) % ts.length; var el = ts[kb.ti], box = el.closest('.rday') || el; box.classList.add('tg'); if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); }
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') { if (carry || down) { cancelCarry(); e.preventDefault(); flushExt(); } else if (lk) { closeLk(); flushExt(); } else if (ui.locOpen || ui.noOpen) { ui.locOpen = ui.noOpen = false; render(); } else if (kb) { kb = null; render(); flushExt(); } else if (Object.keys(ui.sel).length || ui.cur) { ui.sel = {}; ui.cur = null; render(); } return; }
+  if (!S.open || lk) return;      /* while the small list of a line is open the keys belong to it */
+  if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyY' || e.code === 'KeyZ')) { e.preventDefault(); if (carry || down) return;      /* nothing steps back or forward while something is in his hand: the board must not change (or change tab) under a drop */
+    kb = null; if (e.code === 'KeyY' || e.shiftKey) redo(); else undo(); return; }
+  if (carry || down || e.ctrlKey || e.metaKey || e.altKey || (e.target.closest && e.target.closest('input,select'))) return;
+  var k = e.key, ink = inkIds(), i; if ((k === 'Enter' || k === ' ') && e.target.closest && e.target.closest('button')) return;      /* a button that has the focus keeps its own Enter and Space; the arrows are always his */
+  if (kb) { if (k === 'ArrowRight' || k === 'ArrowDown') kb.ti++; else if (k === 'ArrowLeft' || k === 'ArrowUp') kb.ti--;
+    else if (k === 'Enter') { var el = kbTargets()[kb.ti], ids = kb.ids, at = ink.indexOf(ids[0]), tg = el ? (el.dataset.frame ? { frame: el.dataset.frame } : { day: el.dataset.slot }) : null; kb = null; flushExt(); quiet = true; if (tg) put(ids, tg);
+      ink = inkIds(); ui.cur = ink[Math.min(at, ink.length - 1)] || null; quiet = true; render(); flushExt(); e.preventDefault(); return; }
+    else return;
+    e.preventDefault(); quiet = true; render(); return; }
+  if (k === 'ArrowDown' || k === 'ArrowUp') { if (!ink.length) return; i = ink.indexOf(ui.cur); i = i < 0 ? (k === 'ArrowDown' ? 0 : ink.length - 1) : Math.max(0, Math.min(ink.length - 1, i + (k === 'ArrowDown' ? 1 : -1)));
+    ui.cur = ink[i]; e.preventDefault(); quiet = true; render(); var r = $('#left .row.cur'); if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest' }); return; }
+  if (k === ' ' && ui.cur) { e.preventDefault(); quiet = true; pick([ui.cur]); return; }
+  if (k === 'Enter' && (ui.cur || selIds().length)) { var ids2 = ui.cur ? (ui.sel[ui.cur] || e.shiftKey ? inkIds().filter(function (id) { return ui.sel[id] || id === ui.cur; }) : [ui.cur]) : selIds(); var ts = kbTargets(), d0 = find(ids2[0]).o.day, ti = 0;
+    ts.forEach(function (el, j) { if (el.dataset.slot === d0) ti = j; }); if (!ts.length) return; kb = { ids: ids2, ti: ti }; e.preventDefault(); quiet = true; render(); } });
+/* the «!»: its message comes when the pointer is on it, at once, and goes when it leaves */
+var tipEl = document.createElement('div'); tipEl.className = 'tip'; tipEl.hidden = true; tipEl.setAttribute('role', 'tooltip'); document.body.appendChild(tipEl);
+function tip(el) { if (!el || carry) { tipEl.hidden = true; return; } tipEl.textContent = el.dataset.tip; tipEl.hidden = false; var r = el.getBoundingClientRect(), w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+  tipEl.style.transform = 'translate(' + Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px,' + (r.top - h - 6 < 8 ? r.bottom + 6 : r.top - h - 6) + 'px)'; }
+document.addEventListener('mouseover', function (e) { tip(e.target.closest && e.target.closest('[data-tip]')); });
+/* pointing at a line shows where the same shipment is on the other side */
+document.addEventListener('mouseover', function (e) { var r = e.target.closest && e.target.closest('.row[data-ship]'); $$('.row.hl').forEach(function (x) { x.classList.remove('hl'); });
+  if (r && !carry) $$('.row[data-ship="' + r.dataset.ship + '"]').forEach(function (x) { if (x !== r) x.classList.add('hl'); }); });
+
+/* for the checks and the random driver: the same acts the pointer makes, and what comes from outside */
+window.LB = { showF: showF, showO: showO, showS: showS, inStock: inStock, get S() { return S; }, get ui() { return ui; }, cfg: cfg, CAP: CAP, check: check, rest: rest, placed: placed, total: total, start: start, sheet: sheet, render: render, mine: mine, inkIds: inkIds,
+  locals: locals, put: put, moveItem: moveItem, setQty: setQty, setHour: setHour, hourOf: hourOf, addFreeDay: addFreeDay, linkFree: linkFree, orderFromFree: orderFromFree, cands: cands, loose: loose, setDay: setDay, setLocal: setLocal, addFree: addFree, send: send, unsend: unsend, strike: strike, unstrike: unstrike, undo: undo, redo: redo,
+  extChange: extChange, extTruck: extTruck, extArrive: extArrive, extDelete: extDelete };
+start('W');
+})();
+</script>
+</body>
+</html>
