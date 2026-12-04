@@ -118,19 +118,18 @@ test('a lost lock on the preview or on the cascade → 503 busy_retry «nothing 
   }
 });
 
-test('RBAC first: only owner and dispatcher delete an order (ops T162, 4/12/2026); every other role → 403 before the preview (no DB call)', async () => {
+test('RBAC first: only owner, dispatcher and accountant delete an order (ops T162, owner 4/12/2026); every other role → 403 before the preview (no DB call)', async () => {
   stub(EMPTY);
-  // Since 28/7/2026 only owner and dispatcher have deleted orders (audit_log: cascade_delete owner 58, dispatcher
-  // 54, none by management or accountant), and v5 plan_delete is owner + dispatcher: one rule for both sides.
-  // management and accountant keep PATCH on orders (the 23/8 and 3/9 locks); PATCH no longer implies delete.
-  for (const role of ['warehouse', 'management', 'accountant']) {
+  // The owner, email 4/12/2026: owner and dispatcher «Και Accountant». One rule for the international and the national
+  // side. management keeps PATCH on orders (the 23/8 lock); PATCH no longer implies delete.
+  for (const role of ['warehouse', 'management']) {
     calls.length = 0;
     const r = await call(role, 'DELETE', `${ORDERS}/recO1`);
     assert.equal(r.status, 403, `${role}: ${r.text}`);
-    assert.match(r.text, /owner και dispatcher/, `${role}: the refusal says who may delete`);
+    assert.match(r.text, /owner, dispatcher και accountant/, `${role}: the refusal says who may delete`);
     assert.equal(calls.length, 0, role);
   }
-  for (const role of ['owner', 'dispatcher']) {
+  for (const role of ['owner', 'dispatcher', 'accountant']) {
     reset();
     stub(EMPTY);
     const r = await call(role, 'DELETE', `${ORDERS}/recO1`);

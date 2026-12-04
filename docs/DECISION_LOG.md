@@ -6438,9 +6438,9 @@ SELECT μετά την εκτέλεση: #525 και #528 στο RT-1240 (closed
 **Επαναφορά:** `117_audit_log_standard_rollback.sql`, μετά `116_app_errors_retention_rollback.sql`.
 **Ποιος:** ValueDriven (Nick), εκτέλεση και έλεγχοι.
 
-### 2026-12-04 · Διαγραφή παραγγελίας: μόνο owner και dispatcher, διεθνή και εθνικά (T162, ValueDriven)
+### 2026-12-04 · Διαγραφή παραγγελίας: owner, dispatcher και accountant, διεθνή και εθνικά (T162)
 
-**Επιλογή:** διεθνή παραγγελία σβήνουν μόνο owner και dispatcher, όπως τα εθνικά v5 (`plan_delete`). Ο Worker το ελέγχει πριν από τη βάση (`ORDER_DELETE_ROLES`), η οθόνη κρύβει το κουμπί. Το PATCH των management και accountant μένει όπως είναι.
-**Εναλλακτικές:** να μείνει η απόφαση της 22/9/2026 (σβήνουν και management και accountant) και να ανοίξουν και τα εθνικά: δίνει διαγραφή σε ρόλους που δεν την έχουν χρησιμοποιήσει ποτέ.
-**Απόδειξη:** `audit_log` 28/7 έως 4/12/2026: `cascade_delete` σε παραγγελίες owner 58, dispatcher 54, management και accountant 0· tests με control πάνω στο `origin/main`.
-**Ποιος:** ValueDriven (Nick), 4/12/2026· ο owner ρωτήθηκε με email της ίδιας μέρας (θέμα 5: ναι ή όχι, αλλιώς μόνο owner και dispatcher) και μπορεί να το αλλάξει.
+**Επιλογή:** παραγγελία σβήνουν owner, dispatcher και accountant, στα διεθνή και στα εθνικά (παλιές και v5), και από το Weekly. Ο Worker το ελέγχει πριν από τη βάση (`ORDER_DELETE_ROLES`, `national_orders` DELETE, `/plan/delete`), η οθόνη κρύβει το κουμπί. Management και warehouse δεν σβήνουν· το PATCH του management μένει όπως είναι. Η «Ένωση ξανά» στο Weekly μένει owner και dispatcher (owner 7/9).
+**Εναλλακτικές:** μόνο owner και dispatcher (η πρότασή μας στο email): ο owner πρόσθεσε τον accountant. Η απόφαση της 22/9/2026 (και management): ο owner δεν την κράτησε.
+**Απόδειξη:** απάντηση του owner στο email της 4/12/2026, θέμα 5: «Και Accountant». `audit_log` 28/7 έως 4/12/2026: `cascade_delete` σε παραγγελίες owner 58, dispatcher 54, management και accountant 0.
+**Ποιος:** owner, 4/12/2026 (email)· υλοποίηση ValueDriven (Nick).

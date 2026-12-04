@@ -613,7 +613,8 @@ var PERMISSIONS = {
     // Same reason, same width (Alexia go-live audit 7/9/2026): the invoicing
     // screen PATCHes NAT_ORDERS for national invoices too. Without this row
     // the role falls back to "*": GET and every national invoice is a 403.
-    national_orders: ["GET", "PATCH"],
+    // DELETE: the accountant deletes an order too (owner, email 4/12/2026; ops T162), as owner and dispatcher.
+    national_orders: ["GET", "PATCH", "DELETE"],
     // Daily Ops stamps (Cursor audit 11/9): the accountant DOES declare
     // deliveries (11/9 08:59–09:00: orders 282/308/302 → Delivered, written),
     // but the stop stamp behind the same click (_opsMarkStop → PATCH
@@ -4278,17 +4279,17 @@ async function handleFacadeDelete(request, tableId, recId, origin, env) {
 }
 __name(handleFacadeDelete, "handleFacadeDelete");
 // T162 (ValueDriven 4/12/2026): the roles that delete an order. Deploy marker: worker-guard --odr 1.
-var ORDER_DELETE_ROLES = ["owner", "dispatcher"];
+var ORDER_DELETE_ROLES = ["owner", "dispatcher", "accountant"];
 async function handleOrderCascadeDelete(request, tableId, recId, origin, env) {
   const caller = await getCaller(request, env);
   if (!caller) return jsonError("Unauthorized", 401, origin, env);
   const cfg = tableConfig(tableId);
   if (!cfg) return jsonError("Table not available on this backend", 404, origin, env);
-  // Only owner and dispatcher delete an order (ops T162, 4/12/2026), as v5 plan_delete does on the national side.
-  // PATCH no longer implies delete: management and accountant keep their broad PATCH (23/8 and 3/9 locks) but have
-  // never deleted an order since 28/7/2026 (audit_log). The front hides «Διαγραφή» for them (_INTL_DELETE_ROLES).
+  // Owner, dispatcher and accountant delete an order (owner, email 4/12/2026: «Και Accountant»; ops T162), on the
+  // international and the national side alike. PATCH no longer implies delete: management keeps its broad PATCH (23/8
+  // lock) and deletes nothing. The front hides «Διαγραφή» for the other roles (_INTL_DELETE_ROLES, _NATL_DELETE_ROLES).
   if (!ORDER_DELETE_ROLES.includes(caller.role)) {
-    return jsonError("Παραγγελία σβήνουν μόνο owner και dispatcher", 403, origin, env);
+    return jsonError("Παραγγελία σβήνουν μόνο owner, dispatcher και accountant", 403, origin, env);
   }
   // E19 (spec §5, plan W6): deleting an international VS empties what its bridges hold in v5 (pieces on cycles,
   // a cycle with payroll). The DB lists it first (074a order_delete_preview, the list shape of 072's
@@ -6222,7 +6223,7 @@ var PLAN_PERMS = {
   owner: { board: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "rt-clear": ["POST"], delete: ["POST"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], "segment-remove": ["POST"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
   dispatcher: { board: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "rt-clear": ["POST"], delete: ["POST"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], "segment-remove": ["POST"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
   management: { board: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
-  accountant: { board: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
+  accountant: { board: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], delete: ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
   warehouse: { board: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] }
 };
 function planCan(role, resource, method) {

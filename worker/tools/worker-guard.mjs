@@ -89,7 +89,7 @@
 //            what it shows): `var CHANGES_ROLES = [` and the route `url.pathname === "/changes"`, each exactly once.
 //            0 = before that deploy, 1 = after it; 1 needs --seq 1 (built on 67dbb31e, one chain). No database change.
 //            Without it: as before.
-//   --odr    optional, only after --chg (T162, ValueDriven 4/12/2026: only owner and dispatcher delete an order):
+//   --odr    optional, only after --chg (T162, owner 4/12/2026: only owner, dispatcher and accountant delete an order):
 //            `var ORDER_DELETE_ROLES = [`, exactly once. 0 = before that deploy, 1 = after it; 1 needs --chg 1. No
 //            database change. Without it: as before.
 // Prints one line per marker and exits 1 on the first STOP condition — no
@@ -295,7 +295,7 @@ const odr = odFlag === undefined ? null : Number(odArg);
 if (odr !== null) {
   // T162 (ValueDriven 4/12): an order is deleted by owner and dispatcher only; a bundle without the list lets every
   // role with PATCH on orders delete again, and the front only hides the button
-  rows.push(['var ORDER_DELETE_ROLES = [ (μόνο owner και dispatcher σβήνουν παραγγελία, T162)', count('var ORDER_DELETE_ROLES = ['), (n) => (odr === 1 ? n === 1 : n === 0)]);
+  rows.push(['var ORDER_DELETE_ROLES = [ (owner, dispatcher και accountant σβήνουν παραγγελία, T162)', count('var ORDER_DELETE_ROLES = ['), (n) => (odr === 1 ? n === 1 : n === 0)]);
 }
 let ok = true;
 for (const [name, n, good] of rows) {

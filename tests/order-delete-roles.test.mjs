@@ -22,7 +22,7 @@ test('T162: Worker, international front and national front name the same delete 
   const worker = list(read('worker/src/index.js'), 'ORDER_DELETE_ROLES');
   const intl = list(read('modules/orders_intl.js'), '_INTL_DELETE_ROLES');
   const natl = list(read('modules/orders_natl.js'), '_NATL_DELETE_ROLES');
-  assert.deepStrictEqual(worker, ['dispatcher', 'owner']);
+  assert.deepStrictEqual(worker, ['accountant', 'dispatcher', 'owner']);
   assert.deepStrictEqual(intl, worker);
   assert.deepStrictEqual(natl, worker);
 });
@@ -51,16 +51,33 @@ function deleteHead(role) {
   return { run, seen };
 }
 
-test('T162: deleteIntlOrder stops management, accountant and warehouse before the confirm; owner and dispatcher reach it', async () => {
-  for (const role of ['management', 'accountant', 'warehouse', '']) {
+test('T162: deleteIntlOrder stops management and warehouse before the confirm; owner, dispatcher and accountant reach it', async () => {
+  for (const role of ['management', 'warehouse', '']) {
     const { run, seen } = deleteHead(role);
     assert.strictEqual(await run('rec1'), undefined, role);
     assert.strictEqual(seen.confirm, 0, role + ': no confirm');
-    assert.match(seen.toast[0] || '', /owner και dispatcher/, role + ': says who may delete');
+    assert.match(seen.toast[0] || '', /owner, dispatcher και accountant/, role + ': says who may delete');
   }
-  for (const role of ['owner', 'dispatcher']) {
+  for (const role of ['owner', 'dispatcher', 'accountant']) {
     const { run, seen } = deleteHead(role);
     assert.strictEqual(await run('rec1'), 'past the confirm', role);
     assert.strictEqual(seen.confirm, 1, role);
   }
+});
+
+// The national side has two doors (owner, email 4/12/2026: «Και Accountant»): an old national order is a DELETE on
+// national_orders (PERMISSIONS), a v5 one goes through POST /plan/delete (PLAN_PERMS). The accountant needs both, and
+// management neither.
+test('T162: the accountant may delete national orders at both Worker doors; management may not', () => {
+  const src = read('worker/src/index.js');
+  const block = (role) => {
+    const i = src.indexOf(`\n  ${role}: {\n    "*": ["GET"],`);
+    assert.ok(i >= 0, role + ' PERMISSIONS block');
+    return src.slice(i, src.indexOf('\n  },', i));
+  };
+  assert.match(block('accountant'), /national_orders: \["GET", "PATCH", "DELETE"\]/);
+  assert.doesNotMatch(block('management'), /national_orders: \[[^\]]*"DELETE"/);
+  const plan = (role) => (new RegExp(`\\n  ${role}: \\{ board: \\["GET"\\][^\\n]*`).exec(src) || [''])[0];
+  assert.match(plan('accountant'), /\bdelete: \["POST"\]/);
+  assert.doesNotMatch(plan('management'), /\bdelete: \["POST"\]/);
 });

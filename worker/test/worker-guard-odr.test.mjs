@@ -1,4 +1,4 @@
-// worker/tools/worker-guard.mjs --odr (T162, ValueDriven 4/12/2026: only owner and dispatcher delete an order):
+// worker/tools/worker-guard.mjs --odr (T162, owner 4/12/2026: only owner, dispatcher and accountant delete an order):
 // `var ORDER_DELETE_ROLES = [` exactly once. --odr 0 before that deploy, --odr 1 after it; only after --chg 1 (one
 // chain). Bundle-like file, as the --chg test.
 import { test } from 'node:test';
