@@ -6443,4 +6443,4 @@ SELECT μετά την εκτέλεση: #525 και #528 στο RT-1240 (closed
 **Επιλογή:** διεθνή παραγγελία σβήνουν μόνο owner και dispatcher, όπως τα εθνικά v5 (`plan_delete`). Ο Worker το ελέγχει πριν από τη βάση (`ORDER_DELETE_ROLES`), η οθόνη κρύβει το κουμπί. Το PATCH των management και accountant μένει όπως είναι.
 **Εναλλακτικές:** να μείνει η απόφαση της 22/9/2026 (σβήνουν και management και accountant) και να ανοίξουν και τα εθνικά: δίνει διαγραφή σε ρόλους που δεν την έχουν χρησιμοποιήσει ποτέ.
 **Απόδειξη:** `audit_log` 28/7 έως 4/12/2026: `cascade_delete` σε παραγγελίες owner 58, dispatcher 54, management και accountant 0· tests με control πάνω στο `origin/main`.
-**Ποιος:** ValueDriven (Nick), 4/12/2026· ο owner ενημερώθηκε με email της ίδιας μέρας (θέμα 6) και μπορεί να το αλλάξει.
+**Ποιος:** ValueDriven (Nick), 4/12/2026· ο owner ρωτήθηκε με email της ίδιας μέρας (θέμα 5: ναι ή όχι, αλλιώς μόνο owner και dispatcher) και μπορεί να το αλλάξει.
