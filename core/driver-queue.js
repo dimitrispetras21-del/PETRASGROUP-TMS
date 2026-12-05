@@ -100,6 +100,20 @@ function build({ week, rtsPrev, rtsPrev2, ordersById, drivers, trucks, trailers,
   const prev = latestByDriver(rtsPrev), prev2 = latestByDriver(rtsPrev2);
   const ov = new Map((overrides || []).filter((o) => o && o.week === week).map((o) => [o.driver_id, o]));
   const assigned = assignedThisWeek || {};
+  // Every order the driver's own last-weeks trips carry. An export of his own W−1 trip that delivers this week sits
+  // on this week's board too; it is the trip he is on, not a new assignment (audit 5/12: 6 of 18 drivers struck).
+  const own = new Map();
+  for (const rt of [].concat(rtsPrev || [], rtsPrev2 || [])) {
+    // A cancelled trip is not the one he is on: its export may be his NEW assignment this week.
+    if (!rt || rt.driver_id == null || rt.status === 'cancelled') continue;
+    const set = own.get(rt.driver_id) || new Set();
+    for (const l of rt.ct_rt_legs || []) if (l && l.order_id != null) set.add(Number(l.order_id));
+    own.set(rt.driver_id, set);
+  }
+  const newAssignment = (pg) => {
+    const mine = own.get(pg) || new Set();
+    return [].concat(assigned[pg] || []).find((a) => a && !(a.orderNo != null && mine.has(Number(a.orderNo)))) || null;
+  };
   const rows = [], statusRows = [];
   const entries = [...prev.values()].map((r) => [r, false])
     .concat([...prev2.values()].filter((r) => !prev.has(r.driver_id)).map((r) => [r, true]));
@@ -112,7 +126,7 @@ function build({ week, rtsPrev, rtsPrev2, ordersById, drivers, trucks, trailers,
       trailer: byId(trailers, rt.trailer_id), rt_id: rt.id, order_id: ret ? ret.order_id : null,
       loadDate: ret ? ret.load : null, back: { from: back.from, to: back.to }, warn: back.warn,
       available: availableFrom(back), fromPrev2, now: false, manual: false,
-      assigned: assigned[rt.driver_id] || null,
+      assigned: newAssignment(rt.driver_id),
     };
     // «ΤΩΡΑ» only when the W−2 return already ended before this week began.
     if (fromPrev2 && back.to && back.to < week) row.now = true;

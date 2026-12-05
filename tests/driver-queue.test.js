@@ -145,3 +145,39 @@ test('vs_far keeps its place, no_return goes last', () => {
   require('node:assert').deepStrictEqual(res.rows.map((r) => r.driver_id), [1, 2, 3]);
   require('node:assert').strictEqual(res.rows[0].warn, 'vs_far');
 });
+
+// Audit 5/12: the export of the driver's own W−1 trip delivers this week and sits on this week's board.
+// It is the trip he is on, not a new assignment; only an export outside his own trips strikes him.
+test('assigned: his own last-week export is not a new assignment', () => {
+  const a = base();
+  const legs = (exp, imp) => [{ direction: 'EXPORT', order_id: exp, seq: 1 }, { direction: 'IMPORT', order_id: imp, seq: 2 }];
+  a.rtsPrev = [
+    Object.assign(rt(104, 4, '2026-11-28', 'o4'), { ct_rt_legs: legs(818, 'o4') }),
+    Object.assign(rt(105, 4, '2026-12-01', 'o5'), { ct_rt_legs: legs(879, 'o5') }),
+    Object.assign(rt(101, 1, '2026-11-30', 'o1'), { ct_rt_legs: legs(870, 'o1') }),
+  ];
+  a.rtsPrev2 = [];
+  a.assignedThisWeek = {
+    4: [{ text: 'own trip', orderNo: 879 }],                                   // only his own export → free
+    1: [{ text: 'own trip', orderNo: 870 }, { text: 'new export', orderNo: 900 }], // own + a new one → the new one
+  };
+  const r = DQ.build(a);
+  const by = Object.fromEntries(r.rows.map((x) => [x.driver_id, x]));
+  assert.strictEqual(by[4].assigned, null);
+  assert.strictEqual(by[1].assigned.text, 'new export');
+  assert.deepStrictEqual(r.counts, { total: 2, free: 1 });
+  // An earlier trip of the same week is his own too (two W−1 trips, as in production).
+  a.assignedThisWeek = { 4: [{ text: 'first trip', orderNo: '818' }] };
+  assert.strictEqual(DQ.build(a).rows.find((x) => x.driver_id === 4).assigned, null);
+});
+
+test('assigned: an export of his CANCELLED last-week trip, given to him again, is a new assignment', () => {
+  const a = base();
+  a.rtsPrev = [
+    Object.assign(rt(101, 1, '2026-11-30', 'o1'), { ct_rt_legs: [{ direction: 'EXPORT', order_id: 870, seq: 1 }, { direction: 'IMPORT', order_id: 'o1', seq: 2 }] }),
+    Object.assign(rt(111, 1, '2026-11-29', 'o1', { status: 'cancelled' }), { ct_rt_legs: [{ direction: 'EXPORT', order_id: 905, seq: 1 }] }),
+  ];
+  a.rtsPrev2 = [];
+  a.assignedThisWeek = { 1: [{ text: 'again', orderNo: 905 }] };
+  assert.strictEqual(DQ.build(a).rows.find((x) => x.driver_id === 1).assigned.text, 'again');
+});

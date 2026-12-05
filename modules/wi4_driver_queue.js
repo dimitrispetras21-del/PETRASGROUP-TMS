@@ -156,7 +156,9 @@ function _assigned() {
     const d = _byRec(S.lk.drivers, r.driverId); if (!d) continue;
     const rec = (x.data.exports || []).find((o) => o.id === (r.orderIds || [])[0]);
     const text = rec && typeof PlainRef !== 'undefined' ? PlainRef.orderOf(rec) : '';
-    out[d.id] = { text: text || 'εξαγωγή αυτής της εβδομάδας', rowOid: rec ? rec.id : null };
+    // A list per driver: his own W−1 export can sit here too, and the build keeps only a new one.
+    const orderNo = rec && rec.fields ? Number(rec.fields['Order No']) || null : null;
+    (out[d.id] = out[d.id] || []).push({ text: text || 'εξαγωγή αυτής της εβδομάδας', rowOid: rec ? rec.id : null, orderNo });
   }
   return out;
 }
@@ -383,7 +385,8 @@ async function _saveAvail(r, v) {
     // The facade hides a row with deleted_at set, so the read-back below sees it gone.
     if (v.reset) { if (rec) await atPatch(TABLES.DRIVER_AVAIL, rec, { 'Deleted At': new Date().toISOString(), 'Updated By': _me() }); }
     else if (rec) await atPatch(TABLES.DRIVER_AVAIL, rec, fields);
-    else await atCreate(TABLES.DRIVER_AVAIL, Object.assign({ Driver: [drvRec], 'Week Start': ws }, v.day ? { 'Available On': v.day } : { 'Status Text': v.text }, { 'Updated By': _me() }));
+    else await atCreate(TABLES.DRIVER_AVAIL, Object.assign({ Driver: [drvRec], 'Week Start': ws }, v.day ? { 'Available On': v.day } : { 'Status Text': v.text }, { 'Updated By': _me() }), { noUndo: true });
+    // noUndo: the toolbar Undo would show the record code and undo by DELETE, which no role has here; «Επαναφορά» is the undo.
   } catch (e) {
     S.busy = false;
     _logErr(e, 'wi4 driver queue: availability save');
