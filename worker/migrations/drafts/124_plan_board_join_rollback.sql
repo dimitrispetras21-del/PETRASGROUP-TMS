@@ -12,7 +12,7 @@ DECLARE
   -- ===== CONSTANTS (124) - the dry run, the rollback and verify read this block, never a copy =====
   -- production 5/12 (SELECT md5(prosrc)): the texts 124 patches or calls. Any other text = stop.
   m_update_live CONSTANT text := '23d63e24988a1a114557b4ac4353b69d';
-  m_update_new CONSTANT text := 'cdfe89e721b7071bc2f9842c0d66d4be';
+  m_update_new CONSTANT text := '0cb5ea0990d6f0d3ff36e2caf388521d';
   m_put_live CONSTANT text := '3b86b9a173e94a7cd45bb4fb53d9b387';
   m_put_new CONSTANT text := '939ee2698985f4d6d9b4ee70290a6a5d';
   m_board_live CONSTANT text := 'ae355c60a2312ed0aa2b850a490de1c0';
@@ -33,7 +33,7 @@ $h$;
   u_2a CONSTANT text := $h$  v_keep bigint;  -- 072b: the ONE segment such a removal leaves, where a vehicle change of the same call lands
 $h$;
   u_2b CONSTANT text := $h$  v_keep bigint;  -- 072b: the ONE segment such a removal leaves, where a vehicle change of the same call lands
-  v_join jsonb; v_jts bigint[]; v_js text; v_js2 text; v_jd date; v_j0 bigint; v_ji int;  -- 124: a board load joined to its truck's trip
+  v_join jsonb; v_jts bigint[]; v_js text; v_js2 text; v_jd date; v_j0 bigint; v_jload boolean;  -- 124: a board load joined to its truck's trip
 $h$;
   u_3a CONSTANT text := $h$  begin
     -- 095: the Athens day of every stop of this cycle that holds a live local loading, before steps 1-2 move it
@@ -54,6 +54,13 @@ $h$;
         from rt_stops s where s.rt_id = v_rt and s.deleted_at is null;
       if v_js is not null and v_js = v_js2
          and exists (select 1 from plan_board_loads bl where bl.rt_id = v_rt and bl.side = v_js) then
+        -- the load itself already carries what a join would move without a word (a local loading, a payroll amount,
+        -- a cost line - the screen does not see them): no join; read first, so no other trip is locked for nothing
+        v_jload := exists (select 1 from local_moves lm join rt_stops s on s.id = lm.rt_stop_id
+                            where s.rt_id = v_rt and lm.deleted_at is null and lm.status <> 'Cancelled')
+                   or exists (select 1 from dl_entries e where e.rt_id = v_rt and e.deleted_at is null
+                               and (e.trip_value is not null or e.advance is not null or e.expenses is not null))
+                   or exists (select 1 from ct_cost_lines cl where cl.rt_id = v_rt);
         -- the trips that could take it. ONE alone is locked and the same query runs again after the lock (code review
         -- xhigh 5/12: a save of the same moment may have cancelled it, moved it, given it the side or another crew),
         -- so the rule is written once and judged on what is committed when the lock is held
@@ -71,27 +78,20 @@ $h$;
                                                where s.rt_id = c.id and s.deleted_at is null and s.side = 'KATHODOS')
                           else (select (min(s.planned_from) at time zone 'Europe/Athens')::date from rt_stops s
                                  where s.rt_id = c.id and s.deleted_at is null and s.side = 'ANODOS') end;
-          exit when v_ji = 2 or cardinality(v_jts) <> 1;
+          exit when v_ji = 2 or cardinality(v_jts) <> 1 or v_jload;
           v_j0 := v_jts[1];
           perform 1 from ct_round_trips where id = v_j0 for no key update;
         end loop;
         -- Every way a join the screen announced does not happen is said (principle 1): the form reads the same rule
         -- from the board (WN5L.joinTarget) and says "it joins the trip" before the press.
         if v_j0 is not null and v_jts is distinct from array[v_j0] then
-          -- it changed while this call waited for it: no join, the call is what it was
-          v_warn := v_warn || jsonb_build_array(jsonb_build_object('code', 'board_join_skipped', 'rt_id', v_rt,
-                                                                   'side', v_js, 'rt_ids', to_jsonb(array[v_j0])));
+          -- it changed while this call waited for it: no join, the call is what it was ("why" tells the screen which)
+          v_warn := v_warn || jsonb_build_array(jsonb_build_object('code', 'board_join_skipped', 'why', 'changed',
+                                                                   'rt_id', v_rt, 'side', v_js, 'rt_ids', to_jsonb(array[v_j0])));
           v_jts := '{}';
-        elsif cardinality(v_jts) > 0
-              and (exists (select 1 from local_moves lm join rt_stops s on s.id = lm.rt_stop_id
-                            where s.rt_id = v_rt and lm.deleted_at is null and lm.status <> 'Cancelled')
-                   or exists (select 1 from dl_entries e where e.rt_id = v_rt and e.deleted_at is null
-                               and (e.trip_value is not null or e.advance is not null or e.expenses is not null))
-                   or exists (select 1 from ct_cost_lines cl where cl.rt_id = v_rt)) then
-          -- the load itself already carries what a join would move without a word (a local loading, a payroll amount,
-          -- a cost line - the screen does not see them): no join
-          v_warn := v_warn || jsonb_build_array(jsonb_build_object('code', 'board_join_skipped', 'rt_id', v_rt,
-                                                                   'side', v_js, 'rt_ids', to_jsonb(v_jts)));
+        elsif cardinality(v_jts) > 0 and v_jload then
+          v_warn := v_warn || jsonb_build_array(jsonb_build_object('code', 'board_join_skipped', 'why', 'load',
+                                                                   'rt_id', v_rt, 'side', v_js, 'rt_ids', to_jsonb(v_jts)));
           v_jts := '{}';
         elsif cardinality(v_jts) > 1 then
           -- two trips of the truck could take it: the base does not guess (principle 1), the screen says it

@@ -278,7 +278,11 @@ function joinBoard() {
   return b;
 }
 async function board_join({ browser, origin, ok, scn, shots }) {
-  const { page, S } = await K.openApp(browser, origin, { board: joinBoard(), plan: { 'PATCH /plan/rt/901': async () => OK('plan_rt_update', { rt_id: 102 }) } });
+  // the base declines the join the form announced (code review xhigh 5/12: the load already has a cost line, which the
+  // screen does not see): the answer has no «joined» and says why in board_join_skipped - the board must say it too
+  const skipped = { code: 'board_join_skipped', why: 'load', rt_id: 901, side: 'KATHODOS', rt_ids: [102] };
+  const { page, S } = await K.openApp(browser, origin, { board: joinBoard(), plan: { 'PATCH /plan/rt/901': async () => {
+    const r = OK('plan_rt_update', { rt_id: 901 }); r[1].warnings = [skipped]; return r; } } });
   await page.evaluate(() => WN5Act.assign(null, { entry: 'menu', rtId: 901 }));
   await page.waitForSelector(DLG, { timeout: 4000 });
   ok(scn, 'pick truck TST-2108 (its ΑΝΟΔΟΣ starts Wed 14/10)', await pickIn(page, 'tk', '2108', 'TST-2108'));
@@ -293,6 +297,11 @@ async function board_join({ browser, origin, ok, scn, shots }) {
   const w = saves(S);
   ok(scn, 'one PATCH /plan/rt/901 {set: {trip_type OWNED, truck 12}, accept_busy: true}', w.length === 1 && w[0].m === 'PATCH' && w[0].body.accept_busy === true
     && w[0].body.set.truck_id === 12 && w[0].body.set.trip_type === 'OWNED', w.map((x) => x.m + ' ' + x.path + ' ' + x.raw));
+  const strips = await page.evaluate(() => [...document.querySelectorAll('.wn5-strip')].map((x) => ({ kind: x.dataset.kind || '', t: x.textContent })));
+  const said = strips.map((x) => x.t).join(' | ');
+  ok(scn, 'a declined join is said on the board, in words: «τοπική φόρτωση, ποσό μισθοδοσίας ή έξοδα … έμεινε χωριστό δρομολόγιο», no code',
+    /τοπική φόρτωση, ποσό μισθοδοσίας ή έξοδα/.test(said) && /έμεινε χωριστό δρομολόγιο/.test(said) && !jargon(said).length && !/board_join/.test(said), strips);
+  ok(scn, 'no «ΣΤΟ ΙΔΙΟ ΔΡΟΜΟΛΟΓΙΟ» strip: nothing joined', !strips.some((x) => x.kind === 'joined'), strips);
   await page.context().close();
 }
 

@@ -274,8 +274,8 @@ test('124 on the production-shaped copy (5/12): dry run, GO, the join, the undo,
     await db.query(`INSERT INTO ct_cost_lines (rt_id, category, pay_source, created_by) VALUES ($1, 'other', 'CASH', 'test:124')`, [rtA]);
     const ans = await assign(db, rtA, v, { accept_busy: true });
     assert.strictEqual(ans.joined, null);
-    assert.deepStrictEqual(ans.warnings.filter((w) => w.code === 'board_join_skipped').map((w) => [N(w.rt_id), w.side, w.rt_ids.map(N)]),
-      [[rtA, 'ANODOS', [rtK]]]);
+    assert.deepStrictEqual(ans.warnings.filter((w) => w.code === 'board_join_skipped').map((w) => [N(w.rt_id), w.side, w.rt_ids.map(N), w.why]),
+      [[rtA, 'ANODOS', [rtK], 'load']]);
     assert.deepStrictEqual([await sides(db, rtA), await sides(db, rtK)], [['ANODOS:2'], ['KATHODOS:2']]);
     // no trip of the truck that could take it: nothing announced, nothing to say
     const a2 = await one(db, `SELECT t124_point('A', $1::date, 4) AS s`, [DAY2]).then((x) => x.s);
