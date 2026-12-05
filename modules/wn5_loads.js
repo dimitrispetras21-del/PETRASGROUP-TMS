@@ -249,6 +249,7 @@ h1,h2,h3{margin:0}
 /* the strip of the prototype (not part of the design) */`;
 const HTML = '<div class="lbw"><div class="ov" id="ov"><div class="panel"><div class="ph" id="ph"></div><div id="msg"></div>'
   + '<div class="pbw"><div class="pb"><div class="left" id="left"></div><div class="right" id="right"></div></div></div></div></div></div>';
+// Manrope inside the sheet only, as the approved prototype has it (owner 5/12, E3); the Weekly underneath keeps Syne + DM Sans
 const FONT = 'https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap';
 const NOT_CONNECTED = 'Ο πίνακας δεν είναι ακόμη συνδεδεμένος με τη βάση: ό,τι κάνεις εδώ δεν γράφεται και παίρνει πίσω.';
 
