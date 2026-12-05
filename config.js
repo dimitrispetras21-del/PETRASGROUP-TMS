@@ -423,8 +423,12 @@ const PERMS = {
 // 110 rollback (a base without 110 refuses the key, bad_input).
 // WN_LOADS (BUILD-PROPOSAL wave 1, docs/national-v5/load-board-2026-11-29): the national load board, a sheet over the
 // Weekly National v5. false until wave 2 connects it to the base; true / 'pilot' only on the owner's word.
+// WN_LOADS_FROM (owner 5/12, E9 «από την ημέρα που ανοίγει»): the first day the board offers what waits, set ONCE, on
+// the day the switch opens (YYYY-MM-DD). Empty = the board does not read and says so: a guessed day would hide or show
+// a week of waiting pallets in silence (principle 1).
 // INTL_GROUP_FORM (owner 15/11): the one international form for a single load and a groupage, with the side panel of
 // loading / delivery order (modules/orders_intl_group.js). false = the form of 8/11 alone, as before (rollback).
+const WN_LOADS_FROM = '';
 const FEATURES = { INTL_GROUP_FORM: true, ORDER_SPLIT: true, GROUP_TILES: true, STOCK_LOTS: true, WI_V2: 'on', WI_PRESENCE: false, WN_V5: 'on', WN_ROAD: 'pilot', WN_COMPOSE: 'pilot', WN_EXPECT: true, WN_LOADS: false };
 // Pilot usernames for FEATURES.WI_V2 === 'pilot' (PLAN §2.1). Empty = nobody.
 const WI_V2_USERS = [];

@@ -143,3 +143,83 @@ function run(seed, STEPS) {
 test('seeded random driver: 60 runs × 300 steps keep every invariant', () => {
   for (let seed = 1; seed <= 60; seed++) { const err = run(seed, 300); assert.equal(err, '', 'seed ' + seed + ': ' + err); }
 });
+
+// wave 2 (BUILD-PROPOSAL §6, owner 5/12): the board opens from the base's read, with its loads, and a fresh read is laid over it
+const BASE = () => ({ kind: 'A', today: '2026-12-07', orders: [
+  ['A', 'ORD-1001', '2026-12-07', [['Larisa', 10, '', '', { db: 11, gone: 0 }], ['Volos', 6, '', '', { db: 12, gone: 2 }]], false, { key: 'A:o1' }],
+  ['A', 'ORD-1002', '2026-12-08', [['Kozani', 8, '', '', { db: 21 }]], true, { key: 'A:o2' }]],
+  frames: [{ key: '501:ANODOS', kind: 'A', day: '2026-12-07', local: false, truck: ['KZH-1234', 'Driver A'], items: [[11, 4, '08:00']] }] });
+function based(data, hooks) { const lb = LoadBoard.create(hooks || {}); lb.load(data || BASE()); return lb; }
+
+test('load with the base: ids ride along, struck pallets and the loads come back as they were', () => {
+  const lb = based();
+  assert.deepEqual(lb.check(), []);
+  const s11 = lb.byDb(11), s12 = lb.byDb(12);
+  assert.equal(lb.placed(s11.id), 4);
+  assert.equal(lb.rest(s11.id), 6);
+  assert.equal(lb.rest(s12.id), 4);      // 6 less the 2 struck
+  assert.equal(lb.S.frames.length, 1);
+  assert.deepEqual(lb.S.frames[0].truck, ['KZH-1234', 'Driver A']);
+  assert.equal(lb.S.frames[0].items[0].h, '08:00');
+  assert.equal(lb.S.orders[1].sent, false);
+  assert.equal(lb.ui.undo.length, 0);
+});
+
+test('load: a load line whose point the read did not bring is said, not dropped in silence', () => {
+  const d = BASE(); d.frames[0].items.push([99, 2, '']);
+  const lb = based(d);
+  assert.equal(lb.S.frames[0].items.length, 1);
+  assert.equal(lb.ui.alerts.length, 1);
+});
+
+test('sync: an outside send, a bigger order, a new order and a new truck land; history untouched', () => {
+  const lb = based();
+  const d = BASE(); d.orders[1][4] = false; d.orders[0][3][0][1] = 12; d.frames[0].truck = ['KZH-9999', 'Driver B'];
+  d.orders.push(['K', 'ORD-1003', '2026-12-09', [['Patra', 5, '', '', { db: 31 }]], true, { key: 'K:o3' }]);
+  lb.sync(d);
+  assert.equal(lb.S.orders[1].sent, true);
+  const s11 = lb.byDb(11); assert.equal(s11.n, 12); assert.equal(s11.was, 10);
+  assert.equal(lb.S.orders.length, 3);
+  assert.deepEqual(lb.S.frames[0].truck, ['KZH-9999', 'Driver B']);
+  assert.equal(lb.ui.undo.length, 0);
+  assert.deepEqual(lb.check(), []);
+});
+
+test('sync: an order that left the read goes when nothing of it is in a load; with pallets still in a load of his it stays, marked and said', () => {
+  let lb = based();
+  const d = BASE(); d.orders.splice(1, 1); lb.sync(d);
+  assert.equal(lb.S.orders.length, 1, 'ORD-1002 had nothing in a load: it goes');
+  assert.equal(lb.ui.alerts.length, 0);
+  // the read drops ORD-1001 while the load (whose write is still his, pending) holds 4 of it: kept, marked, said
+  const q = []; lb = based(BASE(), { write(p, done) { q.push(done); } });
+  const f = lb.S.frames[0]; assert.ok(lb.setLocal(f.id, true));
+  const d2 = BASE(); d2.orders.splice(0, 1); lb.sync(d2);
+  const o1 = lb.S.orders.find((o) => o.full === 'ORD-1001');
+  assert.ok(o1 && !o1.del, 'while his write is on its way, its answer decides: the order stays as it is');
+  q.splice(0).forEach((done) => done(true));
+  lb.sync(d2);
+  assert.ok(o1.del, 'then the next read marks it');
+  assert.equal(lb.ui.alerts.length, 1);
+});
+
+test('sync waits while he carries or types, and never overwrites a fact a write of his still carries', () => {
+  let busy = true; const q = [];
+  const lb = based(BASE(), { busy() { return busy; }, write(p, done) { q.push(done); } });
+  const d = BASE(); d.orders[1][4] = false; lb.sync(d);
+  assert.equal(lb.S.orders[1].sent, false, 'nothing moves under his hand');
+  busy = false; lb.flushExt();
+  assert.equal(lb.S.orders[1].sent, true);
+  // his own unsend is on its way: a read that still says «sent» does not undo it on the screen
+  const o2 = lb.S.orders[1]; assert.ok(lb.unsend(o2.id)); assert.equal(o2.sent, false);
+  lb.sync(d); assert.equal(o2.sent, false);
+  q.splice(0).forEach((done) => done(true));
+});
+
+test('a refused write goes back and says why, in the base\'s own words', () => {
+  const q = [];
+  const lb = based(BASE(), { write(p, done) { q.push(done); } });
+  const o2 = lb.S.orders[1]; assert.ok(lb.send(o2.id));
+  q.splice(0).forEach((done) => done(false, 'Η παραγγελία άλλαξε στον πίνακα από άλλον.'));
+  assert.equal(o2.sent, false);
+  assert.match(lb.ui.alerts[lb.ui.alerts.length - 1], /άλλαξε στον πίνακα από άλλον/);
+});

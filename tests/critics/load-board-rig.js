@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
 const DIR = path.join(ROOT, 'docs/national-v5/load-board-2026-11-29');
-const OUT = path.join(DIR, 'wave1');
+const OUT = path.join(DIR, process.env.LB_RIG_OUT || 'wave1');
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ ' + m); } };
 
@@ -27,7 +27,11 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
   page.on('pageerror', (e) => errs.push(String(e)));
   await page.setContent('<!doctype html><html lang="el"><head><meta charset="utf-8"></head><body style="margin:0;background:#F4F6F9;font-family:system-ui">'
     + '<div id="weekly" style="padding:24px">Εβδομαδιαίο Εθνικών (υποκατάστατο)</div></body></html>');
-  await page.addScriptTag({ content: "var FEATURES = { WN_LOADS: true }; function featureOn(n) { return FEATURES[n] === true; } var WN5L = { CAP: 33 };" });
+  await page.addScriptTag({ content: "var FEATURES = { WN_LOADS: true }; function featureOn(n) { return FEATURES[n] === true; } var WN5L = { CAP: 33 }; var WN_LOADS_FROM = '';"
+    // the base of wave 2a, faked at planFetch (core/plan-api.js): a 121 read, and the send it answers
+    + " window.__calls = []; window.__read = null; async function planFetch(m, p, o) { window.__calls.push([m, p, o && o.body]); if (m === 'GET') return JSON.parse(JSON.stringify(window.__read));"
+    + " if (o.body.order_id === 9) { const e = new Error('Η παραγγελία άλλαξε στον πίνακα από άλλον — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε'); e.kind = 'refusal'; throw e; } return { ok: true }; }"
+    + " var PlanApi = { isDesigned: (e) => !!e && e.kind === 'refusal' };" });
   await page.addScriptTag({ path: path.join(ROOT, 'core/load-board.js') });
   await page.addScriptTag({ path: path.join(ROOT, 'tests/fixtures/load-board-scenarios.js') });
   await page.addScriptTag({ path: path.join(ROOT, 'modules/wn5_loads.js') });
@@ -81,10 +85,35 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
   // close
   await host.locator('[data-close]').click(); await page.waitForTimeout(200);
   ok(!(await st()).open, 'the × closes the sheet');
-  // without a base: honest
+  // the real adapter (wave 2a): without the day it starts from, it does not read, and says so
   await page.evaluate(() => { window.__LB_ADAPTER = null; return WN5Loads.open(); }); await page.waitForTimeout(300);
-  ok(/δεν είναι ακόμη συνδεδεμένος/.test((await st()).msg), 'without a base the sheet says it is not connected');
-  await page.screenshot({ path: path.join(OUT, 'built-5-not-connected.png') });
+  ok(/από ποια ημέρα ξεκινά/.test((await st()).msg) && (await page.evaluate(() => window.__calls.length)) === 0, 'without WN_LOADS_FROM the sheet does not read and says why');
+  await page.screenshot({ path: path.join(OUT, 'built-5-no-from.png') });
+  await page.evaluate(() => WN5Loads.close());
+  // with it: the 121 read becomes the sheet, its board load included; a send goes to the base with what he saw
+  await page.evaluate(() => {
+    WN_LOADS_FROM = '2026-12-07';
+    window.__read = { from: '2026-12-07', today: '2026-12-07', points: [
+      { shipment_id: 11, side: 'ANODOS', order_id: 5, nat_order_id: null, reference: 'ORD-1005', client: 'Client A', day: '2026-12-07', place: 'Larisa', n: 10, waiting: 6, not_there: 0, on_loads: 4, sent: true },
+      { shipment_id: 12, side: 'ANODOS', order_id: 6, nat_order_id: null, reference: 'ORD-1006', client: 'Client B', day: '2026-12-08', place: 'Volos', n: 8, waiting: 8, not_there: 0, on_loads: 0, sent: false },
+      { shipment_id: 13, side: 'ANODOS', order_id: 9, nat_order_id: null, reference: 'ORD-1009', client: 'Client C', day: '2026-12-08', place: 'Kozani', n: 5, waiting: 5, not_there: 0, on_loads: 0, sent: false }],
+      loads: [{ rt_id: 501, side: 'ANODOS', local: false, truck: 'KZH-1234', driver: 'Driver A', day: '2026-12-07', lines: [{ shipment_id: 11, pallets: 4, hour: '08:00' }] }] };
+    return WN5Loads.open(); });
+  await page.waitForTimeout(400);
+  s = await st();
+  ok((await page.evaluate(() => window.__calls[0][1])) === '/plan/loads?from=2026-12-07', 'it reads GET /plan/loads from the day it starts');
+  ok(s.frames === 1 && s.wA === 6, 'the board load and what waits come from the read (loads ' + s.frames + ', waits ' + s.wA + ')');
+  const sent = await page.evaluate(async () => { const B = WN5Loads.board, o = B.S.orders.find((x) => x.full === 'ORD-1006'); B.send(o.id); await new Promise((r) => setTimeout(r, 300));
+    return window.__calls.filter((c) => c[0] === 'POST').map((c) => [c[1], c[2]]); });
+  ok(JSON.stringify(sent) === JSON.stringify([['/plan/loads/send', { order_id: 6, sent: true, expect: false }]]), 'a send is one POST /plan/loads/send with what he saw: ' + JSON.stringify(sent));
+  ok((await page.evaluate(() => window.__calls.filter((c) => c[0] === 'GET').length)) === 2, 'after his write the board reads the base again');
+  const refused = await page.evaluate(async () => { const B = WN5Loads.board, o = B.S.orders.find((x) => x.full === 'ORD-1009'); B.send(o.id); await new Promise((r) => setTimeout(r, 300));
+    return { sent: o.sent, alert: B.ui.alerts.join(' ') }; });
+  ok(!refused.sent && /άλλαξε στον πίνακα από άλλον/.test(refused.alert), 'a send the base refuses goes back and says the base\'s words');
+  const placed = await page.evaluate(async () => { const B = WN5Loads.board, sh = B.byDb(11), n0 = B.ui.alerts.length; B.put([sh.id], { day: '2026-12-08' }); await new Promise((r) => setTimeout(r, 100));
+    return { frames: B.S.frames.length, alert: B.ui.alerts.slice(n0).join(' ') }; });
+  ok(placed.frames === 1 && /δεν γράφονται ακόμη/.test(placed.alert), 'a placement goes back until wave 2b, and says so');
+  await page.screenshot({ path: path.join(OUT, 'built-6-real-read.png') });
   // the flag closed: no door, open() does nothing
   ok(await page.evaluate(async () => { FEATURES.WN_LOADS = false; WN5Loads.close(); return !WN5Loads.on() && (await WN5Loads.open()) === false; }), 'flag closed: WN5Loads.on() is false and open() does nothing');
   ok(errs.length === 0, 'no error in the console' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
