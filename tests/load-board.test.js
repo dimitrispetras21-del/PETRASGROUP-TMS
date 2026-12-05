@@ -223,3 +223,29 @@ test('a refused write goes back and says why, in the base\'s own words', () => {
   assert.equal(o2.sent, false);
   assert.match(lb.ui.alerts[lb.ui.alerts.length - 1], /άλλαξε στον πίνακα από άλλον/);
 });
+
+test('a step back is a write of its own (after → before); refused, the act returns and it is said', () => {
+  const q = [];
+  const lb = based(BASE(), { write(p, done) { q.push([p, done]); } });
+  const o2 = lb.S.orders[1]; assert.ok(lb.send(o2.id)); q.shift()[1](true);
+  lb.undo();
+  assert.equal(o2.sent, false);
+  assert.equal(q.length, 1, 'the undo went to the base');
+  const [p, done] = q.shift();
+  assert.deepEqual([p.b['T:' + o2.id], p.a['T:' + o2.id]], ['1', '0'], 'it carries what the screen showed before it');
+  done(false, 'Η παραγγελία άλλαξε στον πίνακα από άλλον.');
+  assert.equal(o2.sent, true, 'the base kept the send: the screen says so');
+  assert.equal(lb.ui.undo.length, 1); assert.equal(lb.ui.redo.length, 0); assert.equal(lb.ui.moves, 1);
+  assert.match(lb.ui.alerts[lb.ui.alerts.length - 1], /αναίρεση/);
+  lb.redo(); assert.equal(q.length, 0, 'nothing to bring forward'); lb.undo(); q.shift()[1](true);
+  assert.equal(o2.sent, false); assert.equal(lb.ui.redo.length, 1);
+});
+
+test('sync: pallets that left for a Weekly truck change the count, not «the order changed»', () => {
+  const d0 = BASE(); d0.orders[0][3][0][4].tot = 10;
+  const lb = based(d0);
+  const d = BASE(); d.orders[0][3][0][4].tot = 10; d.orders[0][3][0][1] = 7; lb.sync(d);
+  const s11 = lb.byDb(11); assert.equal(s11.n, 7); assert.equal(s11.was, 0);
+  const d2 = BASE(); d2.orders[0][3][0][4].tot = 12; d2.orders[0][3][0][1] = 9; lb.sync(d2);
+  assert.equal(s11.was, 7, 'the order itself grew: said');
+});

@@ -59,7 +59,7 @@ function create(hooks) {
   /* an order carries its whole reference; `ref` is the end of it (the last four), the way he writes it on every line of his sheet */
   /* the base's own ids ride along, never shown (wave 2): an order's `db` = its key in the read, a shipment's `db` = its point id. A point the
      dispatcher struck out comes with its count (`gone`), so the board opens exactly as he left it */
-  function makeShip(x) { const m = x[4] || {}; return { id: nid('s'), place: x[0], n: x[1], from: x[2] || '', arr: x[3] || '', was: 0, gone: m.gone || 0, db: m.db == null ? null : m.db }; }
+  function makeShip(x) { const m = x[4] || {}; return { id: nid('s'), place: x[0], n: x[1], from: x[2] || '', arr: x[3] || '', was: 0, gone: m.gone || 0, db: m.db == null ? null : m.db, tot: m.tot }; }
   function makeOrder(kind, full, day, ships, off, db) { const ref = String(full).slice(-4);
     return { id: nid('o'), kind: kind, full: String(full), ref: ref, day: day, sent: !off, col: S.orders.filter((o) => o.kind === kind).length % PAL.length,
       ships: ships.map(makeShip), db: db || null }; }
@@ -139,7 +139,7 @@ function create(hooks) {
     ui.undo.push(p); ui.redo = []; ui.moves++; say(ui.note, true); ui.note = ''; write(p); H.render(); return true; }
   /* every act is a write to the base. It is on the screen at once; if the base says no, back() */
   function write(p) { const my = ui; p.t0 = Date.now(); ui.pending.push(p);
-    H.write(p, (ok, why) => { if (ui !== my) return; const i = ui.pending.indexOf(p); if (i >= 0) ui.pending.splice(i, 1); if (!ok && !p.dead) back(p, why); H.status(); flushExt(); }); }
+    H.write(p, (ok, why) => { if (ui !== my) return; const i = ui.pending.indexOf(p); if (i >= 0) ui.pending.splice(i, 1); if (!ok && !p.dead) { if (p.src) stepBack(p, why); else back(p, why); } H.status(); flushExt(); }); }
   /* the base said no to one act: that act goes back, and with it only the later acts that were built on it (same frame, same shipment). Everything
      else he did in the meantime stays; what he is carrying or typing stays in his hand; and the board names all that went back */
   function back(p, why) { const i = ui.undo.indexOf(p), t = {}; let went = [], out = []; for (const k in p.t) t[k] = 1;
@@ -156,8 +156,18 @@ function create(hooks) {
   /* a step back or forward gives him his own earlier work. If an order shrank in the meantime that may be more than it now has: it is not refused, it is said */
   function stepped(o0, went) { const o1 = overs(), names = []; for (const k in o1) if (o1[k] > (o0[k] || 0)) names.push(nameOf(k) + ' (' + o1[k] + ' παραπάνω)');
     say((went || []).concat(names.length ? ['Στο μεταξύ η παραγγελία μίκρυνε: τα φορτία έχουν τώρα περισσότερες από όσες λέει. ' + names.join(' · ') + '.'] : []).join(' '), true); }
-  function undo() { const p = ui.undo.pop(); if (!p) return; const o0 = overs(), went = apply(p.b); keep(p); ui.redo.push(p); S.kind = p.k; ui.moves--; stepped(o0, went); H.render(); }
-  function redo() { const p = ui.redo.pop(); if (!p) return; const o0 = overs(), went = apply(p.a); keep(p); ui.undo.push(p); S.kind = p.k; ui.moves++; stepped(o0, went); H.render(); }
+  /* a step back or forward is a write of its own (BUILD-PROPOSAL §4: «the undo sends after → before»): the screen moves at once, the base is told
+     what changed and what the screen showed before it. Without the write the base would keep the act and the next read would bring it back */
+  function undo() { const p = ui.undo.pop(); if (!p) return; const o0 = overs(), went = apply(p.b); keep(p); ui.redo.push(p); S.kind = p.k; ui.moves--; stepped(o0, went); step(p, false); H.render(); }
+  function redo() { const p = ui.redo.pop(); if (!p) return; const o0 = overs(), went = apply(p.a); keep(p); ui.undo.push(p); S.kind = p.k; ui.moves++; stepped(o0, went); step(p, true); H.render(); }
+  function step(p, fwd) { write({ b: fwd ? p.b : p.a, a: fwd ? p.a : p.b, t: p.t, k: p.k, l: (fwd ? 'ξανά: ' : 'αναίρεση: ') + (p.l || ''), src: p, fwd: fwd }); }
+  /* the base said no to a step. While that act is still where the step left it (top of its stack), it simply goes back: the screen shows what the
+     base holds and the act returns to the stack it came from. If he has done more since, putting it back would break the history he built on top
+     of it: nothing on the screen moves, it is said, and the next read of the base (wn5_loads, after every write) shows what the base kept */
+  function stepBack(q, why) { const p = q.src, from = q.fwd ? ui.undo : ui.redo, to = q.fwd ? ui.redo : ui.undo, top = from.length && from[from.length - 1] === p;
+    let went = [];
+    if (top) { from.pop(); to.push(p); went = apply(q.b); keep(p); ui.moves += q.fwd ? -1 : 1; S.kind = p.k; }
+    ui.alerts.push('Δεν γράφτηκε: ' + q.l + '.' + (top ? ' Γύρισε όπως ήταν.' : ' Ο πίνακας ξαναδιαβάζει τη βάση.') + (why ? ' ' + why : '') + (went.length ? ' ' + went.join(' ') : '')); H.redraw(); }
   function nameOf(id) { const q = find(id); return q ? q.s.place + ' -' + q.o.ref : ''; }
   /* into a frame: more of a shipment that is already there adds to its line; otherwise a new line, where he dropped it (or at the end).
      An hour he noted travels with its line; it never replaces one that is already there */
@@ -305,14 +315,17 @@ function create(hooks) {
         if (!sh) { o.ships.push(makeShip(x)); return; }
         sh.place = x[0]; sh.from = x[2] || ''; sh.arr = x[3] || '';
         if (pend['S:' + sh.id] || pend['G:' + sh.id]) return;
-        if (x[1] !== sh.n) { sh.was = sh.was || sh.n; sh.n = x[1]; if (sh.n === sh.was) sh.was = 0; }
+        // «the order changed» only when the order's own pallets did (tot): pallets the Weekly put on a truck leave the board's count without
+        // the order changing, and the board must not say it did
+        if (x[1] !== sh.n) { if (m.tot != null && m.tot === sh.tot) sh.was = 0; else { sh.was = sh.was || sh.n; } sh.n = x[1]; if (sh.n === sh.was) sh.was = 0; }
+        sh.tot = m.tot;
         sh.gone = m.gone || 0; });
       o.ships = o.ships.filter((sh) => sh.db == null || seenS[sh.db] || placed(sh.id) > 0 || pend['S:' + sh.id]); });
     S.orders = S.orders.filter((o) => { if (!o.db || seenO[o.db.key] || o.del) return true;
       if (pend['T:' + o.id] || o.ships.some((sh) => pend['S:' + sh.id])) return true;
       const n = o.ships.reduce((a, sh) => a + placed(sh.id), 0); o.ships.forEach((sh) => { delete ui.sel[sh.id]; if (ui.cur === sh.id) ui.cur = null; });
       if (!n) return false;
-      o.del = true; ui.alerts.push('Η παραγγελία ' + o.full + ' δεν είναι πια στον πίνακα. ' + (n === 1 ? 'Μία παλέτα της μένει' : n + ' παλέτες της μένουν') + ' στα φορτία σου: οι γραμμές της έχουν το «!».'); return true; });
+      o.del = true; ui.alerts.push('Η παραγγελία ' + ((o.db && o.db.name) || o.full) + ' δεν είναι πια στον πίνακα. ' + (n === 1 ? 'Μία παλέτα της μένει' : n + ' παλέτες της μένουν') + ' στα φορτία σου: οι γραμμές της έχουν το «!».'); return true; });
     (data.frames || []).forEach((fr) => { seenF[fr.key] = 1; const f = S.frames.filter((x) => x.db === fr.key)[0];
       if (!f) { S.frames.push(makeFrame(fr, lost)); return; }
       if (pend['F:' + f.id]) return;

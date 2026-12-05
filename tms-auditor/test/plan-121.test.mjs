@@ -168,6 +168,7 @@ test('121 on the production-shaped copy (5/12): before, dry run, GO, the read, t
     const l = r.loads[0];
     assert.deepStrictEqual([N(l.rt_id), l.side, l.day, l.local, l.truck, l.lines.length], [rt, 'ANODOS', '2026-12-07', false, null, 1]);
     assert.deepStrictEqual([N(l.lines[0].shipment_id), N(l.lines[0].pallets), l.lines[0].hour], [ship, 10, null]);
+    assert.strictEqual(N(l.other), 0);
     await db.exec('SAVEPOINT s');
     assert.match(await errSend(db, { nat_order_id: a, sent: false, expect: true }) ?? '', /board_in_use:/);
     await db.exec('ROLLBACK TO SAVEPOINT s');
@@ -179,6 +180,39 @@ test('121 on the production-shaped copy (5/12): before, dry run, GO, the read, t
     // a cancelled trip is no load
     await db.query(`UPDATE ct_round_trips SET status = 'cancelled' WHERE id = $1`, [rt]);
     assert.deepStrictEqual((await loads(db, '2026-12-07')).loads, []);
+  }));
+
+  await t.test('a point added to a sent order is marked by the next send of it (expect true); the rest stay as they were', () => scenario(db, async () => {
+    const a = N((await one(db, `SELECT t121_order('A', '2026-12-07', 10) AS id`)).id);
+    const first = N((await one(db, 'SELECT t121_ship($1) AS s', [a])).s);
+    await send(db, { nat_order_id: a, sent: true, expect: false });
+    const at0 = (await one(db, 'SELECT board_at FROM shipments WHERE id = $1', [first])).board_at;
+    // the point and its piece in ONE statement: the pieces-sum rule (071) is checked at its end
+    const added = N((await one(db, `WITH s AS (INSERT INTO shipments (nat_order_id, origin_location_id, dest_location_id, pallets, load_from,
+        load_to, deliver_from, deliver_to, created_by)
+      SELECT nat_order_id, origin_location_id, dest_location_id, 3, load_from, load_to, deliver_from, deliver_to, 'test:121'
+        FROM shipments WHERE id = $1 RETURNING id), p AS (INSERT INTO shipment_pieces (shipment_id, pallets, created_by)
+      SELECT id, 3, 'test:121' FROM s) SELECT id FROM s`, [first])).id);
+    assert.strictEqual(pointOf(await loads(db, '2026-12-07'), added).sent, false);
+    const ans = await send(db, { nat_order_id: a, sent: true, expect: true });
+    assert.deepStrictEqual([ans.already, ans.sent], [false, true]);
+    assert.strictEqual(pointOf(await loads(db, '2026-12-07'), added).sent, true);
+    assert.deepStrictEqual((await one(db, 'SELECT board_at FROM shipments WHERE id = $1', [first])).board_at, at0, 'the first point keeps its mark');
+    assert.strictEqual((await send(db, { nat_order_id: a, sent: true, expect: true })).already, true);
+  }));
+
+  await t.test('a board load counts only the points of its own side; what it carries of the other side is "other", never a line', () => scenario(db, async () => {
+    const a = N((await one(db, `SELECT t121_order('A', '2026-12-07', 10) AS id`)).id);
+    const err = await errorOf(db, `SELECT t121_put(t121_piece($1), '{"trip_type":"OWNED","later":true}'::jsonb, 'KATHODOS')`, [a]);
+    if (err) { t.diagnostic('plan_put_pieces refuses an ANODOS point on KATHODOS stops: ' + err); return; }
+    const rt = N((await one(db, `SELECT max(rt_id) AS id FROM piece_legs WHERE piece_id = t121_piece($1)`, [a])).id);
+    await db.query(`INSERT INTO plan_board_loads (rt_id, side, created_by) VALUES ($1, 'KATHODOS', 'test:121')`, [rt]);
+    const r = await loads(db, '2026-12-07');
+    const l = r.loads.find((x) => N(x.rt_id) === rt);
+    assert.deepStrictEqual([l.side, l.lines.length, N(l.other)], ['KATHODOS', 0, 10]);
+    const ship = N((await one(db, 'SELECT t121_ship($1) AS s', [a])).s);
+    const p = pointOf(r, ship);
+    assert.ok(!p || N(p.on_loads) === 0, 'the ANODOS point does not count a KATHODOS load as its own');
   }));
 
   await t.test('refused in words: unknown key, both ids or none, no expect, no side, the role; the base pairs behind them', () => scenario(db, async () => {

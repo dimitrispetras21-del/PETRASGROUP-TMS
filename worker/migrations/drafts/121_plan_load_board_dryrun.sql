@@ -107,96 +107,107 @@ begin
   -- KATHODOS the due day (the order of today's Weekly, owner 8/11). Its place: where the truck stops for it.
   -- n = what the board can work with: what waits + what is struck out + what is on board loads. What a Weekly truck
   -- carries (or delivered) is not the board's, so it never reads as waiting here (elsewhere = pallets - n).
-  return jsonb_build_object(
-    'from', p_from, 'today', v_today,
-    'points', coalesce((
-      with pt as (
-        select vs.shipment_id, vs.kind, vs.order_id, vs.nat_order_id, vs.reference, vs.client_id, vs.pallets,
-               case vs.kind when 'vs_export' then 'ANODOS' when 'vs_import' then 'KATHODOS'
-                    else plan_h_dir_side(nor.direction) end as side,
-               vs.nat_ready_day, vs.nat_due_day, vs.nat_from_location_id, vs.nat_to_location_id,
-               sh.board_at, sh.board_by
-          from v_shipments vs
-          join shipments sh on sh.id = vs.shipment_id
-          left join national_orders nor on nor.id = vs.nat_order_id
-         where vs.live
-      ), ws as (
-        -- v_piece_state is recursive (071): read ONCE for every point, never once per point
-        select ps.shipment_id,
-               sum(ps.pallets) filter (where sp.not_there_at is null) as waiting,
-               sum(ps.pallets) filter (where sp.not_there_at is not null) as not_there
-          from v_piece_state ps join shipment_pieces sp on sp.id = ps.piece_id
-         where ps.waiting
-         group by ps.shipment_id
-      ), ol as (
-        select sp.shipment_id, sum(sp.pallets) as on_loads
-          from piece_legs l
-          join shipment_pieces sp on sp.id = l.piece_id and sp.deleted_at is null
-          join rt_stops ps on ps.id = l.pickup_stop_id
-          join plan_board_loads bl on bl.rt_id = l.rt_id and bl.side = ps.side
-          join ct_round_trips r on r.id = l.rt_id and r.status <> 'cancelled'
-         where l.deleted_at is null
-         group by sp.shipment_id
-      ), pc as (
-        select pt.*, case pt.side when 'ANODOS' then pt.nat_ready_day else pt.nat_due_day end as day,
-               case pt.side when 'ANODOS' then pt.nat_from_location_id else pt.nat_to_location_id end as location_id,
-               coalesce(ws.waiting, 0) as waiting, coalesce(ws.not_there, 0) as not_there, coalesce(ol.on_loads, 0) as on_loads
-          from pt
-          left join ws on ws.shipment_id = pt.shipment_id
-          left join ol on ol.shipment_id = pt.shipment_id
-         where pt.side is not null
-      )
-      select jsonb_agg(jsonb_build_object(
-               'shipment_id', pc.shipment_id, 'kind', pc.kind, 'side', pc.side, 'order_id', pc.order_id,
-               'nat_order_id', pc.nat_order_id, 'reference', pc.reference, 'client_id', pc.client_id,
-               'client', cl.company_name, 'day', pc.day, 'location_id', pc.location_id, 'place', lo.name,
-               'pallets', pc.pallets, 'n', pc.waiting + pc.not_there + pc.on_loads, 'waiting', pc.waiting,
-               'not_there', pc.not_there, 'on_loads', pc.on_loads, 'sent', pc.board_at is not null,
-               'board_at', pc.board_at, 'board_by', pc.board_by)
-             order by pc.side, pc.day nulls last, pc.reference, pc.shipment_id)
-        from pc
-        left join clients cl on cl.id = pc.client_id
-        left join locations lo on lo.id = pc.location_id
-       where pc.on_loads > 0 or ((pc.waiting + pc.not_there) > 0 and coalesce(pc.day, p_from) >= p_from)), '[]'::jsonb),
-    'loads', coalesce((
-      select jsonb_agg(x.j order by x.day nulls last, x.rt_id, x.side)
-        from (select bl.rt_id, bl.side, d.day,
-                     jsonb_build_object(
-                       'rt_id', bl.rt_id, 'side', bl.side, 'local', bl.local, 'trip_type', r.trip_type,
-                       'truck_id', r.truck_id, 'truck', tr.license_plate, 'driver_id', r.driver_id, 'driver', dv.full_name,
-                       'partner_id', r.partner_id, 'partner', pa.company_name, 'partner_plates', r.partner_plates,
-                       'partner_driver', r.partner_driver, 'day', d.day,
-                       -- one line per point, in the order of its stop on this side (the user's order once 122 writes it)
-                       'lines', coalesce((
-                         select jsonb_agg(jsonb_build_object('shipment_id', q.shipment_id, 'pallets', q.pallets,
-                                                             'hour', q.hour) order by q.seq, q.shipment_id)
-                           from (select sp.shipment_id, sum(sp.pallets) as pallets, max(l.hour_note) as hour,
-                                        min(coalesce(st.user_seq, st.seq)) as seq
-                                   from piece_legs l
-                                   join shipment_pieces sp on sp.id = l.piece_id and sp.deleted_at is null
-                                   join rt_stops pk on pk.id = l.pickup_stop_id and pk.side = bl.side
-                                   join rt_stops st on st.id = case bl.side when 'ANODOS' then l.pickup_stop_id
-                                                                            else l.drop_stop_id end
-                                  where l.rt_id = bl.rt_id and l.deleted_at is null
-                                  group by sp.shipment_id) q), '[]'::jsonb)) as j
-                from plan_board_loads bl
-                join ct_round_trips r on r.id = bl.rt_id and r.status <> 'cancelled'
-                -- the day of a load = the Athens day of its first stop on this side; an empty load (it keeps its truck,
-                -- section 3b) the trip's first day
-                cross join lateral (select coalesce((select (min(s.planned_from) at time zone 'Europe/Athens')::date
-                                                       from rt_stops s
-                                                      where s.rt_id = bl.rt_id and s.side = bl.side and s.deleted_at is null),
-                                                    r.date_start) as day) d
-                left join trucks tr on tr.id = r.truck_id
-                left join drivers dv on dv.id = r.driver_id
-                left join partners pa on pa.id = r.partner_id) x), '[]'::jsonb));
+  -- ONE set of points (pt) for both halves of the answer: a load's line counts only for a point of the load's own side
+  -- (a line of one side cannot sit in a load of the other on the screen); what a load carries of the other side, or of
+  -- a point no longer live, is counted apart as "other", so the screen can say it instead of hiding it (principle 1).
+  return (
+    with pt as (
+      select vs.shipment_id, vs.kind, vs.order_id, vs.nat_order_id, vs.reference, vs.client_id, vs.pallets,
+             case vs.kind when 'vs_export' then 'ANODOS' when 'vs_import' then 'KATHODOS'
+                  else plan_h_dir_side(nor.direction) end as side,
+             vs.nat_ready_day, vs.nat_due_day, vs.nat_from_location_id, vs.nat_to_location_id,
+             sh.board_at, sh.board_by
+        from v_shipments vs
+        join shipments sh on sh.id = vs.shipment_id
+        left join national_orders nor on nor.id = vs.nat_order_id
+       where vs.live
+    ), bleg as (
+      -- every live leg on a live board load, with the side of its load and the side of its point (null: not live)
+      select l.rt_id, bl.side as load_side, pt.side as point_side, sp.shipment_id, sp.pallets, l.hour_note,
+             l.pickup_stop_id, l.drop_stop_id
+        from piece_legs l
+        join shipment_pieces sp on sp.id = l.piece_id and sp.deleted_at is null
+        join rt_stops ps on ps.id = l.pickup_stop_id
+        join plan_board_loads bl on bl.rt_id = l.rt_id and bl.side = ps.side
+        join ct_round_trips r on r.id = l.rt_id and r.status <> 'cancelled'
+        left join pt on pt.shipment_id = sp.shipment_id
+       where l.deleted_at is null
+    ), ws as (
+      -- v_piece_state is recursive (071): read ONCE for every point, never once per point
+      select ps.shipment_id,
+             sum(ps.pallets) filter (where sp.not_there_at is null) as waiting,
+             sum(ps.pallets) filter (where sp.not_there_at is not null) as not_there
+        from v_piece_state ps join shipment_pieces sp on sp.id = ps.piece_id
+       where ps.waiting
+       group by ps.shipment_id
+    ), ol as (
+      select b.shipment_id, sum(b.pallets) as on_loads
+        from bleg b where b.point_side = b.load_side
+       group by b.shipment_id
+    ), pc as (
+      select pt.*, case pt.side when 'ANODOS' then pt.nat_ready_day else pt.nat_due_day end as day,
+             case pt.side when 'ANODOS' then pt.nat_from_location_id else pt.nat_to_location_id end as location_id,
+             coalesce(ws.waiting, 0) as waiting, coalesce(ws.not_there, 0) as not_there, coalesce(ol.on_loads, 0) as on_loads
+        from pt
+        left join ws on ws.shipment_id = pt.shipment_id
+        left join ol on ol.shipment_id = pt.shipment_id
+       where pt.side is not null
+    )
+    select jsonb_build_object(
+      'from', p_from, 'today', v_today,
+      'points', coalesce((
+        select jsonb_agg(jsonb_build_object(
+                 'shipment_id', pc.shipment_id, 'kind', pc.kind, 'side', pc.side, 'order_id', pc.order_id,
+                 'nat_order_id', pc.nat_order_id, 'reference', pc.reference, 'client_id', pc.client_id,
+                 'client', cl.company_name, 'day', pc.day, 'location_id', pc.location_id, 'place', lo.name,
+                 'pallets', pc.pallets, 'n', pc.waiting + pc.not_there + pc.on_loads, 'waiting', pc.waiting,
+                 'not_there', pc.not_there, 'on_loads', pc.on_loads, 'sent', pc.board_at is not null,
+                 'board_at', pc.board_at, 'board_by', pc.board_by)
+               order by pc.side, pc.day nulls last, pc.reference, pc.shipment_id)
+          from pc
+          left join clients cl on cl.id = pc.client_id
+          left join locations lo on lo.id = pc.location_id
+         where pc.on_loads > 0 or ((pc.waiting + pc.not_there) > 0 and coalesce(pc.day, p_from) >= p_from)), '[]'::jsonb),
+      'loads', coalesce((
+        select jsonb_agg(x.j order by x.day nulls last, x.rt_id, x.side)
+          from (select bl.rt_id, bl.side, d.day,
+                       jsonb_build_object(
+                         'rt_id', bl.rt_id, 'side', bl.side, 'local', bl.local, 'trip_type', r.trip_type,
+                         'truck_id', r.truck_id, 'truck', tr.license_plate, 'driver_id', r.driver_id, 'driver', dv.full_name,
+                         'partner_id', r.partner_id, 'partner', pa.company_name, 'partner_plates', r.partner_plates,
+                         'partner_driver', r.partner_driver, 'day', d.day,
+                         -- one line per point of this side, in the order of its stop (the user's order once 122 writes it)
+                         'lines', coalesce((
+                           select jsonb_agg(jsonb_build_object('shipment_id', q.shipment_id, 'pallets', q.pallets,
+                                                               'hour', q.hour) order by q.seq, q.shipment_id)
+                             from (select b.shipment_id, sum(b.pallets) as pallets, max(b.hour_note) as hour,
+                                          min(coalesce(st.user_seq, st.seq)) as seq
+                                     from bleg b
+                                     join rt_stops st on st.id = case bl.side when 'ANODOS' then b.pickup_stop_id
+                                                                              else b.drop_stop_id end
+                                    where b.rt_id = bl.rt_id and b.load_side = bl.side and b.point_side = bl.side
+                                    group by b.shipment_id) q), '[]'::jsonb),
+                         'other', (select coalesce(sum(b.pallets), 0) from bleg b
+                                    where b.rt_id = bl.rt_id and b.load_side = bl.side
+                                      and b.point_side is distinct from bl.side)) as j
+                  from plan_board_loads bl
+                  join ct_round_trips r on r.id = bl.rt_id and r.status <> 'cancelled'
+                  -- the day of a load = the Athens day of its first stop on this side; an empty load (it keeps its truck,
+                  -- section 3b) the trip's first day
+                  cross join lateral (select coalesce((select (min(s.planned_from) at time zone 'Europe/Athens')::date
+                                                         from rt_stops s
+                                                        where s.rt_id = bl.rt_id and s.side = bl.side and s.deleted_at is null),
+                                                      r.date_start) as day) d
+                  left join trucks tr on tr.id = r.truck_id
+                  left join drivers dv on dv.id = r.driver_id
+                  left join partners pa on pa.id = r.partner_id) x), '[]'::jsonb)));
 end
 $f$;
 
   CREATE FUNCTION public.plan_board_send(p jsonb, p_actor text, p_role text) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $f$
 declare
-  v_order bigint; v_nat bigint; v_sent boolean; v_expect boolean; v_now boolean; v_at timestamptz;
+  v_order bigint; v_nat bigint; v_sent boolean; v_expect boolean; v_now boolean; v_all boolean; v_at timestamptz;
   v_ids bigint[]; v_k int; s record;
 begin
   perform plan_h_ctx(p_actor, p_role);
@@ -225,14 +236,16 @@ begin
      and (vs.kind in ('vs_export', 'vs_import') or plan_h_dir_side(nor.direction) is not null);
   if v_ids is null then perform plan_h_raise('board_no_points', coalesce(v_order, v_nat)::text); end if;
   perform 1 from shipments where id = any (v_ids) order by id for no key update;
-  -- the order is on the board when any of its points is (a point added to the order later follows at the next send)
-  select bool_or(board_at is not null), max(board_at) into v_now, v_at from shipments where id = any (v_ids);
+  -- the order is on the board when any of its points is. A point added to it later is marked by the next send of the
+  -- order (expect true, sent true): only the points not yet marked are written
+  select bool_or(board_at is not null), bool_and(board_at is not null), max(board_at) into v_now, v_all, v_at
+    from shipments where id = any (v_ids);
   if v_now is distinct from v_expect then
     -- ASCII only in the detail (072 plan_h_raise): the Worker words it; the time says when it was sent, if it was
     perform plan_h_raise('board_changed', coalesce(v_order, v_nat)::text || ':'
                          || coalesce(to_char(v_at at time zone 'Europe/Athens', 'YYYY-MM-DD"T"HH24:MI'), 'out'));
   end if;
-  if v_now = v_sent then
+  if (v_sent and v_all) or (not v_sent and not v_now) then
     return jsonb_build_object('ok', true, 'op', 'plan_board_send', 'dry_run', false, 'already', true, 'sent', v_sent,
                               'ids', jsonb_build_object('shipment_ids', to_jsonb(v_ids)), 'warnings', '[]'::jsonb,
                               'notice_ids', '[]'::jsonb);

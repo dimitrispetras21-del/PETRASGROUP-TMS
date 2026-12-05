@@ -255,6 +255,7 @@ const FONT = 'https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;
 const NO_FROM = 'Δεν έχει οριστεί από ποια ημέρα ξεκινά ο πίνακας. Πες το στον Δημήτρη.';
 const NOT_YET = 'Τα φορτία δεν γράφονται ακόμη στη βάση: προς το παρόν γράφεται μόνο το «στον πίνακα».';
 const LOAD_FAILED = 'Τα φορτία δεν φόρτωσαν. Δοκίμασε ξανά σε λίγο.';
+const UNSURE = 'Δεν ήρθε απάντηση από τη βάση για μια κίνηση: ο πίνακας την ξαναδιαβάζει και δείχνει ό,τι κράτησε.';
 const STALE = 'Ο πίνακας δεν ανανεώνεται από τη βάση αυτή τη στιγμή: ό,τι βλέπεις μπορεί να έχει αλλάξει. Δοκιμάζει ξανά μόνος του.';
 
 const PAL = LoadBoard.PAL, dShort = LoadBoard.dShort, dLong = LoadBoard.dLong, dAdd = LoadBoard.dAdd, pals = LoadBoard.pals, hourOf = LoadBoard.hourOf;
@@ -285,18 +286,25 @@ function toData(ans) {
     const kind = SIDE[p.side]; if (!kind || !(p.n >= 1)) return;
     const key = kind + ':' + (p.order_id != null ? 'o' + p.order_id : 'n' + p.nat_order_id);
     let r = by[key];
-    if (!r) { r = by[key] = [kind, p.reference || p.client || '', p.day || ans.from, [], true, { key: key, order_id: p.order_id, nat_order_id: p.nat_order_id }]; rows.push(r); }
+    // name: the order in plain words for what the board says about it (CLAUDE.md, messages without codes), never its reference
+    if (!r) { r = by[key] = [kind, p.reference || p.client || '', p.day || ans.from, [], true, { key: key, order_id: p.order_id, nat_order_id: p.nat_order_id, client: p.client || '', places: [] }]; rows.push(r); }
     if (p.day && p.day < r[2]) r[2] = p.day;
     if (p.sent) r[4] = false;
-    r[3].push([p.place || '', p.n, '', '', { db: p.shipment_id, gone: p.not_there || 0 }]);
+    if (p.place && r[5].places.indexOf(p.place) < 0) r[5].places.push(p.place);
+    // tot = the point's own pallets: when only n moves (pallets went on a Weekly truck) the order did not change
+    r[3].push([p.place || '', p.n, '', '', { db: p.shipment_id, gone: p.not_there || 0, tot: p.pallets }]);
   });
+  rows.forEach(function (r) { const m = r[5], pr = typeof PlainRef !== 'undefined' ? PlainRef : null, pl = m.places.join(', ');
+    m.name = pr ? pr.order(r[0] === 'A' ? { client: m.client, from: pl, day: r[2] } : { client: m.client, to: pl, day: r[2] }) : (m.client || pl); delete m.places; });
+  // what a board load carries of the other side is not drawn (a line of one side cannot sit in a load of the other); never hidden in silence
+  const other = (ans.loads || []).reduce(function (t, l) { return t + (l.other || 0); }, 0);
   const frames = (ans.loads || []).filter(function (l) { return SIDE[l.side]; }).map(function (l) {
     // the truck the Weekly gave it, as the sheet names a truck: plate first. A partner by its plates, else its name
     const truck = l.truck ? [l.truck, l.driver || ''] : l.partner ? [l.partner_plates || l.partner, l.partner_driver || ''] : null;
     return { key: l.rt_id + ':' + l.side, kind: SIDE[l.side], day: l.day, local: !!l.local, truck: truck,
       items: (l.lines || []).map(function (x) { return [x.shipment_id, x.pallets, x.hour || '']; }) };
   });
-  return { kind: 'A', today: ans.today || todayIso(), orders: rows, frames: frames };
+  return { kind: 'A', today: ans.today || todayIso(), orders: rows, frames: frames, other: other };
 }
 async function readBase() {
   const from = fromDay();
@@ -322,6 +330,9 @@ function writeBase(p, done) {
     } catch (err) {
       // a «no» the Worker meant (board_changed, a role) is said on the sheet, not an app error; planFetch logs the rest
       if (!(typeof PlanApi !== 'undefined' && PlanApi.isDesigned(err))) console.error('[WN5Loads] write', err);
+      // no answer, or one that may follow a COMMIT: «not written» could be false. The act stays as he made it, the board says it is
+      // checking, and the read that follows (wrote) shows what the base kept
+      if (err && err.maybeSaved) { done(true); E.external(function () { E.ui.alerts.push(UNSURE); }); return; }
       done(false, err && err.message ? String(err.message) : '');
     } finally { wrote(); }
   })();
@@ -339,14 +350,23 @@ function reread() {
   adapter().load().then(function (d) {
     if (!ctl || !ctl.E.S.open) return;
     if (g !== gen) { again = true; return; }
-    stale = false; ctl.E.sync(d);
+    const E = ctl.E;
+    // the notice that the board was not refreshing goes as soon as a read works again: left there it would be the stale thing
+    if (stale) { stale = false; E.external(function () { const i = E.ui.alerts.indexOf(STALE); if (i >= 0) E.ui.alerts.splice(i, 1); }); }
+    E.sync(d); otherSay(d);
   }).catch(function (err) {
     console.error('[WN5Loads] reread', err);
-    // said once, not every 30″, and said again only after a read that worked (principle 1, without a flood)
-    if (!stale && ctl) { stale = true; ctl.E.ui.alerts.push(STALE); ctl.render(); }
+    // said once, not every 30″, and said again only after a read that worked (principle 1, without a flood); through external, like any
+    // change from outside, so it never redraws under his hand (E11)
+    if (!stale && ctl) { stale = true; const E = ctl.E; E.external(function () { E.ui.alerts.push(STALE); }); }
   }).finally(function () { reading = false; if (again) { again = false; reread(); } });
 }
 function wrote() { gen++; reread(); }
+let otherSaid = false;
+function otherSay(d) {
+  if (!d || !(d.other > 0) || otherSaid || !ctl) return; otherSaid = true; const E = ctl.E;
+  E.external(function () { E.ui.alerts.push('Ένα φορτίο του πίνακα έχει και ' + LoadBoard.pals(d.other) + ' της άλλης πλευράς, που ο πίνακας δεν δείχνει. Δες το στο Εβδομαδιαίο.'); });
+}
 function startPoll() { stopPoll(); timer = setInterval(function () { if (!ctl || !ctl.E.S.open) { stopPoll(); return; } if (!document.hidden) reread(); }, 30000); }
 function stopPoll() { if (timer) clearInterval(timer); timer = null; }
 
@@ -696,11 +716,11 @@ async function open() {
     let data = null, why = '';
     // a day not set is a setting, said on the sheet; any other failure is also a fault, logged
     try { data = await adapter().load(); } catch (err) { if (!(err && err.lbSay)) console.error('[WN5Loads] load', err); why = (err && err.lbSay) || LOAD_FAILED; }
-    gen++; reading = false; again = false; stale = false;
+    gen++; reading = false; again = false; stale = false; otherSaid = false;
     E.load(data || { kind: 'A', today: todayIso(), orders: [] });
     if (why) E.say(why);
     E.S.open = true; ctl.render();
-    if (data) startPoll();
+    if (data) { otherSay(data); startPoll(); }
   } catch (err) {
     // the door is an inline onclick: a throw here would be an unhandled rejection, seen by nobody (principle 1)
     console.error('[WN5Loads] open', err);
