@@ -406,6 +406,8 @@ function writeBase(p, done) {
       // a load the base took apart has no id any more: a step back makes a new one
       if (seen.ui === my) dropped.forEach(function (fid) { delete seen.db[fid]; });
     } catch (err) {
+      // a removal that may have happened: its id is not trusted any more (the read puts back whatever still exists)
+      if (err && err.maybeSaved && seen.ui === my) dropped.forEach(function (fid) { delete seen.db[fid]; });
       if (err && err.maybeSaved && Object.keys(made).length) { const e = new Error(MAYBE_NEW); e.lbQuiet = true; throw e; }
       throw err;
     }
@@ -413,8 +415,8 @@ function writeBase(p, done) {
 }
 function queue(p, done, E, run) {
   writing = writing.then(async function () {
-    // an act the base already refused through an earlier one (back() marked it): nothing to send
-    if (p.dead) { done(false); return; }
+    // an act the base already refused through an earlier one (back() marked it), or a step of one: nothing to send
+    if (p.dead || (p.src && p.src.dead)) { done(false); return; }
     try {
       await run();
       done(true);

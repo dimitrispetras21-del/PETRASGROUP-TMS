@@ -286,6 +286,16 @@ test('122 on the production-shaped copy (5/12): dry run, GO, the act, refusals, 
     await db.exec(`SELECT set_config('plan.writer', '', true); SET CONSTRAINTS ALL DEFERRED;`);
     assert.match(await refused(db, { 'load:new1:ANODOS': null }, set([line(s, 6)])), /board_line/);
     assert.strictEqual((await one(db, 'SELECT count(*)::int n FROM plan_board_loads')).n, 0);
+    // but a point added later to an order that IS on the board (not marked until its next send) is placed: the order is
+    // on the board when any point of it is (121)
+    await one(db, `SELECT plan_board_send($1::jsonb, 'test:122', 'dispatcher') AS a`, [JSON.stringify({ nat_order_id: N(nat), sent: true, expect: false })]);
+    await db.exec(`SELECT set_config('plan.writer', '', true); SET CONSTRAINTS ALL DEFERRED;`);
+    await db.exec(`UPDATE shipments SET board_at = NULL, board_by = NULL WHERE id = ${N(s)}`);
+    await db.exec(`INSERT INTO shipments (nat_order_id, origin_location_id, dest_location_id, pallets, load_from, load_to, deliver_from, deliver_to, created_by, board_at, board_by)
+      SELECT nat_order_id, origin_location_id, dest_location_id, 1, load_from, load_to, deliver_from, deliver_to, 'test:122', now(), 'test:122' FROM shipments WHERE id = ${N(s)}`);
+    await db.exec(`INSERT INTO shipment_pieces (shipment_id, pallets, created_by) SELECT max(id), 1, 'test:122' FROM shipments`);
+    const a = await apply(db, { 'load:new1:ANODOS': null }, set([line(s, 6)]));
+    assert.ok(N(a.ids.new['load:new1:ANODOS']) > 0, 'the unmarked point of a sent order is placed');
   }));
 
   await t.test('the rollback refuses while the board holds work; its dry run keeps nothing; then 122 is gone', async () => {

@@ -321,13 +321,17 @@ begin
 
   -- 4. every line of a load a set brings is a live point of the load's own side (a line of one side never sits in a
   -- load of the other, as the read), of an order sent to the board: nothing of an order that is not on the board sits
-  -- in a load (the screen's rule, held here for every path; plan_board_send's board_in_use keeps it from the other side)
+  -- in a load (the screen's rule, held here for every path; plan_board_send's board_in_use keeps it from the other side).
+  -- The ORDER is on the board when any live point of it is (121): a point added to it later is marked only by its next
+  -- send, and the screen already shows it under the sent order
   for L in select value from jsonb_array_elements(v_l) x
             where not (x.value->>'gone')::boolean and jsonb_typeof(x.value->'set') = 'object' loop
     for v_line in select value from jsonb_array_elements(L->'set'->'lines') loop
       if not exists (select 1 from v_shipments vs left join national_orders nor on nor.id = vs.nat_order_id
-                       join shipments sh on sh.id = vs.shipment_id and sh.board_at is not null
                       where vs.shipment_id = (v_line->>'shipment_id')::bigint and vs.live
+                        and exists (select 1 from v_shipments v2 join shipments s2 on s2.id = v2.shipment_id
+                                     where v2.live and s2.board_at is not null
+                                       and (v2.order_id = vs.order_id or v2.nat_order_id = vs.nat_order_id))
                         and case vs.kind when 'vs_export' then 'ANODOS' when 'vs_import' then 'KATHODOS'
                                  else plan_h_dir_side(nor.direction) end = L->>'side') then
         perform plan_h_raise('board_line', (v_line->>'shipment_id') || ':' || (L->>'side'));
