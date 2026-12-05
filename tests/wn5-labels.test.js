@@ -29,7 +29,7 @@ const SQL_072B_FILE = ['worker/migrations/072b_plan_vehicle_segments.sql', 'work
 // 095 (owner 2/11): plan_local_loading's local_loading_other_day, labelled once 095 is in the tree
 const SQL_095_FILE = ['worker/migrations/095_plan_small_relaxed.sql', 'worker/migrations/drafts/095_plan_small_relaxed.sql']
   .map((f) => path.join(ROOT, f)).find((f) => fs.existsSync(f));
-// 124 (owner 5/12, E2): plan_rt_update's board_join_many and plan_h_put's not_there_cleared, labelled once 124 is in the tree
+// 124 (owner 5/12, E2): plan_rt_update's board_join_many / board_join_paid and plan_h_put's not_there_cleared, labelled once 124 is in the tree
 const SQL_124_FILE = ['worker/migrations/124_plan_board_join.sql', 'worker/migrations/drafts/124_plan_board_join.sql']
   .map((f) => path.join(ROOT, f)).find((f) => fs.existsSync(f));
 const SQL = [path.join(ROOT, 'worker', 'migrations', '072_plan_functions.sql'), SQL_072B_FILE, SQL_081_FILE, SQL_092_FILE, SQL_093_FILE, SQL_095_FILE, SQL_124_FILE].filter(Boolean).map((f) => fs.readFileSync(f, 'utf8')).join('\n');
@@ -42,7 +42,7 @@ const C_WARN = SQL_081_FILE ? ['stop_kept'] : [];
 const D_WARN = SQL_092_FILE ? ['vs_order_column_missing', 'vs_truck_kept'] : [];
 const E_WARN = SQL_093_FILE ? ['side_time'] : [];
 const F_WARN = SQL_095_FILE ? ['local_loading_other_day'] : [];
-const G_WARN = SQL_124_FILE ? ['board_join_many', 'not_there_cleared'] : [];
+const G_WARN = SQL_124_FILE ? ['board_join_many', 'board_join_paid', 'not_there_cleared'] : [];
 
 test('F4α-T11: WARNING keys = the warning codes raised in 072 + 072b (over_33, mixed_temp, v1_same_truck, local_payroll_review, vs_day_differs; seg_stop_moved, seg_stop_straddles)', () => {
   const codes = literals(/jsonb_build_object\(\s*'code',\s*'([a-z0-9_]+)'/g);

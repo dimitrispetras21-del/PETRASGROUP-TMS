@@ -31,8 +31,9 @@ CREATE SEQUENCE t124_n;
 CREATE FUNCTION t124_loc() RETURNS bigint LANGUAGE sql AS
   $t$ insert into locations (legacy_id, name) values ('r124L' || nextval('t124_n'), 'TEST 124 ' || currval('t124_n')) returning id $t$;
 -- a national order of p_pal pallets on p_day, side p_dir ('A' south -> north, 'K' north -> south); sent to the board
--- when p_send
-CREATE FUNCTION t124_point(p_dir text, p_day date, p_pal numeric, p_send boolean DEFAULT true) RETURNS bigint LANGUAGE plpgsql AS $t$
+-- when p_send; loaded at p_from (Veroia for a load that waits on the hub's shelf) or at a new place
+CREATE FUNCTION t124_point(p_dir text, p_day date, p_pal numeric, p_send boolean DEFAULT true, p_from bigint DEFAULT null)
+  RETURNS bigint LANGUAGE plpgsql AS $t$
 declare n bigint; s bigint;
 begin
   insert into national_orders (legacy_id, client_id, reference, price, pallets, direction)
@@ -41,7 +42,7 @@ begin
   returning id into n;
   insert into shipments (nat_order_id, origin_location_id, dest_location_id, pallets, load_from, load_to, deliver_from,
                          deliver_to, created_by)
-  values (n, t124_loc(), t124_loc(), p_pal, p_day + time '08:00', p_day + time '09:00', p_day + time '18:00',
+  values (n, coalesce(p_from, t124_loc()), t124_loc(), p_pal, p_day + time '08:00', p_day + time '09:00', p_day + time '18:00',
           p_day + time '19:00', 'test:124') returning id into s;
   insert into shipment_pieces (shipment_id, pallets, created_by) values (s, p_pal, 'test:124');
   if p_send then
@@ -238,6 +239,69 @@ test('124 on the production-shaped copy (5/12): dry run, GO, the join, the undo,
     // refused in words: not a joined board side any more
     assert.match(await refused(db, 'plan_board_unjoin', { rt_id: nw, side: 'ANODOS' }), /board_unjoin/);
     assert.match(await refused(db, 'plan_board_unjoin', { rt_id: rtK, side: 'NORTH' }), /bad_input/);
+  }));
+
+  await t.test('the trip of that day has an amount on its payroll line: no join, the warning board_join_paid', () => scenario(db, async () => {
+    const v = await vehicle(db);
+    const k = await one(db, `SELECT t124_point('K', $1::date, 12) AS s`, [DAY]).then((x) => x.s);
+    const a = await one(db, `SELECT t124_point('A', $1::date, 10) AS s`, [DAY]).then((x) => x.s);
+    const rtK = await load(db, 'KATHODOS', k, 12), rtA = await load(db, 'ANODOS', a, 10);
+    await assign(db, rtK, v);
+    await db.query('UPDATE dl_entries SET trip_value = 100 WHERE rt_id = $1 AND deleted_at IS NULL', [rtK]);
+    // the payroll of that trip is already written: moving a side into it would change a paid line - the load stays its own
+    const ans = await assign(db, rtA, v, { accept_busy: true });
+    assert.strictEqual(ans.joined, null);
+    assert.deepStrictEqual(ans.warnings.filter((w) => w.code === 'board_join_paid').map((w) => [N(w.rt_id), w.side, N(w.to_rt_id)]),
+      [[rtA, 'ANODOS', rtK]]);
+    assert.deepStrictEqual([await sides(db, rtA), await sides(db, rtK)], [['ANODOS:2'], ['KATHODOS:2']]);
+    assert.strictEqual((await trip(db, rtA)).status !== 'cancelled', true);
+  }));
+
+  await t.test('the undo of a joined trip that has an amount on its payroll line is refused in words; nothing moves', () => scenario(db, async () => {
+    const v = await vehicle(db);
+    const k = await one(db, `SELECT t124_point('K', $1::date, 12) AS s`, [DAY]).then((x) => x.s);
+    const a = await one(db, `SELECT t124_point('A', $1::date, 10) AS s`, [DAY]).then((x) => x.s);
+    const rtK = await load(db, 'KATHODOS', k, 12), rtA = await load(db, 'ANODOS', a, 10);
+    await assign(db, rtK, v);
+    assert.strictEqual((await assign(db, rtA, v)).joined.rt_id, rtK);
+    await db.query('UPDATE dl_entries SET advance = 50 WHERE rt_id = $1 AND deleted_at IS NULL', [rtK]);
+    const e = await refused(db, 'plan_board_unjoin', { rt_id: rtK, side: 'ANODOS' });
+    assert.match(e, /board_unjoin/);
+    assert.ok(e.includes(`${rtK}:ANODOS:paid`), e);
+    assert.deepStrictEqual(await sides(db, rtK), ['ANODOS:2', 'KATHODOS:2']);
+    assert.strictEqual(await payroll(db, v.drv), 1);
+  }));
+
+  await t.test('Veroia: a load struck as "do not exist" is not on the shelf nor counted in the weeks; a part of struck stock put keeps the rest struck', () => scenario(db, async () => {
+    const hub = N((await one(db, 'SELECT id FROM locations WHERE is_hub')).id);
+    const wk = (b) => N((b.waiting_weeks.find((x) => x.week === '2026-12-05') ?? { orders: 0 }).orders);
+    const board = async () => (await one(db, `SELECT plan_board('2026-12-05', 'dispatcher') AS b`)).b;
+    // a whole load on the shelf, struck: off the shelf and off the week's count
+    const h = await one(db, `SELECT t124_point('K', $1::date, 10, true, $2) AS s`, [DAY, hub]).then((x) => x.s);
+    const hp = N((await one(db, 'SELECT id FROM shipment_pieces WHERE shipment_id = $1', [h])).id);
+    const b0 = await board();
+    assert.ok(b0.hub.some((x) => N(x.piece_id) === hp), 'the load waits on the shelf');
+    await call(db, 'plan_board_apply', { request_id: crypto.randomUUID(), expect: { [`gone:${h}`]: 0 }, set: { [`gone:${h}`]: 10 } });
+    const b1 = await board();
+    assert.ok(!b1.hub.some((x) => N(x.shipment_id) === N(h)), JSON.stringify(b1.hub.filter((x) => N(x.shipment_id) === N(h))));
+    assert.strictEqual(wk(b1), wk(b0) - 1);
+    // stock on the shelf, part of it struck (123 splits it: 4 struck, 6 not); the Weekly takes 1 of the 4 struck: the 1
+    // rides and is no longer struck, the 3 that stay are still struck
+    const s = await one(db, `SELECT t124_point('K', $1::date, 10, true, $2) AS s`, [DAY, hub]).then((x) => x.s);
+    await call(db, 'plan_board_apply', { request_id: crypto.randomUUID(), expect: { [`gone:${s}`]: 0 }, set: { [`gone:${s}`]: 4 } });
+    const st = N((await one(db, `SELECT sp.id FROM shipment_pieces sp JOIN v_piece_state ps ON ps.piece_id = sp.id
+      WHERE sp.shipment_id = $1 AND sp.not_there_at IS NOT NULL AND ps.is_stock`, [s])).id);
+    const to = N((await one(db, 'SELECT dest_location_id d FROM shipments WHERE id = $1', [s])).d);
+    const v = await vehicle(db);
+    const ans = await call(db, 'plan_put_pieces', { pieces: [{ piece_id: st, take_pallets: 1, pickup: 'p', drop: 'd' }],
+      target: { new_rt: { trip_type: 'OWNED', truck_id: v.trk }, side: 'KATHODOS' },
+      stops: [{ ref: 'p', location_id: hub, side: 'KATHODOS', planned_from: `${DAY}T06:00:00Z`, planned_to: `${DAY}T07:00:00Z` },
+              { ref: 'd', location_id: to, side: 'KATHODOS', planned_from: `${DAY}T15:00:00Z`, planned_to: `${DAY}T16:00:00Z` }] });
+    const kids = await all(db, 'SELECT id, pallets, not_there_at IS NOT NULL AS gone FROM shipment_pieces WHERE parent_piece_id = $1 ORDER BY id', [st]);
+    assert.deepStrictEqual(kids.map((x) => [Number(x.pallets), x.gone]), [[1, false], [3, true]]);
+    assert.deepStrictEqual(ans.ids.piece_ids.map(N), [N(kids[0].id)]);
+    assert.ok(ans.warnings.some((w) => w.code === 'not_there_cleared' && N(w.piece_id) === N(kids[0].id)), JSON.stringify(ans.warnings));
+    assert.ok(!(await board()).hub.some((x) => N(x.piece_id) === N(kids[1].id)), 'the 3 still struck stay off the shelf');
   }));
 
   await t.test('rule 6b: the Weekly puts a piece of an unsent order on a board load - the order is marked sent', () => scenario(db, async () => {

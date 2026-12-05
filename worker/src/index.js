@@ -3669,8 +3669,9 @@ const PLAN_RULE_TEXT = {
   board_short: "Δεν περιμένουν τόσες παλέτες για αυτό το σημείο — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε",
   board_line: "Μια γραμμή δεν ανήκει σε αυτή την κατεύθυνση ή η παραγγελία της δεν είναι πια στον πίνακα — τίποτα δεν γράφτηκε",
   // 124 — the undo of a join (owner 5/12, E2). The detail = trip:side, «:ran» when a point of it already ran or has a
-  // local loading, «:across» when a piece crosses to the other side: one sentence, the screen re-reads either way
-  board_unjoin: "Το φορτίο δεν βγαίνει πια χωριστά: δεν είναι μαζί με άλλο φορτίο του φορτηγού ή κάτι του έχει ήδη γίνει — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε"
+  // local loading, «:paid» when the trip's payroll line has an amount, «:across» when a piece crosses to the other
+  // side: one sentence, the screen re-reads either way
+  board_unjoin: "Το φορτίο δεν βγαίνει πια χωριστά: δεν είναι μαζί με άλλο φορτίο του φορτηγού, ή κάτι του έχει ήδη γίνει (εκτελέστηκε ή έχει ποσό στη μισθοδοσία) — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε"
 };
 const PLAN_CHECK_TEXT = {
   // 071 CHECKs on ct_round_trips (+ partner_needs_partner, live before 071:

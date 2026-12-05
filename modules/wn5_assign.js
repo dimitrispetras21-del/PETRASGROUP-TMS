@@ -443,7 +443,9 @@
     const sp = _span(st);
     if (!sp) return null;
     if (_blind(st)) return { txt: '—', cls: '' };
-    const bz = k.busyOf({ [f.kind + 's']: [id], days: days || _busyDays(st), self: [st.rtId], cycles: st.cycles, intl: st.intl, week: st.week, accept: false });
+    // 124 (E2): the trip the load joins is where it goes, never «another trip»; in the truck list, each truck's own
+    const jn = px === 'tk' ? _joinFor(st, id) : _joinOf(st);
+    const bz = k.busyOf({ [f.kind + 's']: [id], days: days || _busyDays(st), self: [st.rtId, jn && jn.one ? jn.one.rt_id : null], cycles: st.cycles, intl: st.intl, week: st.week, accept: false });
     if (bz) {
       const c = bz.trips[0].c;
       const hubLoc = k.hubId();
@@ -481,11 +483,12 @@
   // 124 (owner 5/12, E2): a load of the board given an own truck joins that truck's trip of the same day's other side
   // (WN5L.joinTarget reads the base's rule from the board; the base judges, and its answer is what the board says
   // after the save). That trip is where the load goes, never «another trip» of the truck.
-  function _joinOf(st) {
-    if (st.mode !== 'vehicle' || st.who !== 'own' || st.truck == null) return null;
-    try { return WN5L.joinTarget(st.cycles, st.rtId, { truck: st.truck, driver: st.driver || null, trailer: st.trailer || null }); }
+  function _joinFor(st, truck) {
+    if (st.mode !== 'vehicle' || st.who !== 'own' || truck == null) return null;
+    try { return WN5L.joinTarget(st.cycles, st.rtId, { truck, driver: st.driver || null, trailer: st.trailer || null }); }
     catch (e) { return null; }
   }
+  const _joinOf = (st) => _joinFor(st, st.truck);
   function _joinText(st) {
     const j = _joinOf(st);
     if (!j) return '';
@@ -493,9 +496,12 @@
     const day = typeof PlainRef !== 'undefined' && PlainRef.day ? PlainRef.day(j.day) : j.day;
     return 'μπαίνει στο δρομολόγιο της ' + day + ' του ' + K().cycLabel(j.one) + ' · ένα δρομολόγιο, μία γραμμή μισθοδοσίας';
   }
-  function _overlaps(st, r, saves) {
+  // keepJoin: the trip the form expects the load to join still counts as an overlap - for the save only, never the
+  // words: the base may decline the join (an amount on that trip's payroll, board_join_paid; a change since the read),
+  // and the load then stays its own trip beside it, which the overlap rule judges like any other
+  function _overlaps(st, r, saves, keepJoin) {
     if (st.who !== 'own' || !r || r.missing || !r.body) return null;
-    const j = _joinOf(st);
+    const j = keepJoin ? null : _joinOf(st);
     return K().busyOf({ trucks: [st.truck], trailers: [st.trailer], drivers: [st.driver], days: _busyDays(st, r), self: [st.rtId, r.body.target && r.body.target.rt_id, j && j.one ? j.one.rt_id : null],
       cycles: st.cycles, intl: st.intl, week: st.week, accept: !!saves || st.mode !== 'pick' });
   }
@@ -505,6 +511,9 @@
   const NO_DRIVER = 'χωρίς οδηγό · ο οδηγός μπαίνει αργότερα';
   function _noDriver(st) {
     if (st.who !== 'own' || st.truck == null || st.driver) return false;
+    // 124: a load that joins its truck's trip runs with that trip's driver
+    const j = _joinOf(st);
+    if (j && j.one && j.one.driver_id != null) return false;
     if (st.mode !== 'vehicle') return true;
     const c = (st.cycles || []).find((x) => x.rt_id === st.rtId);
     return !(c && c.driver_id != null);
@@ -520,7 +529,7 @@
     return /\.\s*$/.test(ov) ? ov + ' ' + nd.charAt(0).toUpperCase() + nd.slice(1) : ov + ' · ' + nd;
   };
   // the request the save sends: with accept_busy when the form already said the overlap (Π2)
-  const _sendReq = (st, r) => { const o = _overlaps(st, r); return (o && o.accept && WN5Act.withAccept(r, { code: 'truck_busy' })) || r; };
+  const _sendReq = (st, r) => { const o = _overlaps(st, r, false, true); return (o && o.accept && WN5Act.withAccept(r, { code: 'truck_busy' })) || r; };
   // the last rate of a partner on the loaded week (the history of the line needs a Worker read: follow-up)
   function _lastRate(st, id) {
     const c = st.cycles.filter((x) => x.trip_type === 'PARTNER' && x.partner_id === id && x.partner_rate != null)

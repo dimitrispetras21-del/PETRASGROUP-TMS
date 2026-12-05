@@ -524,9 +524,12 @@
       let out;
       try { out = await planFetch('POST', '/plan/loads/unjoin', { body: { rt_id: _id(j.rt_id), side: j.side } }); }
       catch (e) {
-        if (e && e._sessionGone) return;
+        if (e && e._sessionGone) { b.disabled = false; return; }   // signed in again, the same press works
         el.remove();
-        WN5Act.strip(host, e);   // the Worker's words (board_unjoin, 503 before 124): the load stays in the trip
+        // the refusal says the base was read again («ξαναδιαβάστηκε»): so is the board, and it shows what the base holds
+        // now; the strip goes on the board's host after the repaint (the old host may be gone with it)
+        if (typeof WN5 !== 'undefined' && typeof WN5.reload === 'function') { try { await WN5.reload('save'); } catch (_) { /* the strip still says why */ } }
+        WN5Act.strip(_boardHost() || host, e);   // the Worker's words (board_unjoin, 503 before 124): the load stays in the trip
         return;
       }
       el.remove();

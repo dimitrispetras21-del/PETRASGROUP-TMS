@@ -252,7 +252,9 @@ function _parts(legs) {
   const by = new Map();
   for (const l of legs || []) {
     if (l.pallets == null) return null;
-    const k = l.nat_order_id != null ? 'o' + l.nat_order_id : 'p' + l.piece_id;
+    // one order = one number: a national order by its id, a VS leg by its INTERNATIONAL order (its pieces are parts of
+    // one load, never two orders), a piece of neither by itself
+    const k = l.nat_order_id != null ? 'n' + l.nat_order_id : l.order_id != null ? 'o' + l.order_id : 'p' + l.piece_id;
     by.set(k, (by.get(k) || 0) + Number(l.pallets));
   }
   return by.size > 1 ? [...by.values()].map(r1) : null;
@@ -409,6 +411,9 @@ function _cycleRow(c, hubId, nums, errors) {
   const no = nums.get(c.rt_id) || null;
   const pts = [...(kath ? kath.from.concat(kath.to) : []), ...anod.from, ...anod.to, ...rota.flatMap((x) => [x.from, x.to])];
   _marks(pts);
+  // «15 + 18π» only on a line without a vehicle (weekly-notes §1 is the «ΠΡΟΣ ΑΝΑΘΕΣΗ» line, which wraps): a truck's row
+  // keeps one figure per point in cells drawn for one line, where «15 + 18π» would be cut to «15 …»
+  if (!bare) for (const p of pts) p.parts = null;
   // H-9 (072b): each point's segment from stop_ids alone; the Veroia loading head and the cycle end are stops too
   // (Figma H1 2120:8921 draws the segment line under «Βέροια · τέλος κύκλου» as well).
   const segs = stopSegments(c);

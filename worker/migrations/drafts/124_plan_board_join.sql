@@ -25,12 +25,14 @@
 --           amounts, cost lines); exactly ONE other live v5 trip of that truck, with one vehicle segment, the same
 --           driver / trailer when the call names one, no stop on the load's side, and its other side touching the
 --           load's day (ANODOS load: the trip's last KATHODOS day; KATHODOS load: its first ANODOS day). Two or more:
---           no join, the warning board_join_many. Otherwise: as before.
+--           no join, the warning board_join_many. The one trip is read again after its lock (a save of the same
+--           moment); a payroll line of it with an amount: no join, the warning board_join_paid. Otherwise: as before.
 --   PART 2  plan_h_put (3 hunks): rule 6b - a piece put on a board load by ANY path marks the points of its order as
 --           sent to the board (121 board_at); a struck piece ("these do not exist") put on any trip is no longer
---           struck (warning not_there_cleared): a correction is written and said, never refused.
---   PART 3  plan_board (5 hunks): the leg's hour note ("hour"), the trip's board sides ("board": [{side, local}]), the
---           waiting piece's "board_sent"; struck pieces are not in "waiting" nor in "waiting_weeks". v_piece_state is
+--           struck (warning not_there_cleared): a correction is written and said, never refused; a part taken from
+--           struck stock rides unstruck and the stock that stays keeps the mark (123's split rule).
+--   PART 3  plan_board (7 hunks): the leg's hour note ("hour"), the trip's board sides ("board": [{side, local}]), the
+--           waiting piece's "board_sent"; struck pieces are not in "waiting", "hub" nor "waiting_weeks". v_piece_state is
 --           NOT changed (its "waiting" is read by ~20 functions and 7 views, and a view column cannot be taken back by
 --           a rollback): the Weekly's lists are where "these do not exist" must not show, and they are filtered here.
 --   PART 4  two new functions: plan_h_board_move_side (one side's stops copied onto another trip, its legs written
@@ -47,11 +49,11 @@ DECLARE
   -- ===== CONSTANTS (124) - the dry run, the rollback and verify read this block, never a copy =====
   -- production 5/12 (SELECT md5(prosrc)): the texts 124 patches or calls. Any other text = stop.
   m_update_live CONSTANT text := '23d63e24988a1a114557b4ac4353b69d';
-  m_update_new CONSTANT text := '41bd53de340373725ae66654b26bde52';
+  m_update_new CONSTANT text := '607141c35bae127ea54fd8992e7b6a95';
   m_put_live CONSTANT text := '3b86b9a173e94a7cd45bb4fb53d9b387';
-  m_put_new CONSTANT text := 'd0b78ceee84b3843f593ea316dfa15d7';
+  m_put_new CONSTANT text := '939ee2698985f4d6d9b4ee70290a6a5d';
   m_board_live CONSTANT text := 'ae355c60a2312ed0aa2b850a490de1c0';
-  m_board_new CONSTANT text := 'ec5ed0dc4c4133d8570a9a889c424a9c';
+  m_board_new CONSTANT text := '72e985f6e09c6b010865f538168a0731';
   m_create_live CONSTANT text := 'b61a475bbd24af75597165a0606a9354';
   m_cancel_live CONSTANT text := '2f3cdfe09caa8c548e5a30e0f06c84fa';
   m_reseq_live CONSTANT text := '078bd49b9a248fd5e0ae3473e0217250';
@@ -113,6 +115,22 @@ $h$;
                                                                    'side', v_js, 'rt_ids', to_jsonb(v_jts)));
         elsif cardinality(v_jts) = 1 then
           perform 1 from ct_round_trips where id = v_jts[1] for no key update;
+          -- read again AFTER the lock (code review xhigh 5/12): a save of the same moment may have given that trip
+          -- the side, a handover or another truck while this one waited - then no join, the call is what it was
+          if exists (select 1 from rt_stops s where s.rt_id = v_jts[1] and s.deleted_at is null and s.side = v_js)
+             or (select count(*) from rt_vehicle_segments g where g.rt_id = v_jts[1] and g.deleted_at is null) <> 1
+             or (select c.truck_id from ct_round_trips c where c.id = v_jts[1]) is distinct from v_truck then
+            v_jts := '{}';
+          -- a payroll line of that trip with an amount was priced without this side: the base does not change what it
+          -- covers in silence (principle 1) - no join, and it is said (the load stays a trip of its own, as before 124)
+          elsif exists (select 1 from dl_entries e where e.rt_id = v_jts[1] and e.deleted_at is null
+                          and (e.trip_value is not null or e.advance is not null or e.expenses is not null)) then
+            v_warn := v_warn || jsonb_build_array(jsonb_build_object('code', 'board_join_paid', 'rt_id', v_rt,
+                                                                     'side', v_js, 'to_rt_id', v_jts[1]));
+            v_jts := '{}';
+          end if;
+        end if;
+        if cardinality(v_jts) = 1 then
           perform plan_h_board_move_side(v_rt, v_jts[1], v_js, null, 'board_join', p_actor, p_role);
           perform plan_h_rt_cancel_if_empty(v_rt, 'board_join', p_actor, p_role);
           v_join := jsonb_build_object('rt_id', v_jts[1], 'side', v_js, 'from_rt_id', v_rt);
@@ -175,6 +193,20 @@ $h$;
                          jsonb_build_object('not_there', true), jsonb_build_object('not_there', false));
     v_w124 := v_w124 || jsonb_build_array(jsonb_build_object('code', 'not_there_cleared', 'piece_id', x.id, 'rt_id', v_rt));
   end loop;
+  -- a PART of a struck stock piece taken above (take_pallets): the part that rides exists and it is said; the stock
+  -- that stays keeps the mark, as 123's own split gives it to both parts (code review xhigh 5/12: it came back as
+  -- waiting without a word)
+  for x in select c.id, par.id as par, par.not_there_at, par.not_there_by from shipment_pieces c
+              join shipment_pieces par on par.id = c.parent_piece_id
+             where c.id = any (v_pcs) and c.id = any (v_new) and par.not_there_at is not null order by c.id loop
+    update shipment_pieces set not_there_at = x.not_there_at, not_there_by = x.not_there_by
+     where parent_piece_id = x.par and id <> x.id and id = any (v_new) and not_there_at is null returning id into v_id;
+    if v_id is not null then
+      perform plan_h_audit(p_actor, p_role, 'update', 'shipment_pieces', v_id::text,
+                           jsonb_build_object('not_there', false), jsonb_build_object('not_there', true, 'from_piece', x.par));
+    end if;
+    v_w124 := v_w124 || jsonb_build_array(jsonb_build_object('code', 'not_there_cleared', 'piece_id', x.id, 'rt_id', v_rt));
+  end loop;
   perform plan_h_reseq(v_rt, p_actor, p_role);
   v_notices := plan_h_vs_follow(v_follow, p_actor, p_role);
 $h$;
@@ -215,6 +247,18 @@ $h$;
 $h$;
   b_5b CONSTANT text := $h$                               where ps.waiting and not ps.at_hub
                                  and not exists (select 1 from shipment_pieces nt where nt.id = ps.piece_id and nt.not_there_at is not null)
+$h$;
+  b_6a CONSTANT text := $h$       where coalesce(hb.nat_ready_day, p_week) <= p_week + 6), '[]'::jsonb),
+$h$;
+  b_6b CONSTANT text := $h$       where coalesce(hb.nat_ready_day, p_week) <= p_week + 6
+         -- 124: a piece at Veroia the board marked "these do not exist" (a VS import's KATHODOS point) is not on the
+         -- Veroia shelf either (code review xhigh 5/12)
+         and not exists (select 1 from shipment_pieces nt where nt.id = hb.piece_id and nt.not_there_at is not null)), '[]'::jsonb),
+$h$;
+  b_7a CONSTANT text := $h$                               where hb.is_stock is not true and hb.inbound_rt_id is null and sp.for_split_at is null) x
+$h$;
+  b_7b CONSTANT text := $h$                               where hb.is_stock is not true and hb.inbound_rt_id is null and sp.for_split_at is null
+                                 and sp.not_there_at is null) x
 $h$;
   -- ===== END CONSTANTS =====
   c_unjoin CONSTANT text := 'public.plan_board_unjoin(jsonb,text,text)';
@@ -261,7 +305,7 @@ BEGIN
       ('public.plan_h_put(jsonb,jsonb,text,text,bigint[])', m_put_new,
        ARRAY[p_1a, p_2a, p_3a], ARRAY[p_1b, p_2b, p_3b]),
       ('public.plan_board(date,text)', m_board_new,
-       ARRAY[b_1a, b_2a, b_3a, b_4a, b_5a], ARRAY[b_1b, b_2b, b_3b, b_4b, b_5b])) g(sig, m, a, b) LOOP
+       ARRAY[b_1a, b_2a, b_3a, b_4a, b_5a, b_6a, b_7a], ARRAY[b_1b, b_2b, b_3b, b_4b, b_5b, b_6b, b_7b])) g(sig, m, a, b) LOOP
     SELECT * INTO p FROM pg_proc WHERE oid = to_regprocedure(v_g.sig);
     SELECT lanname INTO v_lang FROM pg_language WHERE oid = p.prolang;
     IF p.proconfig IS DISTINCT FROM ARRAY['search_path=public'] OR v_lang <> 'plpgsql' THEN
@@ -382,6 +426,12 @@ begin
      or not exists (select 1 from rt_stops s where s.rt_id = v_rt and s.side <> v_side and s.deleted_at is null)
      or (select count(*) from rt_vehicle_segments g where g.rt_id = v_rt and g.deleted_at is null) <> 1 then
     perform plan_h_raise('board_unjoin', v_rt::text || ':' || v_side);
+  end if;
+  -- the trip's payroll line already has an amount for what it carries now (both sides): taking a side out would leave
+  -- that amount on one side and open a second line for the other - refused in words (code review xhigh 5/12)
+  if exists (select 1 from dl_entries e where e.rt_id = v_rt and e.deleted_at is null
+               and (e.trip_value is not null or e.advance is not null or e.expenses is not null)) then
+    perform plan_h_raise('board_unjoin', v_rt::text || ':' || v_side || ':paid');
   end if;
   if exists (select 1 from v_rt_stop_state ss where ss.rt_id = v_rt and ss.side = v_side and ss.executed)
      or exists (select 1 from local_moves lm join rt_stops s on s.id = lm.rt_stop_id

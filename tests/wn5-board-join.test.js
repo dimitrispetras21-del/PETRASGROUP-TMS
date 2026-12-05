@@ -60,7 +60,24 @@ test('the line without a vehicle: bare, «Χωρίς άνοδο» (never «Κε�
   // bare = no tile with a vehicle; every other cycle of the week keeps bare false
   for (const x of m.days.flatMap((d) => d.rows).filter((y) => y.kind === 'cycle')) {
     assert.strictEqual(x.bare, x.tiles.every((t) => t.type === 'un'), x.key);
+    // a truck's row keeps one figure per point (its cells are drawn for one line): no «15 + 18π» there
+    if (!x.bare) for (const p of [...(x.kath ? x.kath.from.concat(x.kath.to) : []), ...x.anod.from, ...x.anod.to]) assert.strictEqual(p.parts, null, x.key);
   }
+});
+
+test('«15 + 18π» counts ORDERS: two pieces of one international (a VS split) are one number, two internationals two', () => {
+  const c = load();
+  const vs = (id, piece, order, act, pallets) => Object.assign(leg(id, piece, 0, act, pallets), { kind: 'vs_import', order_id: order, nat_order_id: null });
+  const b = board();
+  const k = b.cycles.find((x) => x.rt_id === 901);
+  k.stops[0].legs = [vs(9101, 9201, 2201, 'load', 15), vs(9102, 9202, 2201, 'load', 18), vs(9103, 9203, 2202, 'load', 6)];
+  k.stops[1].legs = [vs(9101, 9201, 2201, 'unload', 15), vs(9102, 9202, 2201, 'unload', 18)];
+  k.stops[2].legs = [vs(9103, 9203, 2202, 'unload', 6)];
+  let r = rowOf(c.WN5L.model(b, { today: '2026-10-13' }), 'rt:901');
+  assert.deepStrictEqual(J(r.kath.to.map((p) => [p.pallets, p.parts])), [[33, null], [6, null]]);
+  k.stops[1].legs[1] = vs(9102, 9202, 2203, 'unload', 18);
+  r = rowOf(c.WN5L.model(b, { today: '2026-10-13' }), 'rt:901');
+  assert.deepStrictEqual(J(r.kath.to.map((p) => [p.pallets, p.parts])), [[33, [15, 18]], [6, null]]);
 });
 
 test('the line drawn: «15 + 18π», both places named (no «+1»), «Χωρίς άνοδο» and no «ελεύθερο από»', () => {

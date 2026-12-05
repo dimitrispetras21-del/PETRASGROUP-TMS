@@ -200,8 +200,11 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
   // ── wave 2c: the Weekly Εθνικών (BUILD-PROPOSAL wave 2γ, weekly-notes §1, E2) ──
   // asked = the line of a load without a vehicle as origin/main draws it (the three faults of weekly-notes §1: «33π», «+1»,
   // «Κενό γύρισμα · ελεύθερο από…»); built = the same board with this branch's files. Then the joined strip of 124 and its
-  // «Αναίρεση» (POST /plan/loads/unjoin), on a fake planFetch.
-  if (process.env.LB_RIG_OUT === 'wave2c') {
+  // «Αναίρεση» (POST /plan/loads/unjoin), on a fake planFetch. The built checks run on every run of the rig (a later wave
+  // must not lose them silently); the comparison with origin/main and the screenshots only for wave2c's own folder
+  // (after the merge main draws the built line, and the screenshots belong to that wave).
+  {
+    const W2C = process.env.LB_RIG_OUT === 'wave2c';
     const fsx = require('fs'), os = require('os'), { execFileSync } = require('child_process');
     const FIXW = JSON.parse(fsx.readFileSync(path.join(ROOT, 'tests/fixtures/wn5-week.json'), 'utf8'));
     const T = (d, hm) => `${d}T${hm}:00+02:00`;
@@ -232,17 +235,21 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
         window.__board = b; window.__model = m;
         // the fake base of the unjoin: answers once, or refuses with the Worker's words (board_unjoin)
         window.__calls = []; window.planFetch = async (mth, pth, o) => { window.__calls.push([mth, pth, o && o.body]);
-          if (window.__refuse) { const e = new Error('Το φορτίο δεν βγαίνει πια χωριστά: δεν είναι μαζί με άλλο φορτίο του φορτηγού ή κάτι του έχει ήδη γίνει — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε'); e.kind = PlanApi.KIND.REFUSAL; throw e; }
+          if (window.__refuse) { const e = new Error('Το φορτίο δεν βγαίνει πια χωριστά: δεν είναι μαζί με άλλο φορτίο του φορτηγού, ή κάτι του έχει ήδη γίνει (εκτελέστηκε ή έχει ποσό στη μισθοδοσία) — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε'); e.kind = PlanApi.KIND.REFUSAL; throw e; }
           return { ok: true, warnings: [] }; };
-        WN5.state = () => ({ board: window.__board, model: window.__model }); WN5.reload = async () => true; WN5.focusRow = () => {}; WN5.active = () => true; }, FIXW);
+        WN5.state = () => ({ board: window.__board, model: window.__model }); WN5.reload = async () => { window.__reloads = (window.__reloads || 0) + 1; return true; };
+        WN5.focusRow = () => {}; WN5.active = () => true; }, FIXW);
       return p;
     };
     const lineOf = (p) => p.evaluate(() => { const r = document.querySelector('#content [data-key="rt:901"]'); r.scrollIntoView({ block: 'center' }); return r.textContent.replace(/\s+/g, ' '); });
-    const shotRow = async (p, f) => { const r = p.locator('#content [data-key="rt:901"]').first(); await r.screenshot({ path: path.join(OUT, f) }); };
-    const asked = await weekly(true);
-    const before = await lineOf(asked);
-    await shotRow(asked, 'asked-7-weekly-line-main.png');
-    ok(/33π/.test(before) && /Κενό γύρισμα/.test(before), 'main today: the line reads «33π» and «Κενό γύρισμα» (weekly-notes §1): ' + before.slice(0, 160));
+    const shot = async (loc, f) => { if (W2C) await loc.screenshot({ path: path.join(OUT, f) }); };
+    const shotRow = (p, f) => shot(p.locator('#content [data-key="rt:901"]').first(), f);
+    if (W2C) {
+      const asked = await weekly(true);
+      const before = await lineOf(asked);
+      await shotRow(asked, 'asked-7-weekly-line-main.png');
+      ok(/33π/.test(before) && /Κενό γύρισμα/.test(before), 'main today: the line reads «33π» and «Κενό γύρισμα» (weekly-notes §1): ' + before.slice(0, 160));
+    }
     const built = await weekly(false);
     const after = await lineOf(built);
     await shotRow(built, 'built-7-weekly-line.png');
@@ -255,20 +262,32 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
     const j = await built.evaluate(async () => { await WN5Act._kit.afterSave({ ok: true, warnings: [], joined: { rt_id: 103, side: 'ANODOS', from_rt_id: 901 } }, 'Αποθηκεύτηκε', { reloaded: true });
       const s = document.querySelector('.wn5-strip[data-kind="joined"]'); s.scrollIntoView({ block: 'center' });
       return { head: s.querySelector('.wn5-strip-h').textContent, text: s.querySelector('.wn5-strip-t').textContent, btn: !!s.querySelector('[data-act="unjoin"]') }; });
-    await built.locator('.wn5-strip[data-kind="joined"]').screenshot({ path: path.join(OUT, 'built-8-joined-strip.png') });
+    await shot(built.locator('.wn5-strip[data-kind="joined"]'), 'built-8-joined-strip.png');
     ok(j.head === 'ΣΤΟ ΙΔΙΟ ΔΡΟΜΟΛΟΓΙΟ' && /^Η άνοδος μπήκε στο δρομολόγιο/.test(j.text) && /μία γραμμή μισθοδοσίας/.test(j.text) && j.btn, 'the joined strip says it in words, with «Αναίρεση»: ' + j.text);
     ok(!/RT-|#\d/.test(j.text), 'no code in the joined words (owner 8/11)');
     await built.locator('.wn5-strip[data-kind="joined"] [data-act="unjoin"]').click(); await built.waitForTimeout(150);
     const u = await built.evaluate(() => ({ calls: window.__calls, strip: !!document.querySelector('.wn5-strip[data-kind="joined"]'), toast: window.__toast }));
     ok(JSON.stringify(u.calls) === JSON.stringify([['POST', '/plan/loads/unjoin', { rt_id: 103, side: 'ANODOS' }]]) && !u.strip && /^Αναιρέθηκε/.test(u.toast[0]),
       '«Αναίρεση» is one POST /plan/loads/unjoin {rt_id, side}, the strip goes, the toast says it: ' + JSON.stringify(u));
-    // refused (board_unjoin): the strip goes and the Worker's words stay on the board
-    const r = await built.evaluate(async () => { window.__refuse = true; window.__calls = [];
+    // the session ended mid-press (sign-in again): the strip stays and «Αναίρεση» can be pressed again
+    const g = await built.evaluate(async () => { window.__calls = [];
+      window.planFetch = ((f) => async (...a) => { if (window.__gone) { window.__calls.push(a.slice(0, 2)); throw Object.assign(new Error('session'), { _sessionGone: true }); } return f(...a); })(window.planFetch);
+      window.__gone = true;
       await WN5Act._kit.afterSave({ ok: true, warnings: [], joined: { rt_id: 103, side: 'ANODOS', from_rt_id: 901 } }, 'Αποθηκεύτηκε', { reloaded: true });
       document.querySelector('.wn5-strip[data-kind="joined"] [data-act="unjoin"]').click(); await new Promise((x) => setTimeout(x, 150));
-      return { joined: !!document.querySelector('.wn5-strip[data-kind="joined"]'), said: (document.querySelector('.wn5-acthost') || {}).textContent || '', n: window.__calls.length }; });
-    await built.locator('.wn5-acthost').screenshot({ path: path.join(OUT, 'built-9-unjoin-refused.png') });
-    ok(!r.joined && r.n === 1 && /δεν βγαίνει πια χωριστά/.test(r.said), 'a refused «Αναίρεση» shows the Worker\'s words, sent once: ' + JSON.stringify(r).slice(0, 200));
+      const b = document.querySelector('.wn5-strip[data-kind="joined"] [data-act="unjoin"]');
+      window.__gone = false;
+      return { strip: !!b, off: b ? b.disabled : null, n: window.__calls.length }; });
+    ok(g.strip && g.off === false && g.n === 1, 'a session that ended mid-press leaves «Αναίρεση» pressable again: ' + JSON.stringify(g));
+    // refused (board_unjoin): the strip goes, the board is read again (the words say «ξαναδιαβάστηκε») and the Worker's
+    // words stay on the board
+    const r = await built.evaluate(async () => { window.__refuse = true; window.__calls = []; window.__reloads = 0;
+      await WN5Act._kit.afterSave({ ok: true, warnings: [], joined: { rt_id: 103, side: 'ANODOS', from_rt_id: 901 } }, 'Αποθηκεύτηκε', { reloaded: true });
+      document.querySelector('.wn5-strip[data-kind="joined"] [data-act="unjoin"]').click(); await new Promise((x) => setTimeout(x, 150));
+      return { joined: !!document.querySelector('.wn5-strip[data-kind="joined"]'), said: (document.querySelector('.wn5-acthost') || {}).textContent || '', n: window.__calls.length,
+        reloads: window.__reloads }; });
+    await shot(built.locator('.wn5-acthost'), 'built-9-unjoin-refused.png');
+    ok(!r.joined && r.n === 1 && r.reloads === 1 && /δεν βγαίνει πια χωριστά/.test(r.said), 'a refused «Αναίρεση» reads the board again and shows the Worker\'s words, sent once: ' + JSON.stringify(r).slice(0, 220));
     fsx.rmSync(oldDir, { recursive: true, force: true });
   }
   ok(errs.length === 0, 'no error in the console' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));

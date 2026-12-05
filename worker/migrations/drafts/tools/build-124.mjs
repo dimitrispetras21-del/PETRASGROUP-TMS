@@ -23,7 +23,7 @@ const NAMES = ['m_update_live', 'm_update_new', 'm_put_live', 'm_put_new', 'm_bo
 export const FUNCS = [
   { sig: 'public.plan_rt_update(jsonb,text,text)', live: 'm_update_live', neu: 'm_update_new', pre: 'u', n: 5, col: 'update_ok' },
   { sig: 'public.plan_h_put(jsonb,jsonb,text,text,bigint[])', live: 'm_put_live', neu: 'm_put_new', pre: 'p', n: 3, col: 'put_ok' },
-  { sig: 'public.plan_board(date,text)', live: 'm_board_live', neu: 'm_board_new', pre: 'b', n: 5, col: 'board_ok' },
+  { sig: 'public.plan_board(date,text)', live: 'm_board_live', neu: 'm_board_new', pre: 'b', n: 7, col: 'board_ok' },
 ];
 
 export function facts(src) {
