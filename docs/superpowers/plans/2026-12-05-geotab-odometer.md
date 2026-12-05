@@ -15,6 +15,11 @@ vanilla JS front end, `node --test` (και PGlite, όπου υπάρχει, γ�
 
 **Spec:** `docs/superpowers/specs/2026-12-05-geotab-odometer-design.md` (εγκεκριμένο από owner 5/12).
 
+
+> **Ενημέρωση 5/12 (μετά την υλοποίηση των εργασιών 1–2, PR #383):** η migration είναι η **122** (το 121 το πήρε τον ίδιο μήνα ο
+> πίνακας φορτίων). Η μέτρηση 1α έδωσε `DiagnosticOdometerAdjustmentId` 26/26 έναντι 22/26: αυτό διαβάζει ο sync Worker.
+> Ο κώδικας της 122 στο PR #383 έχει τις διορθώσεις του code review (xhigh, δύο γύροι) και **υπερισχύει** των μπλοκ της εργασίας 2 εδώ.
+
 ## Global Constraints
 
 - Supabase = SELECT μόνο. Κάθε εγγραφή, migration, `CREATE ROLE` ή `REVOKE` θέλει **ρητή έγκριση του Δημήτρη στη συνομιλία**· dry run πρώτα, εκτέλεση **μετά τις 15:00**.
@@ -38,9 +43,9 @@ vanilla JS front end, `node --test` (και PGlite, όπου υπάρχει, γ�
 | `geotab-sync/tools/measure.mjs` | μέτρηση 1α: τα δύο diagnostics ανά συσκευή → `measure.json` | 1 |
 | `geotab-sync/tools/compare.mjs` | σύγκριση με τη λίστα Assets (CSV) → πόσα ±1 χλμ | 1 |
 | `geotab-sync/probe/` | μέτρηση 1β: Worker που κάνει `SELECT 1` μέσω pooler με προσωρινό ρόλο | 1 |
-| `geotab-sync/tools/seed-sql.mjs` | από `measure.json` + `trucks.json` → οι γραμμές `VALUES` της 121 | 2 |
-| `worker/migrations/drafts/121_geotab_odometer{,_dryrun,_verify,_rollback}.sql` | πίνακες, συνάρτηση, ρόλος, προβολή, `maint_plan`, έλεγχοι | 2 |
-| `worker/test/migration-121.test.mjs` | ASCII, dry run = apply, PGlite: συμπεριφορά της συνάρτησης | 2 |
+| `geotab-sync/tools/seed-sql.mjs` | από `measure.json` + `trucks.json` → οι γραμμές `VALUES` της 122 | 2 |
+| `worker/migrations/drafts/122_geotab_odometer{,_dryrun,_verify,_rollback}.sql` | πίνακες, συνάρτηση, ρόλος, προβολή, `maint_plan`, έλεγχοι | 2 |
+| `worker/test/migration-122.test.mjs` | ASCII, dry run = apply, PGlite: συμπεριφορά της συνάρτησης | 2 |
 | `geotab-sync/src/index.js` | `scheduled`: διάβασμα → payload → ingest, retry, `DRY_RUN` | 3 |
 | `geotab-sync/wrangler.toml`, `package.json`, `.gitignore`, `README.md` | ρύθμιση Worker | 1, 3 |
 | `geotab-sync/test/*.test.mjs` | tests του sync | 1, 3 |
@@ -86,7 +91,7 @@ vanilla JS front end, `node --test` (και PGlite, όπου υπάρχει, γ�
   "private": true,
   "type": "module",
   "comment": "Nightly MyGeotab odometer → Supabase (spec docs/superpowers/specs/2026-12-05-geotab-odometer-design.md). Run `npm install` before wrangler.",
-  "scripts": { "test": "node --test test/" },
+  "scripts": { "test": "node --test test/*.test.mjs" },
   "dependencies": { "postgres": "^3.4.5" }
 }
 ```
@@ -222,7 +227,7 @@ test('readOdometers with no active device makes no MultiCall', async () => {
 
 - [ ] **Step 3: Τρέξε, πρέπει να αποτύχουν**
 
-Run: `cd geotab-sync && node --test test/`
+Run: `cd geotab-sync && node --test test/*.test.mjs`
 Expected: FAIL, `Cannot find module '../src/payload.js'` / `'../src/geotab.js'`.
 
 - [ ] **Step 4: Υλοποίηση**
@@ -313,7 +318,7 @@ export async function readOdometers(fetchFn, session, diagnosticId, nowIso) {
 
 - [ ] **Step 5: Τρέξε, πρέπει να περάσουν**
 
-Run: `cd geotab-sync && node --test test/`
+Run: `cd geotab-sync && node --test test/*.test.mjs`
 Expected: PASS, 11 tests.
 
 - [ ] **Step 6: Εργαλεία μέτρησης 1α**
@@ -446,12 +451,12 @@ git commit -m "geotab-sync: Geotab client, pure payload helpers and the two step
 
 ---
 
-### Task 2: Migration 121 (πίνακες, συνάρτηση, ρόλος, προβολή, `maint_plan`, έλεγχοι)
+### Task 2: Migration 122 (πίνακες, συνάρτηση, ρόλος, προβολή, `maint_plan`, έλεγχοι)
 
 **Files:**
 - Create: `geotab-sync/tools/seed-sql.mjs`
-- Create: `worker/migrations/drafts/121_geotab_odometer.sql`, `…_dryrun.sql`, `…_verify.sql`, `…_rollback.sql`
-- Test: `worker/test/migration-121.test.mjs`
+- Create: `worker/migrations/drafts/122_geotab_odometer.sql`, `…_dryrun.sql`, `…_verify.sql`, `…_rollback.sql`
+- Test: `worker/test/migration-122.test.mjs`
 
 **Interfaces:**
 - Consumes: `normalizePlate` (Task 1)· `geotab-sync/measure.json` (Task 1, Step 7)
@@ -461,7 +466,7 @@ git commit -m "geotab-sync: Geotab client, pure payload helpers and the two step
   - προβολή `public.v_truck_odometer(id, legacy_id, truck_id, odometer_km, read_at, checked_at, source, decreased, checked_age_hours, deleted_at)`
   - έλεγχοι `B-102` (δεν ήρθαν χιλιόμετρα) και `B-103` (άγνωστη συσκευή / πτώση), `enabled = false`
 
-Πριν γράψεις: `ls worker/migrations worker/migrations/drafts | grep '^12'`. Αν το 121 το πήρε άλλος, πάρε τον επόμενο ελεύθερο και άλλαξέ τον **παντού** σε αυτή την εργασία. Το ίδιο για τα `B-102/B-103`:
+Πριν γράψεις: `ls worker/migrations worker/migrations/drafts | grep '^12'`. Αν το 122 το πήρε άλλος, πάρε τον επόμενο ελεύθερο και άλλαξέ τον **παντού** σε αυτή την εργασία. Το ίδιο για τα `B-102/B-103`:
 `SELECT id FROM monitoring.checks WHERE id IN ('B-102','B-103');` → 0 γραμμές (5/12 το μεγαλύτερο ήταν `B-101`).
 
 - [ ] **Step 1: Τα δεδομένα της αντιστοίχισης (μόνο ανάγνωση)**
@@ -474,7 +479,7 @@ FROM trucks WHERE deleted_at IS NULL;
 
 `geotab-sync/tools/seed-sql.mjs`:
 ```js
-// Builds the VALUES rows of migration 121's device mapping from measure.json (Task 1) and trucks.json (a SELECT of
+// Builds the VALUES rows of migration 122's device mapping from measure.json (Task 1) and trucks.json (a SELECT of
 // trucks). Matching by normalized plate, then by normalized device name; a device that matches no truck or two
 // trucks is printed and the tool exits 1 (no guessing — the mapping is written once, by a person who read it).
 // Run: node geotab-sync/tools/seed-sql.mjs geotab-sync/measure.json geotab-sync/trucks.json 'CB2998EE'
@@ -512,9 +517,9 @@ Expected στο stderr: `26 rows (25 trucks)`, exit 0.
 
 - [ ] **Step 2: Γράψε το test που αποτυγχάνει**
 
-`worker/test/migration-121.test.mjs`:
+`worker/test/migration-122.test.mjs`:
 ```js
-// 121 (owner 5/12/2026, MyGeotab phase 1: truck odometers): the four files are ASCII, the dry run carries the apply
+// 122 (owner 5/12/2026, MyGeotab phase 1: truck odometers): the four files are ASCII, the dry run carries the apply
 // block word for word, the seed was generated (no marker left), and, where PGlite is installed (PGLITE=<path to
 // @electric-sql/pglite/dist/index.js>), on a small copy of trucks / maint_plan / monitoring.checks: one reading per
 // truck per day, a re-run the same day adds nothing, a lower value is kept with decreased = true, an unknown device
@@ -526,23 +531,23 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const M = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../migrations');
-const FILES = ['121_geotab_odometer.sql', '121_geotab_odometer_dryrun.sql', '121_geotab_odometer_rollback.sql', '121_geotab_odometer_verify.sql'];
+const FILES = ['122_geotab_odometer.sql', '122_geotab_odometer_dryrun.sql', '122_geotab_odometer_rollback.sql', '122_geotab_odometer_verify.sql'];
 const read = (f) => fs.readFileSync([path.join(M, 'drafts', f), path.join(M, f)].find((p) => fs.existsSync(p)) || path.join(M, f), 'utf8');
 
-test('121 files are ASCII', () => {
+test('122 files are ASCII', () => {
   for (const f of FILES) assert.ok(!/[^\x00-\x7F]/.test(read(f)), f);
 });
 
 test('the dry run is the apply block plus proofs, and ends in a deliberate error', () => {
-  const apply = read('121_geotab_odometer.sql');
-  const dry = read('121_geotab_odometer_dryrun.sql');
+  const apply = read('122_geotab_odometer.sql');
+  const dry = read('122_geotab_odometer_dryrun.sql');
   const part = (s, a, b) => s.slice(s.indexOf(a), s.indexOf(b));
   assert.equal(part(dry, '\nBEGIN\n', '-- ===== DRY RUN ONLY').trimEnd(), part(apply, '\nBEGIN\n', 'END\n$do$;').trimEnd());
-  assert.match(dry, /RAISE EXCEPTION 'DRY RUN 121 finished: [^']*nothing kept \(deliberate error\)'/);
+  assert.match(dry, /RAISE EXCEPTION 'DRY RUN 122 finished: [^']*nothing kept \(deliberate error\)'/);
 });
 
 test('the device seed was generated: no marker left, 26 rows of which 1 ignored', () => {
-  const apply = read('121_geotab_odometer.sql');
+  const apply = read('122_geotab_odometer.sql');
   assert.doesNotMatch(apply, /@@SEED@@/);
   const seed = apply.slice(apply.indexOf('-- seed:begin'), apply.indexOf('-- seed:end'));
   assert.equal((seed.match(/^\s+\('/gm) || []).length, 26);
@@ -550,7 +555,7 @@ test('the device seed was generated: no marker left, 26 rows of which 1 ignored'
 });
 
 test('born closed: EXECUTE only to geotab_sync, nothing to PUBLIC/anon/authenticated, no password in the file', () => {
-  const apply = read('121_geotab_odometer.sql');
+  const apply = read('122_geotab_odometer.sql');
   assert.match(apply, /REVOKE ALL ON FUNCTION public\.geotab_odometer_ingest\(jsonb\) FROM PUBLIC, anon, authenticated, service_role;/);
   assert.match(apply, /GRANT EXECUTE ON FUNCTION public\.geotab_odometer_ingest\(jsonb\) TO geotab_sync;/);
   // the only mention allowed is the comment telling the owner to set it outside the repo
@@ -580,7 +585,7 @@ test('behaviour on PGlite', { skip: !PGLITE && 'PGLITE not set' }, async () => {
     INSERT INTO monitoring.checks (id, red_value) VALUES ('B-54', 0);
   `);
   // the seed of the real file names real truck ids; the PGlite copy gets exactly those trucks
-  const apply = read('121_geotab_odometer.sql');
+  const apply = read('122_geotab_odometer.sql');
   const ids = [...apply.matchAll(/^\s+\('[^']*', (\d+),/gm)].map((m) => m[1]);
   await db.exec(ids.map((id) => `INSERT INTO trucks VALUES (${id}, 'rec${id}', 'P${id}', 'b', 'm', NULL);`).join('\n'));
   await db.exec(apply);
@@ -625,20 +630,20 @@ test('behaviour on PGlite', { skip: !PGLITE && 'PGLITE not set' }, async () => {
   assert.equal(cols.length, 0);
 
   // the second apply stops
-  await assert.rejects(db.exec(apply), /121 already applied/);
+  await assert.rejects(db.exec(apply), /122 already applied/);
 });
 ```
 
 - [ ] **Step 3: Τρέξε, πρέπει να αποτύχει**
 
-Run: `node --test worker/test/migration-121.test.mjs`
-Expected: FAIL, `ENOENT … 121_geotab_odometer.sql`.
+Run: `node --test worker/test/migration-122.test.mjs`
+Expected: FAIL, `ENOENT … 122_geotab_odometer.sql`.
 
 - [ ] **Step 4: Η migration**
 
-`worker/migrations/drafts/121_geotab_odometer.sql`:
+`worker/migrations/drafts/122_geotab_odometer.sql`:
 ```sql
--- 121 MyGeotab phase 1: truck odometers (owner 5/12/2026). Spec: docs/superpowers/specs/2026-12-05-geotab-odometer-design.md
+-- 122 MyGeotab phase 1: truck odometers (owner 5/12/2026). Spec: docs/superpowers/specs/2026-12-05-geotab-odometer-design.md
 -- One DO block (the Supabase SQL editor is not atomic across statements). Run after 15:00, only after the dry run and
 -- the owner's go in the chat. ASCII only.
 -- After it, the owner sets the password in the SQL editor, OUTSIDE this file (the repo is public):
@@ -653,15 +658,15 @@ BEGIN
   PERFORM set_config('search_path', 'public, pg_temp', true);
 
   -- ===== PART 0: guards
-  IF to_regclass('public.truck_odometer_readings') IS NOT NULL THEN RAISE EXCEPTION '121 already applied'; END IF;
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'geotab_sync') THEN RAISE EXCEPTION '121: role geotab_sync exists already'; END IF;
+  IF to_regclass('public.truck_odometer_readings') IS NOT NULL THEN RAISE EXCEPTION '122 already applied'; END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'geotab_sync') THEN RAISE EXCEPTION '122: role geotab_sync exists already'; END IF;
   IF (SELECT count(*) FROM public.maint_plan) > 0 THEN
-    RAISE EXCEPTION '121: maint_plan has rows; its odometer columns would be dropped with data in them - stop and ask the owner';
+    RAISE EXCEPTION '122: maint_plan has rows; its odometer columns would be dropped with data in them - stop and ask the owner';
   END IF;
   IF (SELECT count(*) FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role','tms_reader','tms_check_runner')) <> 5 THEN
-    RAISE EXCEPTION '121: an expected role is missing';
+    RAISE EXCEPTION '122: an expected role is missing';
   END IF;
-  IF EXISTS (SELECT 1 FROM monitoring.checks WHERE id IN ('B-102','B-103')) THEN RAISE EXCEPTION '121: check id B-102 or B-103 taken'; END IF;
+  IF EXISTS (SELECT 1 FROM monitoring.checks WHERE id IN ('B-102','B-103')) THEN RAISE EXCEPTION '122: check id B-102 or B-103 taken'; END IF;
   SELECT count(*) INTO v_b54_before FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace ns ON ns.oid = c.relnamespace
    WHERE NOT t.tgisinternal AND t.tgenabled <> 'D' AND ns.nspname = 'public';
 
@@ -716,7 +721,7 @@ BEGIN
   -- seed:end
   SELECT count(*) FILTER (WHERE truck_id IS NOT NULL), count(*) FILTER (WHERE ignored_reason IS NOT NULL)
     INTO v_mapped, v_ignored FROM public.geotab_devices;
-  IF v_mapped <> 25 OR v_ignored <> 1 THEN RAISE EXCEPTION '121: seed gives % trucks and % ignored, expected 25 and 1', v_mapped, v_ignored; END IF;
+  IF v_mapped <> 25 OR v_ignored <> 1 THEN RAISE EXCEPTION '122: seed gives % trucks and % ignored, expected 25 and 1', v_mapped, v_ignored; END IF;
 
   -- ===== PART 2: the one door for writes
   CREATE FUNCTION public.geotab_odometer_ingest(p jsonb) RETURNS jsonb
@@ -839,40 +844,40 @@ BEGIN
    $q$SELECT coalesce(array_agg(t.legacy_id ORDER BY t.license_plate), '{}') FROM geotab_devices g JOIN trucks t ON t.id = g.truck_id
      WHERE NOT EXISTS (SELECT 1 FROM truck_odometer_readings r WHERE r.truck_id = g.truck_id AND r.checked_at > now() - interval '48 hours')$q$,
    'trucks', '>', 0, 'P2', 'daily', false, 'fixed SQL check', 'A parked truck does not count (freshness is checked_at).',
-   '{geotab-sync/src/index.js,worker/migrations/121_geotab_odometer.sql}', false, 'off until the first good live night (spec 121, step 4)'),
+   '{geotab-sync/src/index.js,worker/migrations/122_geotab_odometer.sql}', false, 'off until the first good live night (spec 122, step 4)'),
   ('B-103', U&'\0386\03b3\03bd\03c9\03c3\03c4\03b7 \03c3\03c5\03c3\03ba\03b5\03c5\03ae Geotab \03ae \03c7\03b9\03bb\03b9\03bf\03bc\03b5\03c4\03c1\03b7\03c4\03ae\03c2 \03c0\03bf\03c5 \03ad\03c0\03b5\03c3\03b5', '{}',
    $q$SELECT (SELECT count(*) FROM geotab_devices WHERE truck_id IS NULL AND ignored_reason IS NULL)
      + (SELECT count(*) FROM truck_odometer_readings WHERE decreased AND checked_at > now() - interval '48 hours')$q$,
    $q$SELECT coalesce(array_agg(DISTINCT t.legacy_id), '{}') FROM truck_odometer_readings r JOIN trucks t ON t.id = r.truck_id
      WHERE r.decreased AND r.checked_at > now() - interval '48 hours'$q$,
    'trucks', '>', 0, 'P3', 'daily', false, 'fixed SQL check', 'The reefer (ignored_reason) does not count.',
-   '{worker/migrations/121_geotab_odometer.sql}', false, 'off until the first good live night (spec 121, step 4)');
+   '{worker/migrations/122_geotab_odometer.sql}', false, 'off until the first good live night (spec 122, step 4)');
 
   -- ===== PART 7: proofs
   IF has_function_privilege('anon', 'public.geotab_odometer_ingest(jsonb)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.geotab_odometer_ingest(jsonb)', 'EXECUTE')
      OR has_function_privilege('service_role', 'public.geotab_odometer_ingest(jsonb)', 'EXECUTE')
      OR NOT has_function_privilege('geotab_sync', 'public.geotab_odometer_ingest(jsonb)', 'EXECUTE') THEN
-    RAISE EXCEPTION '121 proof: EXECUTE is not geotab_sync only';
+    RAISE EXCEPTION '122 proof: EXECUTE is not geotab_sync only';
   END IF;
   IF has_table_privilege('geotab_sync', 'public.truck_odometer_readings', 'SELECT,INSERT,UPDATE,DELETE')
      OR has_table_privilege('anon', 'public.v_truck_odometer', 'SELECT')
      OR has_table_privilege('service_role', 'public.truck_odometer_readings', 'INSERT,UPDATE,DELETE,TRUNCATE') THEN
-    RAISE EXCEPTION '121 proof: a table is open beyond the plan';
+    RAISE EXCEPTION '122 proof: a table is open beyond the plan';
   END IF;
   BEGIN
     INSERT INTO public.truck_odometer_readings (truck_id, reading_date, odometer_km, read_at, checked_at, source)
     SELECT truck_id, current_date, -1, now(), now(), 'geotab' FROM public.geotab_devices WHERE truck_id IS NOT NULL LIMIT 1;
-    RAISE EXCEPTION '121 proof: a negative odometer was accepted';
+    RAISE EXCEPTION '122 proof: a negative odometer was accepted';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
   -- no trigger added: B-54 (count of enabled public triggers) must not move
   IF (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace ns ON ns.oid = c.relnamespace
        WHERE NOT t.tgisinternal AND t.tgenabled <> 'D' AND ns.nspname = 'public') <> v_b54_before THEN
-    RAISE EXCEPTION '121 proof: trigger count moved';
+    RAISE EXCEPTION '122 proof: trigger count moved';
   END IF;
   PERFORM pg_notify('pgrst', 'reload schema');
-  RAISE NOTICE '121 applied: % trucks mapped, % ignored; set the geotab_sync password next (outside the repo)', v_mapped, v_ignored;
+  RAISE NOTICE '122 applied: % trucks mapped, % ignored; set the geotab_sync password next (outside the repo)', v_mapped, v_ignored;
 END
 $do$;
 ```
@@ -883,7 +888,7 @@ $do$;
 Μετά: αντικατέστησε τη γραμμή `-- @@SEED@@ …` με το περιεχόμενο του
 `/private/tmp/claude-501/s/218182401857/scratchpad/seed.sql` (Step 1).
 
-`worker/migrations/drafts/121_geotab_odometer_dryrun.sql`: τα ίδια σχόλια κεφαλίδας με `DRY RUN` στην πρώτη γραμμή, το ίδιο
+`worker/migrations/drafts/122_geotab_odometer_dryrun.sql`: τα ίδια σχόλια κεφαλίδας με `DRY RUN` στην πρώτη γραμμή, το ίδιο
 `DO $do$ DECLARE …`, και από `BEGIN` έως πριν το `END\n$do$;` **λέξη προς λέξη** το apply. Μετά:
 ```sql
   -- ===== DRY RUN ONLY: what would be written, for the owner to read, then nothing kept
@@ -891,19 +896,19 @@ $do$;
                               FROM public.geotab_devices g LEFT JOIN public.trucks t ON t.id = g.truck_id);
   RAISE NOTICE 'maint_plan rows: %', (SELECT count(*) FROM public.maint_plan);
   RAISE NOTICE 'check titles: %', (SELECT string_agg(id || ' ' || title, ' | ' ORDER BY id) FROM monitoring.checks WHERE id IN ('B-102','B-103'));
-  RAISE EXCEPTION 'DRY RUN 121 finished: % trucks mapped, % ignored, nothing kept (deliberate error)', v_mapped, v_ignored;
+  RAISE EXCEPTION 'DRY RUN 122 finished: % trucks mapped, % ignored, nothing kept (deliberate error)', v_mapped, v_ignored;
 END
 $do$;
 ```
 Οι NOTICE με τις πινακίδες είναι ο έλεγχος από άνθρωπο: κάθε όνομα συσκευής δίπλα σε μία πινακίδα του TMS.
 
-`worker/migrations/drafts/121_geotab_odometer_verify.sql`:
+`worker/migrations/drafts/122_geotab_odometer_verify.sql`:
 ```sql
--- 121 VERIFY - read-only, ONE row. Run after 121 (and any time after). ASCII.
--- EXPECTED after 121: applied '121 in place', mapped 25, ignored 1, exec_only_sync true, role_login true,
+-- 122 VERIFY - read-only, ONE row. Run after 122 (and any time after). ASCII.
+-- EXPECTED after 122: applied '122 in place', mapped 25, ignored 1, exec_only_sync true, role_login true,
 --   maint_plan_cols 0, checks_off 2, b54_equals_triggers true. readings_today / last_run_status move from the first night.
 -- The proof of a night is readings_today = 25 and last_run_status = 'ok', never the Worker log.
-SELECT CASE WHEN to_regclass('public.truck_odometer_readings') IS NOT NULL THEN '121 in place' ELSE 'before 121' END AS applied,
+SELECT CASE WHEN to_regclass('public.truck_odometer_readings') IS NOT NULL THEN '122 in place' ELSE 'before 122' END AS applied,
        CASE WHEN to_regclass('public.geotab_devices') IS NULL THEN 0 ELSE (xpath('/row/c/text()', query_to_xml('SELECT count(*) AS c FROM public.geotab_devices WHERE truck_id IS NOT NULL', false, true, '')))[1]::text::int END AS mapped,
        CASE WHEN to_regclass('public.geotab_devices') IS NULL THEN 0 ELSE (xpath('/row/c/text()', query_to_xml('SELECT count(*) AS c FROM public.geotab_devices WHERE ignored_reason IS NOT NULL', false, true, '')))[1]::text::int END AS ignored,
        coalesce((SELECT has_function_privilege('geotab_sync', p.oid, 'EXECUTE') AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
@@ -921,9 +926,9 @@ SELECT CASE WHEN to_regclass('public.truck_odometer_readings') IS NOT NULL THEN 
          'SELECT status AS s FROM public.geotab_sync_runs ORDER BY id DESC LIMIT 1', false, true, '')))[1]::text END AS last_run_status;
 ```
 
-`worker/migrations/drafts/121_geotab_odometer_rollback.sql`:
+`worker/migrations/drafts/122_geotab_odometer_rollback.sql`:
 ```sql
--- 121 ROLLBACK. One DO block, ASCII. Step 1 (always): the role cannot log in any more, the checks go off, maint_plan
+-- 122 ROLLBACK. One DO block, ASCII. Step 1 (always): the role cannot log in any more, the checks go off, maint_plan
 -- gets its two columns and its old status view back. Step 2 (ONLY with the flag): the history is dropped - past days
 -- cannot be fetched from Geotab again, so it needs an explicit decision of the owner, in the same session first:
 --   SELECT set_config('geotab.drop_history', 'yes', false);
@@ -932,7 +937,7 @@ BEGIN
   PERFORM set_config('lock_timeout', '5s', true);
   PERFORM set_config('search_path', 'public, pg_temp', true);
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'geotab_sync') THEN ALTER ROLE geotab_sync NOLOGIN; END IF;
-  UPDATE monitoring.checks SET enabled = false, disabled_reason = '121 rolled back' WHERE id IN ('B-102','B-103');
+  UPDATE monitoring.checks SET enabled = false, disabled_reason = '122 rolled back' WHERE id IN ('B-102','B-103');
 
   DROP VIEW IF EXISTS public.maint_plan_status;
   ALTER TABLE public.maint_plan ADD COLUMN IF NOT EXISTS current_odometer_km integer, ADD COLUMN IF NOT EXISTS odometer_reading_date date;
@@ -957,9 +962,9 @@ BEGIN
       REVOKE USAGE ON SCHEMA public FROM geotab_sync;
       DROP ROLE geotab_sync;
     END IF;
-    RAISE NOTICE '121 rolled back, history dropped';
+    RAISE NOTICE '122 rolled back, history dropped';
   ELSE
-    RAISE NOTICE '121 rolled back: geotab_sync NOLOGIN, maint_plan restored; history KEPT (no geotab.drop_history flag)';
+    RAISE NOTICE '122 rolled back: geotab_sync NOLOGIN, maint_plan restored; history KEPT (no geotab.drop_history flag)';
   END IF;
   PERFORM pg_notify('pgrst', 'reload schema');
 END
@@ -970,16 +975,16 @@ $do$;
 
 - [ ] **Step 5: Τρέξε τα tests**
 
-Run: `node --test worker/test/migration-121.test.mjs`
+Run: `node --test worker/test/migration-122.test.mjs`
 Expected: 4 PASS, 1 skipped (`PGLITE not set`).
-Αν υπάρχει PGlite (όπως στα tests της 113): `PGLITE=<path>/@electric-sql/pglite/dist/index.js node --test worker/test/migration-121.test.mjs` → 5 PASS.
+Αν υπάρχει PGlite (όπως στα tests της 113): `PGLITE=<path>/@electric-sql/pglite/dist/index.js node --test worker/test/migration-122.test.mjs` → 5 PASS.
 Αν το PGlite δεν δέχεται κάτι (π.χ. `security_invoker`, `CONNECTION LIMIT`), **μην** αλλάξεις τη migration για χάρη του test· γράψε στο PR ποιο κομμάτι δεν ελέγχθηκε τοπικά.
 
 - [ ] **Step 6: Commit + PR-A + review**
 
 ```bash
-git add geotab-sync/tools/seed-sql.mjs worker/migrations/drafts/121_geotab_odometer*.sql worker/test/migration-121.test.mjs
-git commit -m "121 draft: Geotab odometer history, ingest function, geotab_sync role, view, checks"
+git add geotab-sync/tools/seed-sql.mjs worker/migrations/drafts/122_geotab_odometer*.sql worker/test/migration-122.test.mjs
+git commit -m "122 draft: Geotab odometer history, ingest function, geotab_sync role, view, checks"
 git push -u origin HEAD
 gh pr create --fill
 ```
@@ -987,11 +992,11 @@ gh pr create --fill
 
 - [ ] **Step 7: Dry run → έγκριση → εκτέλεση (owner, μετά τις 15:00)**
 
-1. Ο owner τρέχει το `121_geotab_odometer_dryrun.sql` στον SQL editor. Expected: NOTICE με 26 ζεύγη «συσκευή → πινακίδα», `maint_plan rows: 0`, οι δύο τίτλοι στα ελληνικά, και το σφάλμα `DRY RUN 121 finished: 25 trucks mapped, 1 ignored, nothing kept (deliberate error)`.
+1. Ο owner τρέχει το `122_geotab_odometer_dryrun.sql` στον SQL editor. Expected: NOTICE με 26 ζεύγη «συσκευή → πινακίδα», `maint_plan rows: 0`, οι δύο τίτλοι στα ελληνικά, και το σφάλμα `DRY RUN 122 finished: 25 trucks mapped, 1 ignored, nothing kept (deliberate error)`.
 2. Ο owner διαβάζει τα 26 ζεύγη· **ρητό «ναι» στη συνομιλία**.
-3. Μετά τις 15:00 τρέχει το `121_geotab_odometer.sql`, και μετά `ALTER ROLE geotab_sync PASSWORD '…';` (μόνο στον editor).
-4. Verify: `121_geotab_odometer_verify.sql` → `121 in place · 25 · 1 · true · true · 0 · 2 · true · 0 · NULL`.
-5. `git mv worker/migrations/drafts/121_geotab_odometer*.sql worker/migrations/` σε commit του ίδιου PR.
+3. Μετά τις 15:00 τρέχει το `122_geotab_odometer.sql`, και μετά `ALTER ROLE geotab_sync PASSWORD '…';` (μόνο στον editor).
+4. Verify: `122_geotab_odometer_verify.sql` → `122 in place · 25 · 1 · true · true · 0 · 2 · true · 0 · NULL`.
+5. `git mv worker/migrations/drafts/122_geotab_odometer*.sql worker/migrations/` σε commit του ίδιου PR.
 
 ---
 
@@ -1168,7 +1173,7 @@ export default {
 
 - [ ] **Step 4: Τρέξε τα tests**
 
-Run: `cd geotab-sync && node --test test/`
+Run: `cd geotab-sync && node --test test/*.test.mjs`
 Expected: PASS, 17 tests (6 + 5 + 6).
 
 - [ ] **Step 5: Ρύθμιση Worker**
@@ -1225,7 +1230,7 @@ gh pr create --fill
 ```
 `/code-review xhigh`.
 
-- [ ] **Step 7: Πρώτη νύχτα σε DRY_RUN (μετά την εκτέλεση της 121, μετά τις 15:00)**
+- [ ] **Step 7: Πρώτη νύχτα σε DRY_RUN (μετά την εκτέλεση της 122, μετά τις 15:00)**
 
 1. Ο owner: `cd geotab-sync && npm install && for k in GEOTAB_DATABASE GEOTAB_USER GEOTAB_PASSWORD SYNC_DB_URL; do npx wrangler secret put $k; done`
 2. `npx wrangler deploy` (από το worktree του PR-B).
@@ -1236,7 +1241,7 @@ gh pr create --fill
 - [ ] **Step 8: Πρώτη ζωντανή νύχτα**
 
 1. `DRY_RUN = "0"` στο `wrangler.toml`, commit στο PR-B, `npx wrangler deploy`.
-2. Το πρωί, **η απόδειξη είναι ο πίνακας**: verify της 121 → `readings_today = 25`, `last_run_status = 'ok'`.
+2. Το πρωί, **η απόδειξη είναι ο πίνακας**: verify της 122 → `readings_today = 25`, `last_run_status = 'ok'`.
 3. Με έγκριση owner (εγγραφή στη βάση):
    `UPDATE monitoring.checks SET enabled = true, disabled_reason = NULL WHERE id IN ('B-102','B-103');`
    Επαλήθευση: `SELECT id, enabled FROM monitoring.checks WHERE id IN ('B-102','B-103');` → δύο `true`.
@@ -1262,7 +1267,7 @@ gh pr create --fill
 
 `worker/test/worker-guard-odo.test.mjs`:
 ```js
-// worker/tools/worker-guard.mjs --odo (121, owner 5/12/2026: MyGeotab truck odometers, read only): the facade map
+// worker/tools/worker-guard.mjs --odo (122, owner 5/12/2026: MyGeotab truck odometers, read only): the facade map
 // `pg: "v_truck_odometer"` exactly once. --odo 0 before that deploy, --odo 1 after it; only after --davail 1 (one chain).
 // Plus the read-only promise: GET only, for four roles, never warehouse.
 import { test } from 'node:test';
@@ -1339,7 +1344,7 @@ Expected: FAIL (το σημάδι δεν υπάρχει, το `--odo` δίνει
 - [ ] **Step 3: Η γραμμή στο `TABLES`** (αμέσως μετά το κλείσιμο του `tbllPbPPd6N3zEZF1: { … },`)
 
 ```js
-  // TRUCK ODOMETER (121, owner 5/12/2026): the current odometer of each truck, derived by the view from the nightly
+  // TRUCK ODOMETER (122, owner 5/12/2026): the current odometer of each truck, derived by the view from the nightly
   // MyGeotab history. READ ONLY for every role (see PERMISSIONS): the only writer is the separate Worker
   // petras-geotab-sync through geotab_odometer_ingest. Labels checked against the view's columns.
   tblOdo4Kq9GtXm2Lw: {
@@ -1363,7 +1368,7 @@ Expected: FAIL (το σημάδι δεν υπάρχει, το `--odo` δίνει
 - [ ] **Step 4: `PERMISSIONS`**: μία γραμμή σε καθέναν από τους owner, management, accountant, dispatcher (στον owner δίπλα στο `order_documents: ["GET"]`, στους άλλους δίπλα στη γραμμή `trucks`):
 
 ```js
-    // 121: read only for everyone, owner included — a wildcard "*" would open POST/PATCH/DELETE on the view by itself
+    // 122: read only for everyone, owner included — a wildcard "*" would open POST/PATCH/DELETE on the view by itself
     // (facade trap 3); the only writer is petras-geotab-sync through the database function
     v_truck_odometer: ["GET"],
 ```
@@ -1374,9 +1379,9 @@ Expected: FAIL (το σημάδι δεν υπάρχει, το `--odo` δίνει
 1. Στη γραμμή `// Usage:` και στο μήνυμα `usage:`: `[--davail 0|1]` → `[--davail 0|1 [--odo 0|1]]` (ένα `]` ακόμη στο τέλος της αλυσίδας), και στο μήνυμα `, davail 1 needs odr 1` → `, davail 1 needs odr 1, odo 1 needs davail 1`.
 2. Στα σχόλια των σημαδιών, μετά το `--davail`:
 ```js
-//   --odo    optional, only after --davail (121, owner 5/12/2026: MyGeotab truck odometers, read only): the facade map
+//   --odo    optional, only after --davail (122, owner 5/12/2026: MyGeotab truck odometers, read only): the facade map
 //            `pg: "v_truck_odometer"` - exactly once. 0 = before that deploy, 1 = after it; 1 needs --davail 1. Deploy
-//            it ONLY after 121 ran (a Worker reading a missing view answers 500). Without it: as before.
+//            it ONLY after 122 ran (a Worker reading a missing view answers 500). Without it: as before.
 ```
 3. Destructuring: `…, daFlag, daArg] = args;` → `…, daFlag, daArg, ooFlag, ooArg] = args;`· στο σχόλιο από κάτω «forty-one with --davail» → «forty-one with --davail, forty-three with --odo».
 4. Στον έλεγχο: `[5, 7, …, 39, 41]` → `[5, 7, …, 39, 41, 43]`, η γραμμή του `--davail` γίνεται `(args.length >= 41 && (…))`, και από κάτω της:
@@ -1387,8 +1392,8 @@ Expected: FAIL (το σημάδι δεν υπάρχει, το `--odo` δίνει
 ```js
 const odo = ooFlag === undefined ? null : Number(ooArg);
 if (odo !== null) {
-  // 121 (owner 5/12): the facade table of v_truck_odometer; a bundle without it answers 404 to the trucks card
-  rows.push(['pg: "v_truck_odometer" (χιλιόμετρα Geotab, 121)', count('pg: "v_truck_odometer"'), (n) => (odo === 1 ? n === 1 : n === 0)]);
+  // 122 (owner 5/12): the facade table of v_truck_odometer; a bundle without it answers 404 to the trucks card
+  rows.push(['pg: "v_truck_odometer" (χιλιόμετρα Geotab, 122)', count('pg: "v_truck_odometer"'), (n) => (odo === 1 ? n === 1 : n === 0)]);
 }
 ```
 6. Στο `GUARD OK (…)`, αμέσως μετά το `${davail !== null ? `, davail=${davail}` : ''}`: `${odo !== null ? `, odo=${odo}` : ''}`.
@@ -1440,7 +1445,7 @@ Rollback: `wrangler rollback <προηγούμενο>` → φρουρός με `
 `tests/odometer-view.test.js`:
 ```js
 // tests/odometer-view.test.js — run: node --test tests/odometer-view.test.js
-// core/odometer-view.js: the truck card's odometer text (spec 121, owner 5/12/2026).
+// core/odometer-view.js: the truck card's odometer text (spec 122, owner 5/12/2026).
 'use strict';
 process.env.TZ = 'Europe/Athens';
 const { test } = require('node:test');
@@ -1540,7 +1545,7 @@ Expected: PASS, 6 tests.
 - [ ] **Step 5: `config.js`** (κάτω από `MAINT_HISTORY: 'tbllPbPPd6N3zEZF1',`)
 
 ```js
-  // 121 (owner 5/12/2026): current odometer per truck, nightly from MyGeotab; read only for every role
+  // 122 (owner 5/12/2026): current odometer per truck, nightly from MyGeotab; read only for every role
   TRUCK_ODOMETER: 'tblOdo4Kq9GtXm2Lw',
 ```
 
@@ -1559,7 +1564,7 @@ Expected: PASS, 6 tests.
 ```
 3. Νέα συνάρτηση, πάνω από το `async function _loadEntityCardMaint`:
 ```js
-// Χιλιόμετρα από το Geotab (121, owner 5/12): the number comes ONLY from v_truck_odometer; the service reading below
+// Χιλιόμετρα από το Geotab (122, owner 5/12): the number comes ONLY from v_truck_odometer; the service reading below
 // stays an event of the service, not a second current odometer (principle 3). A failed read says so — never 0,
 // never empty (principle 1). No row = the truck has no Geotab device (7 active trucks on 5/12).
 async function _loadEntityCardOdometer(rec) {
@@ -1583,7 +1588,7 @@ async function _loadEntityCardOdometer(rec) {
     const kmEl = document.getElementById(`ec_${recId}_kmsvc`);
     if (kmEl) {
       // The service reading is the odometer ON THE DAY OF THE SERVICE (maint_history), kept as a second small line
-      // under the Geotab number (spec 121). Absent → nothing: the Geotab line above already speaks for the truck.
+      // under the Geotab number (spec 122). Absent → nothing: the Geotab line above already speaks for the truck.
       const withOdo = mine.filter(r => r.fields['Odometer km'] != null && r.fields['Odometer km'] !== '');
       kmEl.innerHTML = withOdo.length
         ? `<div class="ecard-km-sub">τελευταία ένδειξη σε σέρβις · ${parseFloat(withOdo[0].fields['Odometer km']).toLocaleString('el-GR')} χλμ · ${_ecDate(withOdo[0].fields['Date'])}</div>`
@@ -1603,7 +1608,7 @@ async function _loadEntityCardOdometer(rec) {
 
 1. Στις στήλες του `trucks` (~457), μετά το `Tare Weight kg`:
 ```js
-      // keepEmpty: filled by _enrichTrucksOdometer AFTER the first paint (121). «—» when no reading, never 0.
+      // keepEmpty: filled by _enrichTrucksOdometer AFTER the first paint (122). «—» when no reading, never 0.
       { field: '_odoKm',              label: 'Χλμ', type: 'number', keepEmpty: true },
 ```
 2. Δίπλα στο `if (entityKey === 'workshops') _enrichWorkshopsV2(entityKey, records);` (~895):
@@ -1612,7 +1617,7 @@ async function _loadEntityCardOdometer(rec) {
 ```
 3. Νέα συνάρτηση μετά το `_enrichWorkshopsV2`:
 ```js
-// Χλμ column of the trucks list (121): one read of v_truck_odometer, attached in memory, one re-render. Same guards as
+// Χλμ column of the trucks list (122): one read of v_truck_odometer, attached in memory, one re-render. Same guards as
 // _enrichWorkshopsV2 (the list may be gone or re-rendered by the time the read lands). A failed read keeps «—» AND
 // says so on the bar — «—» alone would read as «no device» (principle 1).
 async function _enrichTrucksOdometer(entityKey, trucks) {
@@ -1686,8 +1691,8 @@ gh pr create --fill
 
 - [ ] **Step 2: `CLAUDE.md`** (PR-C, μετά το deploy): στη λίστα σημαδιών του φρουρού, μετά το σημάδι της 120:
 ```markdown
-   - χιλιόμετρα Geotab, μόνο ανάγνωση (121 + Worker <version id>, ζωντανό <ημέρα>): `pg: "v_truck_odometer"`, ακριβώς μία
-     φορά (`--odo 1`). Επείγουσα επαναφορά: `wrangler rollback <προηγούμενο>` → φρουρός με `--odo 0`· η 121 στη βάση μένει,
+   - χιλιόμετρα Geotab, μόνο ανάγνωση (122 + Worker <version id>, ζωντανό <ημέρα>): `pg: "v_truck_odometer"`, ακριβώς μία
+     φορά (`--odo 1`). Επείγουσα επαναφορά: `wrangler rollback <προηγούμενο>` → φρουρός με `--odo 0`· η 122 στη βάση μένει,
      η κάρτα λέει «Δεν φορτώθηκαν τα χιλιόμετρα». Ο sync Worker `petras-geotab-sync` είναι **εκτός** φρουρού (δικό του deploy).
 ```
 και η «σημερινή εντολή» του φρουρού με ` --odo 1` στο τέλος και τον νέο αριθμό σημαδιών.
@@ -1698,6 +1703,6 @@ gh pr create --fill
 
 ## Self-review (5/12)
 
-- **Κάλυψη spec:** πίνακες / συνάρτηση / ρόλος / προβολή / `maint_plan` / έλεγχοι → Task 2· sync Worker, retry, DRY_RUN, secrets → Task 3· μετρήσεις 1α/1β → Task 1· Worker παραγωγής, PERMISSIONS, φρουρός, merge ValueDriven → Task 4· κάρτα (αριθμός, ελέγχθηκε, τελευταία κίνηση, κόκκινο >48h, «!», σέρβις, χωρίς συσκευή, αποτυχία) και στήλη → Task 5· κριτήρια αποδοχής → Task 3 Step 8, Task 4 Step 8, Task 5 Step 9· επαναφορά → rollback 121, README, Task 4 Step 8.
+- **Κάλυψη spec:** πίνακες / συνάρτηση / ρόλος / προβολή / `maint_plan` / έλεγχοι → Task 2· sync Worker, retry, DRY_RUN, secrets → Task 3· μετρήσεις 1α/1β → Task 1· Worker παραγωγής, PERMISSIONS, φρουρός, merge ValueDriven → Task 4· κάρτα (αριθμός, ελέγχθηκε, τελευταία κίνηση, κόκκινο >48h, «!», σέρβις, χωρίς συσκευή, αποτυχία) και στήλη → Task 5· κριτήρια αποδοχής → Task 3 Step 8, Task 4 Step 8, Task 5 Step 9· επαναφορά → rollback 122, README, Task 4 Step 8.
 - **Ονόματα:** `geotab_odometer_ingest`, `geotab_sync`, `v_truck_odometer`, `tblOdo4Kq9GtXm2Lw`, `TABLES.TRUCK_ODOMETER`, `OdometerView.cardHtml/listKm/athens`, `--odo`, `B-102/B-103`: ίδια σε όλες τις εργασίες.
 - **Τιμές που βγαίνουν από μέτρηση, όχι κενά:** οι 26 γραμμές αντιστοίχισης (Task 2 Step 1· το test αρνείται το σημάδι `@@SEED@@`) και το `ODOMETER_DIAGNOSTIC` (Task 1 Step 7).
