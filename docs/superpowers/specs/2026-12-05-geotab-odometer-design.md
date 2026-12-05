@@ -34,7 +34,7 @@ MyGeotab API (JSON-RPC, χρήστης View only μόνο για το TMS)
       │  00:30 UTC κάθε νύχτα (02:30 Αθήνα)
       ▼
 Worker «petras-geotab-sync»  (ΝΕΟΣ, ξεχωριστός, μόνο cron, κανένα δημόσιο endpoint)
-      │  POST /rest/v1/rpc/geotab_odometer_ingest   (μία κλήση ανά νύχτα)
+      │  SELECT geotab_odometer_ingest($1)   (μία κλήση ανά νύχτα, απευθείας Postgres μέσω pooler, χρήστης geotab_sync)
       ▼
 Supabase: geotab_devices · truck_odometer_readings · geotab_sync_runs · v_truck_odometer
       │                                  ▲
@@ -97,11 +97,22 @@ Worker παραγωγής (μόνο ανάγνωση της v_truck_odometer) �
 
 ### `geotab_odometer_ingest(p jsonb) RETURNS jsonb`: η μόνη πόρτα εγγραφής
 
-`SECURITY DEFINER`, κλειδωμένο `search_path`, `EXECUTE` μόνο στον ρόλο του sync Worker (`REVOKE` από `PUBLIC`, `anon`,
+`SECURITY DEFINER`, κλειδωμένο `search_path`, `EXECUTE` μόνο στον ρόλο `geotab_sync` (`REVOKE` από `PUBLIC`, `anon`,
 `authenticated`: αρχή 5). Παίρνει `{started_at, devices:[{device_id, name, plate, vin, odometer_m, read_at}], error}`
 και σε **μία συναλλαγή**: ενημερώνει το `geotab_devices` (τα καινούργια με `truck_id NULL`), γράφει τις μετρήσεις των
 αντιστοιχισμένων, σημαδεύει τις πτώσεις, γράφει τη γραμμή στο `geotab_sync_runs` και επιστρέφει τη σύνοψη.
 Ο κανόνας ζει στη βάση (αρχή 4), όχι στον Worker. Με `error` και χωρίς συσκευές γράφει `failed`.
+
+### Ρόλος `geotab_sync`: ο μόνος που γράφει (owner 5/12)
+
+Χρήστης Postgres `LOGIN`, `NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`, `CONNECTION LIMIT 2`, με δικό του κωδικό.
+Έχει **μόνο** `USAGE` στο σχήμα `public` και `EXECUTE` στη `geotab_odometer_ingest`· κανένα `SELECT`/`INSERT` σε πίνακα
+(η συνάρτηση γράφει ως `SECURITY DEFINER`). Ο κωδικός μπαίνει από τον owner με `ALTER ROLE geotab_sync PASSWORD` στον SQL editor,
+**όχι** μέσα στο αρχείο της migration (το repo είναι δημόσιο). Αν διαρρεύσει, το χειρότερο είναι ψεύτικα χιλιόμετρα, που τα
+πιάνει ο έλεγχος 2 ή φαίνονται στο ιστορικό. Ανάκληση: `ALTER ROLE geotab_sync NOLOGIN`.
+
+Απορρίφθηκαν: το `service_role` (διαβάζει και γράφει τα πάντα· θα ζούσε σε δεύτερο σημείο για μια δουλειά που θέλει μόνο
+χιλιόμετρα) και ρόλος μέσω JWT υπογεγραμμένου με το παλιό μυστικό JWT της Supabase (εξάρτηση από σχήμα κλειδιών που αποσύρεται).
 
 ### `v_truck_odometer`: ο «τρέχων» χιλιομετρητής (το μόνο που διαβάζουν οι οθόνες)
 
@@ -128,7 +139,7 @@ Worker παραγωγής (μόνο ανάγνωση της v_truck_odometer) �
 - Φάκελος `geotab-sync/` με δικό του `wrangler.toml` (όνομα `petras-geotab-sync`), `[triggers] crons = ["30 0 * * *"]`,
   `[observability]` ενεργό, `workers_dev = false`, και `fetch` handler που απαντά μόνο 404.
 - Secrets (τα βάζει ο owner με `wrangler secret put`· κανείς άλλος δεν τα βλέπει): `GEOTAB_DATABASE`, `GEOTAB_USER`,
-  `GEOTAB_PASSWORD`, `SUPABASE_URL`, `SUPABASE_KEY`. Plain var `DRY_RUN` (`"1"` = διαβάζει, δεν γράφει, καταγράφει στο log).
+  `GEOTAB_PASSWORD`, `SYNC_DB_URL` (σύνδεση pooler με τον χρήστη `geotab_sync`). Plain var `DRY_RUN` (`"1"` = διαβάζει, δεν γράφει, καταγράφει στο log).
 - Χρήστης Geotab: **νέος, View only, μόνο για το TMS** (όχι ο λογαριασμός που χρησιμοποιεί το KRONOS), ώστε ο καθένας
   να ανακαλείται χωρίς να σπάει ο άλλος.
 - Ροή: `Authenticate` → χρήση του `path` (server) που επιστρέφει → `Get Device` → **ένα** `ExecuteMultiCall` με
@@ -173,7 +184,10 @@ Worker παραγωγής (μόνο ανάγνωση της v_truck_odometer) �
 
 ## Σειρά εκτέλεσης (μία αλλαγή τη φορά· ό,τι αγγίζει παραγωγή μετά τις 15:00)
 
-1. **Μέτρηση diagnostic** (μόνο ανάγνωση, με τον νέο χρήστη View only): ποιο από τα δύο συμφωνεί με τη λίστα Assets, 25 / 25.
+1. **Δύο μετρήσεις πριν από κάθε κώδικα:** (α) ποιο diagnostic συμφωνεί με τη λίστα Assets, 25 / 25 (μόνο ανάγνωση, με τον
+   νέο χρήστη View only)· (β) ότι ένας Worker συνδέεται στον pooler της Supabase με χρήστη τύπου `geotab_sync` (δοκιμή με
+   προσωρινό ρόλο που μπορεί μόνο `SELECT 1`, σβήνεται μετά). Αν το (β) αποτύχει, **σταματάμε και ρωτάμε τον owner**· δεν
+   πέφτουμε σιωπηλά στο `service_role`.
 2. **Migration 121**: dry run (`ROLLBACK` στο τέλος· μετρά τι θα γραφτεί: 25 αντιστοιχίσεις φορτηγών + 1 ψυγείο, 0 γραμμές
    `maint_plan`) → έγκριση owner → εκτέλεση μετά τις 15:00 → verify → το αρχείο βγαίνει από το `drafts/`.
 3. **Sync Worker με `DRY_RUN = "1"`**: μία νύχτα· το log συγκρίνεται με τη λίστα Assets.
@@ -205,7 +219,4 @@ Worker παραγωγής (μόνο ανάγνωση της v_truck_odometer) �
 ## Ανοιχτά για τον owner (πριν από το βήμα 1)
 
 1. Νέος χρήστης Geotab **View only** για το TMS. Τον φτιάχνει όποιος είναι Administrator στο Geotab· τον κωδικό τον βάζει ο owner ως secret.
-2. Κλειδί βάσης του sync Worker: το ίδιο `service_role` που έχει ο Worker παραγωγής, περιορισμένο στον κώδικα στη μία
-   RPC (απλό), **ή** δικός του ρόλος Postgres που έχει μόνο `EXECUTE` στη `geotab_odometer_ingest` (σωστότερο, λίγη
-   δουλειά παραπάνω: JWT υπογεγραμμένο για αυτόν τον ρόλο). Πρόταση: **ο δικός του ρόλος**. Αν διαρρεύσει το κλειδί,
-   το μόνο που μπορεί να κάνει κάποιος είναι να γράψει χιλιόμετρα.
+2. ~~Κλειδί βάσης του sync Worker~~ **Αποφασίστηκε 5/12 (owner): δικός του ρόλος** `geotab_sync`, απευθείας σύνδεση (ενότητα «Ρόλος `geotab_sync`»).
