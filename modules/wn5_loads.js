@@ -253,7 +253,8 @@ const HTML = '<div class="lbw"><div class="ov" id="ov"><div class="panel"><div c
 // Manrope inside the sheet only, as the approved prototype has it (owner 5/12, E3); the Weekly underneath keeps Syne + DM Sans
 const FONT = 'https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap';
 const NO_FROM = 'Δεν έχει οριστεί από ποια ημέρα ξεκινά ο πίνακας. Πες το στον Δημήτρη.';
-const NOT_YET = 'Τα φορτία δεν γράφονται ακόμη στη βάση: προς το παρόν γράφεται μόνο το «στον πίνακα».';
+// a line without an order (free) is not written before wave 4; it stays on the sheet only by going back, and it is said
+const NOT_YET = 'Μια γραμμή χωρίς παραγγελία δεν γράφεται ακόμη στη βάση: δώσε της πρώτα παραγγελία.';
 const LOAD_FAILED = 'Τα φορτία δεν φόρτωσαν. Δοκίμασε ξανά σε λίγο.';
 const UNSURE = 'Δεν ήρθε απάντηση από τη βάση για μια κίνηση: ο πίνακας την ξαναδιαβάζει και δείχνει ό,τι κράτησε.';
 const STALE = 'Ο πίνακας δεν ανανεώνεται από τη βάση αυτή τη στιγμή: ό,τι βλέπεις μπορεί να έχει αλλάξει. Δοκιμάζει ξανά μόνος του.';
@@ -312,29 +313,104 @@ async function readBase() {
   if (!from) { const e = new Error('WN_LOADS_FROM is not set'); e.lbSay = NO_FROM; throw e; }
   return toData(await planFetch('GET', '/plan/loads?from=' + from));
 }
-// one act = one write. Only «στον πίνακα» / «εκτός πίνακα» reach the base in 2a: the act's facts are T:<order> alone.
-// It carries what he saw (expect), so a change by someone else in the meantime is refused (board_changed), never
-// overwritten. Whatever the answer, the board is read again at once: the base, not the screen, is the truth.
+// one act = one write. «στον πίνακα» / «εκτός πίνακα» (T:<order>) go to /plan/loads/send (121); the loads (F:<frame>) and
+// «δεν υπάρχουν» (G:<point>) to /plan/loads/apply (122). Each carries what he saw (expect), so a change by someone else in
+// the meantime is refused (board_changed), never overwritten. Whatever the answer, the board is read again at once: the
+// base, not the screen, is the truth.
 // writes reach the base one after another, in the order he made them: an undo made before its act was answered must not
 // arrive first (the base would refuse it as «changed by another» for his own work, and the act would then land after it)
 let writing = Promise.resolve();
+const SIDE_OF = { A: 'ANODOS', K: 'KATHODOS' };
+const NOT_FIRST = 'Το φορτίο δεν γράφτηκε πρώτο, άρα ούτε αυτή η αλλαγή του.';
+// which load of the base each frame is (<rt_id>:<side>). A frame he empties is gone from the engine before its write is made,
+// so its id is remembered from every drawing; a load the base made for him is learned from its answer. Both belong to one
+// opening of the sheet: the engine makes its ids afresh at every load
+let seen = { ui: null, db: {} };
+function seeDb(E) { if (seen.ui !== E.ui) seen = { ui: E.ui, db: {} }; E.S.frames.forEach(function (f) { if (f.db) seen.db[f.id] = f.db; }); }
+// a frame's fact → the state the base keeps of a load. A free line (no order yet) cannot be written: wave 4
+function loadState(E, v) {
+  if (v === null) return null;
+  const x = JSON.parse(v), lines = [];
+  for (const it of x[2]) {
+    const q = it.free ? null : E.find(it.ship);
+    if (!q || q.s.db == null) return undefined;
+    lines.push({ shipment_id: q.s.db, pallets: it.n, hour: it.h || null });
+  }
+  return { day: x[1], lines: lines, local: !!x[3] };
+}
 function writeBase(p, done) {
   const E = ctl && ctl.E, keys = Object.keys(p.a);
-  if (!E || !keys.length || keys.some(function (k) { return k.charAt(0) !== 'T'; })) { done(false, NOT_YET); return; }
+  if (!E || !keys.length) { done(false, NOT_YET); return; }
+  const ts = keys.filter(function (k) { return k.charAt(0) === 'T'; });
+  if (ts.length && ts.length !== keys.length) { done(false, NOT_YET); return; }
   // what goes is fixed now, as he made it: when its turn comes the sheet may have been opened again, and the board's ids are
   // made afresh at every load, so an id read then could name another order
-  const bodies = [];
-  for (const k of keys) {
-    const o = E.order(k.slice(2));
-    if (!o || !o.db) { done(false, NOT_YET); return; }
-    const body = o.db.order_id != null ? { order_id: o.db.order_id } : { nat_order_id: o.db.nat_order_id };
-    body.sent = p.a[k] === '1'; body.expect = p.b[k] === '1'; bodies.push(body);
+  if (ts.length) {
+    const bodies = [];
+    for (const k of keys) {
+      const o = E.order(k.slice(2));
+      if (!o || !o.db) { done(false, NOT_YET); return; }
+      const body = o.db.order_id != null ? { order_id: o.db.order_id } : { nat_order_id: o.db.nat_order_id };
+      body.sent = p.a[k] === '1'; body.expect = p.b[k] === '1'; bodies.push(body);
+    }
+    queue(p, done, E, async function () { for (const body of bodies) await planFetch('POST', '/plan/loads/send', { body: body }); });
+    return;
   }
-  writing = writing.then(async function () {
+  seeDb(E);
+  const my = E.ui, gone = [], loads = [];
+  for (const k of keys) {
+    const id = k.slice(2);
+    if (k.charAt(0) === 'G') {
+      const q = E.find(id);
+      if (!q || q.s.db == null) { done(false, NOT_YET); return; }
+      gone.push(['gone:' + q.s.db, p.b[k] == null ? null : +p.b[k], p.a[k] == null ? null : +p.a[k]]);
+      continue;
+    }
+    const b = loadState(E, p.b[k]), a = loadState(E, p.a[k]);
+    if (b === undefined || a === undefined) { done(false, NOT_YET); return; }
+    const kind = JSON.parse(p.a[k] || p.b[k])[0];
+    loads.push({ fid: id, side: SIDE_OF[kind], db: seen.db[id] || null, b: b, a: a });
+  }
+  queue(p, done, E, async function () {
+    // the body is made at its turn: a load his previous write created has its id from that answer only now
+    const body = { request_id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()), expect: {}, set: {} }, made = {};
+    let n = 0;
+    gone.forEach(function (g) { body.expect[g[0]] = g[1]; body.set[g[0]] = g[2]; });
+    for (const l of loads) {
+      const db = l.db || (seen.ui === my ? seen.db[l.fid] : null);
+      let key;
+      if (l.b === null) { key = 'load:new' + (++n) + ':' + l.side; made[key] = l.fid; }
+      else if (db) key = 'load:' + db;
+      else { const e = new Error(NOT_FIRST); e.lbQuiet = true; throw e; }
+      body.expect[key] = l.b; body.set[key] = l.a;
+    }
     try {
-      for (const body of bodies) await planFetch('POST', '/plan/loads/send', { body: body });
+      const ans = await planFetch('POST', '/plan/loads/apply', { body: body });
+      const nw = (ans && ans.ids && ans.ids.new) || {};
+      Object.keys(made).forEach(function (key) {
+        if (nw[key] == null || seen.ui !== my) return;
+        const db = nw[key] + ':' + key.split(':')[2], f = E.frame(made[key]);
+        seen.db[made[key]] = db; if (f && !f.db) f.db = db;
+      });
+    } catch (err) {
+      // a new load the base may have made without saying so: his copy goes, and the read that follows shows the one the base kept
+      // (left there, it would stand next to the base's own as a second load)
+      if (err && err.maybeSaved && Object.keys(made).length && seen.ui === my) {
+        E.external(function () { Object.keys(made).forEach(function (key) { const f = E.frame(made[key]); if (f && !f.db) E.S.frames.splice(E.S.frames.indexOf(f), 1); }); });
+      }
+      throw err;
+    }
+  });
+}
+function queue(p, done, E, run) {
+  writing = writing.then(async function () {
+    // an act the base already refused through an earlier one (back() marked it): nothing to send
+    if (p.dead) { done(false); return; }
+    try {
+      await run();
       done(true);
     } catch (err) {
+      if (err && err.lbQuiet) { done(false, err.message); return; }
       // a «no» the Worker meant (board_changed, a role) is said on the sheet, not an app error; planFetch logs the rest
       if (!(typeof PlanApi !== 'undefined' && PlanApi.isDesigned(err))) console.error('[WN5Loads] write', err);
       // no answer, or one that may follow a COMMIT: «not written» could be false. The act stays as he made it, the board says it is
@@ -390,7 +466,7 @@ function mount() {
   var $ = function (s, r) { return (r || SR).querySelector(s); }, $$ = function (s, r) { return [].slice.call((r || SR).querySelectorAll(s)); };
   const E = LoadBoard.create({
     cap: typeof WN5L !== 'undefined' && WN5L.CAP ? WN5L.CAP : 33,
-    render: function () { render(); }, redraw: function () { redraw(); }, busy: function () { return busy(); }, status: function () { status(); },
+    render: function () { seeDb(E); render(); }, redraw: function () { redraw(); }, busy: function () { return busy(); }, status: function () { status(); },
     write: function (p, done) { setTimeout(status, cfg.sayAfter + 10);
       try { adapter().write(p, done); } catch (err) { console.error('[WN5Loads] write', err); done(false); } },
     // an act that threw is a bug: it went back, and it is said, never swallowed (principle 1)

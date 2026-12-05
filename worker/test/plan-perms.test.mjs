@@ -60,7 +60,9 @@ const EXPECT = {
   drafts: { GET: ROLES, POST: ROLES, PATCH: ROLES },
   // 121 the national load board (owner 5/12, E1): every role reads it; only owner + dispatcher send to it
   loads: { GET: ROLES },
-  'loads-send': { POST: DESK }
+  'loads-send': { POST: DESK },
+  // 122 the board's loads and «δεν υπάρχουν» (owner 5/12, E1): only owner + dispatcher write them
+  'loads-apply': { POST: DESK }
 };
 
 test('PLAN_PERMS equals the plan\'s table, cell by cell (nothing more, nothing less)', () => {
@@ -147,7 +149,8 @@ const REQ = {
   'drafts POST': ['POST', '/plan/drafts', { side: 'KATHODOS', point_location_id: 3, day: '2026-11-04', request_id: 'r' }],
   'drafts PATCH': ['PATCH', '/plan/drafts/7', { version: 1, day: '2026-11-05' }],
   'loads GET': ['GET', '/plan/loads?from=2026-12-07'],
-  'loads-send POST': ['POST', '/plan/loads/send', { order_id: 5, sent: true, expect: false }]
+  'loads-send POST': ['POST', '/plan/loads/send', { order_id: 5, sent: true, expect: false }],
+  'loads-apply POST': ['POST', '/plan/loads/apply', { request_id: 'r', expect: { 'gone:41': null }, set: { 'gone:41': 2 } }]
 };
 // every route of the two families is refused to an unknown role and needs a token (the table test above covers the
 // resource / method cells; these are the remaining paths of the same resources)
@@ -185,7 +188,7 @@ test('every refused (role, route) → 403 in the /plan/* shape, before any DB ca
   }
   // 3 delete-type resources × 3 roles (decision 41), minus the accountant's order delete (owner 4/12/2026, T162),
   // plus the load board's send × 3 roles (owner 5/12, E1)
-  assert.equal(refused, 11, 'refused cells of the table');
+  assert.equal(refused, 14, 'refused cells of the table');
 });
 
 test('an unknown role (forged or stale JWT role) is refused everywhere', async () => {

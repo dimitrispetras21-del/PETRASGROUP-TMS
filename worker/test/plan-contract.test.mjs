@@ -91,6 +91,7 @@ const f099 = () => readOne(['drafts/099_plan_transfer.sql', '099_plan_transfer.s
   'copy it from the SQL branch: git checkout origin/feat/transfer-099-act -- worker/migrations/drafts/099_plan_transfer.sql');
 const f102 = () => readOne(['drafts/102_plan_drafts.sql', '102_plan_drafts.sql'], 'it is on main since #238');
 const f121 = () => readOne(['drafts/121_plan_load_board.sql', '121_plan_load_board.sql'], 'it travels with this Worker change (owner 5/12)');
+const f122 = () => readOne(['drafts/122_plan_board_apply.sql', '122_plan_board_apply.sql'], 'it travels with this Worker change (owner 5/12)');
 const f111 = () => readOne(['111_intl_form_stops.sql', 'drafts/111_intl_form_stops.sql'], 'it ran 8/11 and is on main');
 const f113 = () => readOne(['drafts/113_stop_load_seq.sql', '113_stop_load_seq.sql'], 'it travels with this Worker change (owner 15/11)');
 // 074 may still be in review when deploy 1 goes (it runs on day L): null when no copy is on this branch
@@ -135,6 +136,8 @@ const CODES_102 = ['draft_empty', 'draft_gone', 'draft_not_ready', 'draft_piece_
   'piece_in_draft'];
 // 121 (the national load board, owner 5/12): its own raises, minus 072's bad_input it reuses
 const CODES_121 = ['board_changed', 'board_in_use', 'board_no_points'];
+// 122 (the board's loads, owner 5/12): its own raises, minus the earlier codes it reuses (board_changed, parts_sum, ...)
+const CODES_122 = ['board_line', 'board_short'];
 // Retired by the spec §7 — must appear nowhere (plan Interfaces).
 const RETIRED = ['hub_endpoint', 'piece_planned', 'bridge_moved', 'bridge_split', 'legacy_nl', 'frozen',
   'restore_expired', 'restore_conflict', 'partner_rate_on_owned', 'window_order'];
@@ -288,7 +291,8 @@ test('every plan: code has its own Greek text, the DB detail apart (owner 8/11: 
   // 110 plan_rt_expect_change: another person's change since the board was read (its text came with this Worker)
   assert.match(f110().sql, /plan_h_raise\('rt_changed'/, '110 raises rt_changed');
   assert.deepEqual(codesLater(f121().sql, EARLIER()), CODES_121, '121 codes');
-  const all = [...EARLIER(), 'seg_place_text', 'rt_changed', ...CODES_098, ...CODES_099, ...CODES_102, ...CODES_121];
+  assert.deepEqual(codesLater(f122().sql, [...EARLIER(), ...CODES_121]), CODES_122, '122 codes');
+  const all = [...EARLIER(), 'seg_place_text', 'rt_changed', ...CODES_098, ...CODES_099, ...CODES_102, ...CODES_121, ...CODES_122];
   for (const code of all) {
     assert.ok(Object.prototype.hasOwnProperty.call(W.PLAN_RULE_TEXT, code), `«${code}» has no Greek text in PLAN_RULE_TEXT`);
     const r = W.stockRuleError({ pg: { code: '23514', hint: 'plan:' + code, message: `plan rule broken: ${code}:RT-1280` } });
@@ -470,7 +474,7 @@ test('every PLAN_ROUTES rpc exists in 072 / 072b with the argument names the Wor
   assert.ok(routes, 'PLAN_ROUTES not found in worker/src/index.js');
   // the 074a and 077 reads have their own tests below
   const routed = new Set([...routes[0].matchAll(/"(plan_[a-z_]+)"/g)].map((m) => m[1])
-    .filter((fn) => !Object.hasOwn(READS_074A, fn) && !Object.hasOwn(READS_077, fn) && !Object.hasOwn(ROAD_RPCS, fn) && !Object.hasOwn(LOADS_121, fn)));
+    .filter((fn) => !Object.hasOwn(READS_074A, fn) && !Object.hasOwn(READS_077, fn) && !Object.hasOwn(ROAD_RPCS, fn) && !Object.hasOwn(LOADS_121, fn) && fn !== 'plan_board_apply'));
   for (const fn of routed) assert.deepEqual(sigs[fn], want[fn] || WRITE, `${fn}: 072 signature vs the Worker's args`);
   assert.deepEqual([...routed].sort(), Object.keys(sigs).filter((x) => x !== 'plan_rt_create').sort(),
     'every public plan_* routed once; plan_rt_create internal (decision 3)');
@@ -541,6 +545,20 @@ test('121 creates the two RPCs of /plan/loads with the argument names the Worker
   const body = /function planLoadsArgs\(url, caller\) \{[\s\S]*?\n\}/.exec(src);
   assert.ok(body, 'planLoadsArgs not found');
   assert.deepEqual([...body[0].matchAll(/(p_[a-z_]+):/g)].map((m) => m[1]), LOADS_121.plan_loads_read, 'planLoadsArgs');
+});
+// 122 (owner 5/12): the board's act, created with exactly the argument names the Worker sends, definer, EXECUTE for
+// the service role only; its two helpers revoked from every API role (they run only inside it); routed once
+test('122 creates POST /plan/loads/apply\'s RPC with the argument names the Worker sends, service role only', () => {
+  const t = f122().sql;
+  const sigs = Object.fromEntries([...t.matchAll(/CREATE FUNCTION public\.(plan_[a-z_]+)\(([^)]*)\)/g)]
+    .map((m) => [m[1], m[2].split(',').map((a) => a.trim().split(/\s+/)[0]).filter(Boolean)]));
+  assert.deepEqual(Object.keys(sigs).sort(), ['plan_board_apply', 'plan_h_board_load', 'plan_h_board_split']);
+  assert.deepEqual(sigs.plan_board_apply, ['p', 'p_actor', 'p_role']);
+  assert.equal(src.split('rpc: "plan_board_apply"').length - 1, 1, 'plan_board_apply is routed once in PLAN_ROUTES');
+  assert.match(t, /FUNCTION public\.plan_board_apply\([^)]*\) RETURNS jsonb\s+LANGUAGE plpgsql SECURITY DEFINER/);
+  assert.match(t, /c_act CONSTANT text := 'public\.plan_board_apply\(jsonb,text,text\)';/);
+  assert.match(t, /EXECUTE format\('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', c_act\);\s+EXECUTE format\('GRANT EXECUTE ON FUNCTION %s TO service_role', c_act\);/);
+  assert.match(t, /FOREACH v_sig IN ARRAY c_helpers LOOP\s+EXECUTE format\('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', v_sig\);\s+END LOOP;/);
 });
 const ROAD_RPCS = {
   plan_transfer: ['p', 'p_actor', 'p_role'],
