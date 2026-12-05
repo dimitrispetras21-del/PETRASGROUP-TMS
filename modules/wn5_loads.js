@@ -322,6 +322,11 @@ async function readBase() {
 let writing = Promise.resolve();
 const SIDE_OF = { A: 'ANODOS', K: 'KATHODOS' };
 const NOT_FIRST = 'Το φορτίο δεν γράφτηκε πρώτο, άρα ούτε αυτή η αλλαγή του.';
+// an act the sheet cannot send at all (a bug, not a rule): never the free-line words, which would name the wrong cause
+const NOT_HERE = 'Αυτή η κίνηση δεν γράφεται από τον πίνακα. Πες το στον Δημήτρη.';
+// a new load whose answer was lost: it goes back on the screen (with every act built on it) and the read that follows
+// shows the load if the base made it. Kept on the screen it would stand next to the base's copy as a second load
+const MAYBE_NEW = 'Δεν ήρθε απάντηση από τη βάση για το νέο φορτίο: αν γράφτηκε, φαίνεται μόλις ο πίνακας ξαναδιαβάσει.';
 // which load of the base each frame is (<rt_id>:<side>). A frame he empties is gone from the engine before its write is made,
 // so its id is remembered from every drawing; a load the base made for him is learned from its answer. Both belong to one
 // opening of the sheet: the engine makes its ids afresh at every load
@@ -340,9 +345,9 @@ function loadState(E, v) {
 }
 function writeBase(p, done) {
   const E = ctl && ctl.E, keys = Object.keys(p.a);
-  if (!E || !keys.length) { done(false, NOT_YET); return; }
+  if (!E || !keys.length) { done(false, NOT_HERE); return; }
   const ts = keys.filter(function (k) { return k.charAt(0) === 'T'; });
-  if (ts.length && ts.length !== keys.length) { done(false, NOT_YET); return; }
+  if (ts.length && ts.length !== keys.length) { console.error('[WN5Loads] an act mixes send and loads', keys); done(false, NOT_HERE); return; }
   // what goes is fixed now, as he made it: when its turn comes the sheet may have been opened again, and the board's ids are
   // made afresh at every load, so an id read then could name another order
   if (ts.length) {
@@ -368,12 +373,16 @@ function writeBase(p, done) {
     }
     const b = loadState(E, p.b[k]), a = loadState(E, p.a[k]);
     if (b === undefined || a === undefined) { done(false, NOT_YET); return; }
-    const kind = JSON.parse(p.a[k] || p.b[k])[0];
-    loads.push({ fid: id, side: SIDE_OF[kind], db: seen.db[id] || null, b: b, a: a });
+    const kind = JSON.parse(p.a[k] || p.b[k])[0], f = E.frame(id);
+    // a frame still on the screen speaks for itself: without a db it is a load being made (its id comes from that answer, at
+    // this act's turn). Only a frame this act removed is named from memory: a remembered id of a frame recreated by a step
+    // back would name a load the base already took apart
+    loads.push({ fid: id, side: SIDE_OF[kind], db: f ? (f.db || null) : (seen.db[id] || null), b: b, a: a });
   }
   queue(p, done, E, async function () {
     // the body is made at its turn: a load his previous write created has its id from that answer only now
-    const body = { request_id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()), expect: {}, set: {} }, made = {};
+    // request_id is planFetch's to put in the body (decision 44: a lost answer sent again returns the first one)
+    const body = { expect: {}, set: {} }, made = {}, dropped = [];
     let n = 0;
     gone.forEach(function (g) { body.expect[g[0]] = g[1]; body.set[g[0]] = g[2]; });
     for (const l of loads) {
@@ -383,21 +392,21 @@ function writeBase(p, done) {
       else if (db) key = 'load:' + db;
       else { const e = new Error(NOT_FIRST); e.lbQuiet = true; throw e; }
       body.expect[key] = l.b; body.set[key] = l.a;
+      if (l.a === null && l.b !== null) dropped.push(l.fid);
     }
     try {
-      const ans = await planFetch('POST', '/plan/loads/apply', { body: body });
+      // one id per act (PlanApi.slot: crypto.randomUUID, or a loud client_no_uuid), the same on a re-send after login (F36)
+      const ans = await planFetch('POST', '/plan/loads/apply', { body: body, requestId: PlanApi.slot().id });
       const nw = (ans && ans.ids && ans.ids.new) || {};
       Object.keys(made).forEach(function (key) {
         if (nw[key] == null || seen.ui !== my) return;
         const db = nw[key] + ':' + key.split(':')[2], f = E.frame(made[key]);
         seen.db[made[key]] = db; if (f && !f.db) f.db = db;
       });
+      // a load the base took apart has no id any more: a step back makes a new one
+      if (seen.ui === my) dropped.forEach(function (fid) { delete seen.db[fid]; });
     } catch (err) {
-      // a new load the base may have made without saying so: his copy goes, and the read that follows shows the one the base kept
-      // (left there, it would stand next to the base's own as a second load)
-      if (err && err.maybeSaved && Object.keys(made).length && seen.ui === my) {
-        E.external(function () { Object.keys(made).forEach(function (key) { const f = E.frame(made[key]); if (f && !f.db) E.S.frames.splice(E.S.frames.indexOf(f), 1); }); });
-      }
+      if (err && err.maybeSaved && Object.keys(made).length) { const e = new Error(MAYBE_NEW); e.lbQuiet = true; throw e; }
       throw err;
     }
   });

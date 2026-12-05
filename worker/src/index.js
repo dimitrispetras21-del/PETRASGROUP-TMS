@@ -3664,9 +3664,10 @@ const PLAN_RULE_TEXT = {
   board_in_use: "Η παραγγελία έχει ήδη φορτία ή σημάδια στον πίνακα — βγάλ' τα πρώτα και μετά πάρ' την πίσω",
   board_no_points: "Η παραγγελία δεν έχει σημεία για τα εθνικά — δεν μπαίνει στον πίνακα",
   // 122 — the board's loads (owner 5/12). board_short: a load or «δεν υπάρχουν» asks for more pallets of a point than
-  // wait (the detail = point:missing); board_line: a line of the other side, or of a point no longer live
+  // wait (the detail = point:missing); board_line: a line of the other side, of a point no longer live, or of an order
+  // not sent to the board
   board_short: "Δεν περιμένουν τόσες παλέτες για αυτό το σημείο — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε",
-  board_line: "Μια γραμμή δεν ανήκει σε αυτή την κατεύθυνση ή η παραγγελία της δεν υπάρχει πια — τίποτα δεν γράφτηκε"
+  board_line: "Μια γραμμή δεν ανήκει σε αυτή την κατεύθυνση ή η παραγγελία της δεν είναι πια στον πίνακα — τίποτα δεν γράφτηκε"
 };
 const PLAN_CHECK_TEXT = {
   // 071 CHECKs on ct_round_trips (+ partner_needs_partner, live before 071:

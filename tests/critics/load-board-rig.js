@@ -29,17 +29,24 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
     + '<div id="weekly" style="padding:24px">Εβδομαδιαίο Εθνικών (υποκατάστατο)</div></body></html>');
   await page.addScriptTag({ content: "var FEATURES = { WN_LOADS: true }; function featureOn(n) { return FEATURES[n] === true; } var WN5L = { CAP: 33 }; var WN_LOADS_FROM = '';"
     // the base of wave 2a, faked at planFetch (core/plan-api.js): a 121 read, and the send it answers
-    + " window.__calls = []; window.__read = null; async function planFetch(m, p, o) { window.__calls.push([m, p, o && o.body]); if (m === 'GET') return JSON.parse(JSON.stringify(window.__read));"
+    + " window.__calls = []; window.__read = null; async function planFetch(m, p, o) { window.__calls.push([m, p, o && o.body, o && o.requestId]); if (m === 'GET') return JSON.parse(JSON.stringify(window.__read));"
+    // core/plan-api.js's own contract: request_id is never in the body, and only the request routes take one (a UUID)
+    + " if (o.body && 'request_id' in o.body) throw new Error('client_body_key'); if ((p === '/plan/loads/apply') !== (o.requestId !== undefined)"
+    + "   || (o.requestId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(o.requestId))) throw new Error('client_request_route');"
     + " if (o.body.order_id === 9) { const e = new Error('Η παραγγελία άλλαξε στον πίνακα από άλλον — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε'); e.kind = 'refusal'; throw e; }"
     + " if (window.__slow) await new Promise((r) => setTimeout(r, window.__slow));"
     // wave 2b: the 122 act, kept by the fake base in its read (a new load becomes rt 777), or refused as the base would
     + " if (p === '/plan/loads/apply') { if (window.__refuseApply) { const e = new Error('Δεν περιμένουν τόσες παλέτες για αυτό το σημείο — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε'); e.kind = 'refusal'; window.__refuseApply = false; throw e; }"
     + "   const nw = {}; Object.keys(o.body.set).forEach((k) => { const m = /^load:(\\w+):(\\w+)$/.exec(k), v = o.body.set[k]; if (!m) return; const L = window.__read.loads;"
-    + "     let rt = m[1]; if (/^new/.test(rt)) { rt = 777; nw[k] = rt; } else rt = +rt; const i = L.findIndex((l) => l.rt_id === rt && l.side === m[2]);"
+    + "     let rt = m[1]; if (/^new/.test(rt)) { rt = window.__nextRt++; nw[k] = rt; } else rt = +rt; const i = L.findIndex((l) => l.rt_id === rt && l.side === m[2]);"
     + "     if (v === null) { if (i >= 0) L.splice(i, 1); return; } const l = { rt_id: rt, side: m[2], day: v.day, local: v.local, truck: i >= 0 ? L[i].truck : null, driver: i >= 0 ? L[i].driver : null, lines: v.lines, other: 0 };"
-    + "     if (i >= 0) L[i] = l; else L.push(l); }); window.__calls.push(['END', p]); return { ok: true, ids: { new: nw } }; }"
+    + "     if (i >= 0) L[i] = l; else L.push(l); }); window.__calls.push(['END', p]);"
+    // an answer lost after the base kept the act (net_unknown: it may have been saved)
+    + "   if (window.__lostApply) { window.__lostApply = false; const e = new Error('Χάθηκε η απάντηση'); e.kind = 'unknown'; e.maybeSaved = true; throw e; }"
+    + "   return { ok: true, ids: { new: nw } }; }"
     + " window.__calls.push(['END', p]); return { ok: true }; }"
-    + " var PlanApi = { isDesigned: (e) => !!e && e.kind === 'refusal' };" });
+    + " var PlanApi = { isDesigned: (e) => !!e && e.kind === 'refusal', slot: () => ({ id: 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16)) }) };"
+    + " window.__nextRt = 777;" });
   await page.addScriptTag({ path: path.join(ROOT, 'core/load-board.js') });
   await page.addScriptTag({ path: path.join(ROOT, 'tests/fixtures/load-board-scenarios.js') });
   await page.addScriptTag({ path: path.join(ROOT, 'modules/wn5_loads.js') });
@@ -140,9 +147,9 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
   // wave 2b: a placement goes to the base as one POST /plan/loads/apply, with what he saw (a new load: null) and what he made
   const placed = await page.evaluate(async () => { const B = WN5Loads.board, sh = B.byDb(11), n0 = window.__calls.length; B.put([sh.id], { day: '2026-12-08' });
     await new Promise((r) => setTimeout(r, 300)); const f = B.S.frames.filter((x) => x.day === '2026-12-08');
-    return { posts: window.__calls.slice(n0).filter((c) => c[0] === 'POST').map((c) => [c[1], c[2].expect, c[2].set, typeof c[2].request_id]), frames: f.length, db: f[0] && f[0].db, alerts: B.ui.alerts.join(' ') }; });
+    return { posts: window.__calls.slice(n0).filter((c) => c[0] === 'POST').map((c) => [c[1], c[2].expect, c[2].set, /^[0-9a-f-]{36}$/.test(c[3])]), frames: f.length, db: f[0] && f[0].db, alerts: B.ui.alerts.join(' ') }; });
   ok(JSON.stringify(placed.posts) === JSON.stringify([['/plan/loads/apply', { 'load:new1:ANODOS': null },
-    { 'load:new1:ANODOS': { day: '2026-12-08', lines: [{ shipment_id: 11, pallets: 6, hour: null }], local: false } }, 'string']]),
+    { 'load:new1:ANODOS': { day: '2026-12-08', lines: [{ shipment_id: 11, pallets: 6, hour: null }], local: false } }, true]]),
     'a placement on a new load is one POST /plan/loads/apply, expect null, set its day and lines: ' + JSON.stringify(placed.posts));
   ok(placed.frames === 1 && placed.db === '777:ANODOS' && !/Δεν γράφτηκε/.test(placed.alerts), 'the new load takes the base\'s id from the answer, and the read does not draw it twice');
   // a change of that load names it by the base's id and carries what he saw
@@ -163,10 +170,26 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
   // (the fake base keeps no «δεν υπάρχουν»: its read already took the strike back)
   ok(JSON.stringify(emptied.sets) === JSON.stringify([{ 'load:777:ANODOS': null }]) && emptied.frames === 0 && JSON.stringify(emptied.sets[0]) === JSON.stringify({ 'load:777:ANODOS': null }) && emptied.frames === 0,
     'a load emptied of its last line goes from the base by its id (set null): ' + JSON.stringify(emptied));
+  // a step back of that removal makes a NEW load (the old one is gone in the base); a change made before its answer names the
+  // new load, never the one taken apart
+  const reborn = await page.evaluate(async () => { const B = WN5Loads.board, n0 = window.__calls.length; window.__slow = 150; B.undo();
+    const f = B.S.frames.find((x) => x.day === '2026-12-08'); B.setQty(f.id, f.items[0].ship, 3); await new Promise((r) => setTimeout(r, 900)); window.__slow = 0;
+    return { keys: window.__calls.slice(n0).filter((c) => c[0] === 'POST').map((c) => Object.keys(c[2].set)[0]), db: (B.S.frames.find((x) => x.day === '2026-12-08') || {}).db,
+      alerts: B.ui.alerts.join(' ') }; });
+  ok(JSON.stringify(reborn.keys) === JSON.stringify(['load:new1:ANODOS', 'load:778:ANODOS']) && reborn.db === '778:ANODOS' && !/Δεν γράφτηκε/.test(reborn.alerts),
+    'after a step back of a removed load, the next change names the new load, not the old one: ' + JSON.stringify(reborn));
+  // a new load whose answer is lost: it goes back with what was built on it, nothing more is sent, and the read draws the base's copy once
+  const lost = await page.evaluate(async () => { const B = WN5Loads.board, sh = B.byDb(11), n0 = window.__calls.length, a0 = B.ui.alerts.length;
+    window.__lostApply = true; window.__slow = 150; B.put([sh.id], { day: '2026-12-11' }); const f = B.S.frames.find((x) => x.day === '2026-12-11');
+    B.setQty(f.id, f.items[0].ship, 1); await new Promise((r) => setTimeout(r, 900)); window.__slow = 0;
+    const fs = B.S.frames.filter((x) => x.day === '2026-12-11');
+    return { posts: window.__calls.slice(n0).filter((c) => c[0] === 'POST').length, frames: fs.length, db: fs[0] && fs[0].db, alert: B.ui.alerts.slice(a0).join(' ') }; });
+  ok(lost.posts === 1 && lost.frames === 1 && lost.db === '779:ANODOS' && /Δεν ήρθε απάντηση από τη βάση για το νέο φορτίο/.test(lost.alert),
+    'a new load whose answer is lost is drawn once, from the base: ' + JSON.stringify(lost));
   // the base says no (board_short): the act goes back and the board says the base's words
-  const refusedA = await page.evaluate(async () => { const B = WN5Loads.board, sh = B.byDb(11); window.__refuseApply = true; B.put([sh.id], { day: '2026-12-09' });
-    await new Promise((r) => setTimeout(r, 300)); return { frames: B.S.frames.filter((x) => x.day === '2026-12-09').length, alert: B.ui.alerts.join(' ') }; });
-  ok(refusedA.frames === 0 && /Δεν περιμένουν τόσες παλέτες/.test(refusedA.alert), 'a placement the base refuses goes back and says the base\'s words');
+  const refusedA = await page.evaluate(async () => { const B = WN5Loads.board, f = B.S.frames.find((x) => x.db === '501:ANODOS'); window.__refuseApply = true;
+    B.setQty(f.id, f.items[0].ship, 2); await new Promise((r) => setTimeout(r, 300)); return { n: B.S.frames.find((x) => x.db === '501:ANODOS').items[0].n, alert: B.ui.alerts.join(' ') }; });
+  ok(refusedA.n === 4 && /Δεν περιμένουν τόσες παλέτες/.test(refusedA.alert), 'a change the base refuses goes back and says the base\'s words');
   // a line without an order (free) is not written before wave 4: it goes back and it is said; nothing reaches the base
   const free = await page.evaluate(async () => { const B = WN5Loads.board, n0 = window.__calls.length, a0 = B.ui.alerts.length; B.addFreeDay('2026-12-10', 'Trikala', 3);
     await new Promise((r) => setTimeout(r, 200)); return { posts: window.__calls.slice(n0).filter((c) => c[0] === 'POST').length, frames: B.S.frames.filter((x) => x.day === '2026-12-10').length, alert: B.ui.alerts.slice(a0).join(' ') }; });

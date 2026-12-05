@@ -280,6 +280,11 @@ test('122 on the production-shaped copy (5/12): dry run, GO, the act, refusals, 
     assert.match(await refused(db, { 'load:new1:ANODOS': null }, set([line(s, 7)])), /board_short/);
     assert.match(await refused(db, { 'load:new1:ANODOS': null }, set([line(s, 6, '08:00-10:00:00')])), /bad_input/);
     assert.match(await refused(db, { 'load:new1:NORTH': null }, { 'load:new1:NORTH': null }), /bad_input/);
+    // an order taken back «εκτός πίνακα»: its points never go into a load, whoever calls (code review xhigh 5/12)
+    const nat = await one(db, `SELECT nat_order_id AS n FROM shipments WHERE id = $1`, [s]).then((x) => x.n);
+    await one(db, `SELECT plan_board_send($1::jsonb, 'test:122', 'dispatcher') AS a`, [JSON.stringify({ nat_order_id: N(nat), sent: false, expect: true })]);
+    await db.exec(`SELECT set_config('plan.writer', '', true); SET CONSTRAINTS ALL DEFERRED;`);
+    assert.match(await refused(db, { 'load:new1:ANODOS': null }, set([line(s, 6)])), /board_line/);
     assert.strictEqual((await one(db, 'SELECT count(*)::int n FROM plan_board_loads')).n, 0);
   }));
 
