@@ -297,14 +297,15 @@ function toData(ans) {
   rows.forEach(function (r) { const m = r[5], pr = typeof PlainRef !== 'undefined' ? PlainRef : null, pl = m.places.join(', ');
     m.name = pr ? pr.order(r[0] === 'A' ? { client: m.client, from: pl, day: r[2] } : { client: m.client, to: pl, day: r[2] }) : (m.client || pl); delete m.places; });
   // what a board load carries of the other side is not drawn (a line of one side cannot sit in a load of the other); never hidden in silence
-  const other = (ans.loads || []).reduce(function (t, l) { return t + (l.other || 0); }, 0);
+  const other = (ans.loads || []).reduce(function (t, l) { return t + (l.other || 0); }, 0),
+        otherLoads = (ans.loads || []).filter(function (l) { return l.other > 0; }).length;
   const frames = (ans.loads || []).filter(function (l) { return SIDE[l.side]; }).map(function (l) {
     // the truck the Weekly gave it, as the sheet names a truck: plate first. A partner by its plates, else its name
     const truck = l.truck ? [l.truck, l.driver || ''] : l.partner ? [l.partner_plates || l.partner, l.partner_driver || ''] : null;
     return { key: l.rt_id + ':' + l.side, kind: SIDE[l.side], day: l.day, local: !!l.local, truck: truck,
       items: (l.lines || []).map(function (x) { return [x.shipment_id, x.pallets, x.hour || '']; }) };
   });
-  return { kind: 'A', today: ans.today || todayIso(), orders: rows, frames: frames, other: other };
+  return { kind: 'A', today: ans.today || todayIso(), orders: rows, frames: frames, other: other, otherLoads: otherLoads };
 }
 async function readBase() {
   const from = fromDay();
@@ -314,10 +315,13 @@ async function readBase() {
 // one act = one write. Only «στον πίνακα» / «εκτός πίνακα» reach the base in 2a: the act's facts are T:<order> alone.
 // It carries what he saw (expect), so a change by someone else in the meantime is refused (board_changed), never
 // overwritten. Whatever the answer, the board is read again at once: the base, not the screen, is the truth.
+// writes reach the base one after another, in the order he made them: an undo made before its act was answered must not
+// arrive first (the base would refuse it as «changed by another» for his own work, and the act would then land after it)
+let writing = Promise.resolve();
 function writeBase(p, done) {
   const E = ctl && ctl.E, keys = Object.keys(p.a);
   if (!E || !keys.length || keys.some(function (k) { return k.charAt(0) !== 'T'; })) { done(false, NOT_YET); return; }
-  (async function () {
+  writing = writing.then(async function () {
     try {
       for (const k of keys) {
         const o = E.order(k.slice(2));
@@ -335,7 +339,7 @@ function writeBase(p, done) {
       if (err && err.maybeSaved) { done(true); E.external(function () { E.ui.alerts.push(UNSURE); }); return; }
       done(false, err && err.message ? String(err.message) : '');
     } finally { wrote(); }
-  })();
+  }).catch(function (err) { console.error('[WN5Loads] write', err); });      // a chain that rejected would drop every later write in silence
 }
 const REAL = { load: readBase, write: writeBase };
 
@@ -365,7 +369,9 @@ function wrote() { gen++; reread(); }
 let otherSaid = false;
 function otherSay(d) {
   if (!d || !(d.other > 0) || otherSaid || !ctl) return; otherSaid = true; const E = ctl.E;
-  E.external(function () { E.ui.alerts.push('Ένα φορτίο του πίνακα έχει και ' + LoadBoard.pals(d.other) + ' της άλλης πλευράς, που ο πίνακας δεν δείχνει. Δες το στο Εβδομαδιαίο.'); });
+  const many = d.otherLoads > 1;
+  E.external(function () { E.ui.alerts.push((many ? d.otherLoads + ' φορτία του πίνακα έχουν' : 'Ένα φορτίο του πίνακα έχει') + ' και ' + LoadBoard.pals(d.other)
+    + ' της άλλης πλευράς, που ο πίνακας δεν δείχνει. Δες ' + (many ? 'τα' : 'το') + ' στο Εβδομαδιαίο.'); });
 }
 function startPoll() { stopPoll(); timer = setInterval(function () { if (!ctl || !ctl.E.S.open) { stopPoll(); return; } if (!document.hidden) reread(); }, 30000); }
 function stopPoll() { if (timer) clearInterval(timer); timer = null; }

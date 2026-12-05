@@ -241,6 +241,19 @@ test('a step back is a write of its own (after → before); refused, the act ret
   assert.equal(o2.sent, false); assert.equal(lb.ui.redo.length, 1);
 });
 
+test('an act the base refused after he had taken it back: its refused undo says nothing (it would name an act that never happened)', () => {
+  const q = [];
+  const lb = based(BASE(), { write(p, done) { q.push([p, done]); } });
+  const o2 = lb.S.orders[1]; assert.ok(lb.send(o2.id)); lb.undo();
+  assert.equal(q.length, 2, 'the act and its undo are both on their way');
+  const n0 = lb.ui.alerts.length;
+  q.shift()[1](false, 'Η παραγγελία άλλαξε στον πίνακα από άλλον.');
+  q.shift()[1](false, 'Η παραγγελία άλλαξε στον πίνακα από άλλον.');
+  assert.equal(o2.sent, false, 'the screen shows what the base holds');
+  assert.equal(lb.ui.alerts.length, n0, 'nothing to say: he had already taken it back');
+  assert.equal(lb.ui.undo.length, 0); assert.equal(lb.ui.redo.length, 0); assert.equal(lb.ui.moves, 0);
+});
+
 test('sync: pallets that left for a Weekly truck change the count, not «the order changed»', () => {
   const d0 = BASE(); d0.orders[0][3][0][4].tot = 10;
   const lb = based(d0);
@@ -248,4 +261,6 @@ test('sync: pallets that left for a Weekly truck change the count, not «the ord
   const s11 = lb.byDb(11); assert.equal(s11.n, 7); assert.equal(s11.was, 0);
   const d2 = BASE(); d2.orders[0][3][0][4].tot = 12; d2.orders[0][3][0][1] = 9; lb.sync(d2);
   assert.equal(s11.was, 7, 'the order itself grew: said');
+  const d3 = BASE(); d3.orders[0][3][0][4].tot = 12; d3.orders[0][3][0][1] = 6; lb.sync(d3);
+  assert.equal(s11.n, 6); assert.equal(s11.was, 7, 'then the Weekly took some: the change he has not seen yet is still marked');
 });

@@ -139,10 +139,12 @@ function create(hooks) {
     ui.undo.push(p); ui.redo = []; ui.moves++; say(ui.note, true); ui.note = ''; write(p); H.render(); return true; }
   /* every act is a write to the base. It is on the screen at once; if the base says no, back() */
   function write(p) { const my = ui; p.t0 = Date.now(); ui.pending.push(p);
-    H.write(p, (ok, why) => { if (ui !== my) return; const i = ui.pending.indexOf(p); if (i >= 0) ui.pending.splice(i, 1); if (!ok && !p.dead) { if (p.src) stepBack(p, why); else back(p, why); } H.status(); flushExt(); }); }
+    H.write(p, (ok, why) => { if (ui !== my) return; const i = ui.pending.indexOf(p); if (i >= 0) ui.pending.splice(i, 1); if (!ok && !p.dead) { if (p.src) { if (!p.src.dead) stepBack(p, why); } else back(p, why); } H.status(); flushExt(); }); }
   /* the base said no to one act: that act goes back, and with it only the later acts that were built on it (same frame, same shipment). Everything
      else he did in the meantime stays; what he is carrying or typing stays in his hand; and the board names all that went back */
-  function back(p, why) { const i = ui.undo.indexOf(p), t = {}; let went = [], out = []; for (const k in p.t) t[k] = 1;
+  /* p is marked dead even when he had already taken it back: the base never held it, so a step of it the base refuses (its undo, expecting
+     what never came) is not news, and saying «the undo was not written» would name an act that never happened */
+  function back(p, why) { const i = ui.undo.indexOf(p), t = {}; let went = [], out = []; p.dead = 1; for (const k in p.t) t[k] = 1;
     function dep(q) { if (!Object.keys(q.t).some((x) => t[x])) return false; for (const x in q.t) t[x] = 1; return true; }
     if (i >= 0) { out = [p]; ui.undo.slice(i + 1).forEach((q) => { if (dep(q)) out.push(q); });
       out.slice().reverse().forEach((q) => { went = went.concat(apply(q.b)); keep(q); q.dead = 1; ui.undo.splice(ui.undo.indexOf(q), 1); }); ui.moves -= out.length; }
@@ -316,8 +318,8 @@ function create(hooks) {
         sh.place = x[0]; sh.from = x[2] || ''; sh.arr = x[3] || '';
         if (pend['S:' + sh.id] || pend['G:' + sh.id]) return;
         // «the order changed» only when the order's own pallets did (tot): pallets the Weekly put on a truck leave the board's count without
-        // the order changing, and the board must not say it did
-        if (x[1] !== sh.n) { if (m.tot != null && m.tot === sh.tot) sh.was = 0; else { sh.was = sh.was || sh.n; } sh.n = x[1]; if (sh.n === sh.was) sh.was = 0; }
+        // the order changing, and the board must not say it did. A mark already there (an earlier change he has not seen) stays
+        if (x[1] !== sh.n) { if (!(m.tot != null && m.tot === sh.tot)) sh.was = sh.was || sh.n; sh.n = x[1]; if (sh.n === sh.was) sh.was = 0; }
         sh.tot = m.tot;
         sh.gone = m.gone || 0; });
       o.ships = o.ships.filter((sh) => sh.db == null || seenS[sh.db] || placed(sh.id) > 0 || pend['S:' + sh.id]); });

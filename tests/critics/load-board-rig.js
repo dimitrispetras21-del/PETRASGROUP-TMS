@@ -30,7 +30,8 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
   await page.addScriptTag({ content: "var FEATURES = { WN_LOADS: true }; function featureOn(n) { return FEATURES[n] === true; } var WN5L = { CAP: 33 }; var WN_LOADS_FROM = '';"
     // the base of wave 2a, faked at planFetch (core/plan-api.js): a 121 read, and the send it answers
     + " window.__calls = []; window.__read = null; async function planFetch(m, p, o) { window.__calls.push([m, p, o && o.body]); if (m === 'GET') return JSON.parse(JSON.stringify(window.__read));"
-    + " if (o.body.order_id === 9) { const e = new Error('Η παραγγελία άλλαξε στον πίνακα από άλλον — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε'); e.kind = 'refusal'; throw e; } return { ok: true }; }"
+    + " if (o.body.order_id === 9) { const e = new Error('Η παραγγελία άλλαξε στον πίνακα από άλλον — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε'); e.kind = 'refusal'; throw e; }"
+    + " if (window.__slow) await new Promise((r) => setTimeout(r, window.__slow)); window.__calls.push(['END', p]); return { ok: true }; }"
     + " var PlanApi = { isDesigned: (e) => !!e && e.kind === 'refusal' };" });
   await page.addScriptTag({ path: path.join(ROOT, 'core/load-board.js') });
   await page.addScriptTag({ path: path.join(ROOT, 'tests/fixtures/load-board-scenarios.js') });
@@ -97,12 +98,14 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
       { shipment_id: 11, side: 'ANODOS', order_id: 5, nat_order_id: null, reference: 'ORD-1005', client: 'Client A', day: '2026-12-07', place: 'Larisa', n: 10, waiting: 6, not_there: 0, on_loads: 4, sent: true },
       { shipment_id: 12, side: 'ANODOS', order_id: 6, nat_order_id: null, reference: 'ORD-1006', client: 'Client B', day: '2026-12-08', place: 'Volos', n: 8, waiting: 8, not_there: 0, on_loads: 0, sent: false },
       { shipment_id: 13, side: 'ANODOS', order_id: 9, nat_order_id: null, reference: 'ORD-1009', client: 'Client C', day: '2026-12-08', place: 'Kozani', n: 5, waiting: 5, not_there: 0, on_loads: 0, sent: false }],
-      loads: [{ rt_id: 501, side: 'ANODOS', local: false, truck: 'KZH-1234', driver: 'Driver A', day: '2026-12-07', lines: [{ shipment_id: 11, pallets: 4, hour: '08:00' }] }] };
+      loads: [{ rt_id: 501, side: 'ANODOS', local: false, truck: 'KZH-1234', driver: 'Driver A', day: '2026-12-07', lines: [{ shipment_id: 11, pallets: 4, hour: '08:00' }], other: 2 }] };
     return WN5Loads.open(); });
   await page.waitForTimeout(400);
   s = await st();
   ok((await page.evaluate(() => window.__calls[0][1])) === '/plan/loads?from=2026-12-07', 'it reads GET /plan/loads from the day it starts');
   ok(s.frames === 1 && s.wA === 6, 'the board load and what waits come from the read (loads ' + s.frames + ', waits ' + s.wA + ')');
+  ok(await page.evaluate(() => WN5Loads.board.ui.alerts.some((a) => /^Ένα φορτίο του πίνακα έχει και 2 παλέτες της άλλης πλευράς/.test(a))),
+    'what a load carries of the other side is said, not hidden');
   const sent = await page.evaluate(async () => { const B = WN5Loads.board, o = B.S.orders.find((x) => x.full === 'ORD-1006'); B.send(o.id); await new Promise((r) => setTimeout(r, 300));
     return window.__calls.filter((c) => c[0] === 'POST').map((c) => [c[1], c[2]]); });
   ok(JSON.stringify(sent) === JSON.stringify([['/plan/loads/send', { order_id: 6, sent: true, expect: false }]]), 'a send is one POST /plan/loads/send with what he saw: ' + JSON.stringify(sent));
@@ -110,6 +113,13 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
   const refused = await page.evaluate(async () => { const B = WN5Loads.board, o = B.S.orders.find((x) => x.full === 'ORD-1009'); B.send(o.id); await new Promise((r) => setTimeout(r, 300));
     return { sent: o.sent, alert: B.ui.alerts.join(' ') }; });
   ok(!refused.sent && /άλλαξε στον πίνακα από άλλον/.test(refused.alert), 'a send the base refuses goes back and says the base\'s words');
+  // a send and its undo before the base answered: they reach the base in the order he made them, the second after the first ended
+  // (the fake base keeps no write, so its read put ORD-1006 back out of the board: it can be sent again)
+  const inOrder = await page.evaluate(async () => { const B = WN5Loads.board, o = B.S.orders.find((x) => x.full === 'ORD-1006'), n0 = window.__calls.length, a0 = B.ui.alerts.length;
+    window.__slow = 150; B.send(o.id); B.undo(); await new Promise((r) => setTimeout(r, 700)); window.__slow = 0;
+    return { sent: o.sent, alerts: B.ui.alerts.length - a0, calls: window.__calls.slice(n0).filter((c) => c[0] !== 'GET').map((c) => c[0] + (c[2] ? ':' + c[2].sent : '')) }; });
+  ok(!inOrder.sent && !inOrder.alerts && JSON.stringify(inOrder.calls) === JSON.stringify(['POST:true', 'END', 'POST:false', 'END']),
+    'two writes in a row reach the base one after the other, in his order: ' + JSON.stringify(inOrder));
   const placed = await page.evaluate(async () => { const B = WN5Loads.board, sh = B.byDb(11), n0 = B.ui.alerts.length; B.put([sh.id], { day: '2026-12-08' }); await new Promise((r) => setTimeout(r, 100));
     return { frames: B.S.frames.length, alert: B.ui.alerts.slice(n0).join(' ') }; });
   ok(placed.frames === 1 && /δεν γράφονται ακόμη/.test(placed.alert), 'a placement goes back until wave 2b, and says so');
