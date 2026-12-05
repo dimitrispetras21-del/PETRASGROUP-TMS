@@ -262,6 +262,49 @@ async function vehicle({ browser, origin, ok, scn }) {
   await page.context().close();
 }
 
+// 5a · 124 (owner 5/12, E2; code review 5/12): a KATHODOS load of the national load board (no vehicle) given TST-2108,
+// whose ANODOS (RT-T102) starts the same Wed 14/10: the form says the load joins that trip; the truck is not «another
+// trip» of it; no «χωρίς οδηγό» (the trip's driver runs it); and the save still carries accept_busy, because the base
+// may decline the join (an amount on that trip's payroll) and the load then stays its own trip beside it.
+function joinBoard() {
+  const b = board();
+  const NJ = { nat_order_id: 3901, reference: 'N-T901', client_id: 41, client: 'ΠΕΛΑΤΗΣ Α', temperature_c: 4 };
+  const bare = (x) => Object.assign(x, { has_vehicle: false });
+  b.cycles.push({ rt_id: 901, code: 'RT-T901', trip_type: 'OWNED', truck_id: null, truck: null, trailer_id: null, trailer: null, driver_id: null, driver: null,
+    partner_id: null, partner: null, partner_rate: null, start_at: '2026-10-14T05:00:00+03:00', end_at: '2026-10-14T10:00:00+03:00',
+    date_start: '2026-10-14', date_end: '2026-10-14', ended: false, board: [{ side: 'KATHODOS', local: false }],
+    stops: [bare(K.stop(9011, 1, 'KATHODOS', 1, '2026-10-14T05:00:00+03:00', '2026-10-14T06:00:00+03:00', [K.leg(9101, 9201, 'load', 12, NJ)])),
+      bare(K.stop(9012, 2, 'KATHODOS', 4, '2026-10-14T09:00:00+03:00', '2026-10-14T10:00:00+03:00', [K.leg(9101, 9201, 'unload', 12, NJ)]))] });
+  return b;
+}
+async function board_join({ browser, origin, ok, scn, shots }) {
+  // the base declines the join the form announced (code review xhigh 5/12: the load already has a cost line, which the
+  // screen does not see): the answer has no «joined» and says why in board_join_skipped - the board must say it too
+  const skipped = { code: 'board_join_skipped', why: 'load', rt_id: 901, side: 'KATHODOS', rt_ids: [102] };
+  const { page, S } = await K.openApp(browser, origin, { board: joinBoard(), plan: { 'PATCH /plan/rt/901': async () => {
+    const r = OK('plan_rt_update', { rt_id: 901 }); r[1].warnings = [skipped]; return r; } } });
+  await page.evaluate(() => WN5Act.assign(null, { entry: 'menu', rtId: 901 }));
+  await page.waitForSelector(DLG, { timeout: 4000 });
+  ok(scn, 'pick truck TST-2108 (its ΑΝΟΔΟΣ starts Wed 14/10)', await pickIn(page, 'tk', '2108', 'TST-2108'));
+  const tk = await field(page, 'tk');
+  ok(scn, 'under the truck: not «άλλο δρομολόγιο» - the trip it joins is where the load goes', !/άλλο δρομολόγιο/.test(tk.av), tk);
+  const t = await dlgText(page);
+  ok(scn, 'the form says the join: «Μπαίνει στο δρομολόγιο της … του TST-2108 · Driver Test 02», no code', /Μπαίνει στο δρομολόγιο της .*TST-2108/.test(t) && /Driver Test 02/.test(t) && !jargon(t).length, t);
+  ok(scn, 'no «χωρίς οδηγό»: the joined trip has its driver', !/χωρίς οδηγό/.test(t), t);
+  if (shots) await page.screenshot({ path: shots + '/board-join.png' });
+  await page.click(`${DLG} [data-act="save"]`);
+  await page.waitForTimeout(500);
+  const w = saves(S);
+  ok(scn, 'one PATCH /plan/rt/901 {set: {trip_type OWNED, truck 12}, accept_busy: true}', w.length === 1 && w[0].m === 'PATCH' && w[0].body.accept_busy === true
+    && w[0].body.set.truck_id === 12 && w[0].body.set.trip_type === 'OWNED', w.map((x) => x.m + ' ' + x.path + ' ' + x.raw));
+  const strips = await page.evaluate(() => [...document.querySelectorAll('.wn5-strip')].map((x) => ({ kind: x.dataset.kind || '', t: x.textContent })));
+  const said = strips.map((x) => x.t).join(' | ');
+  ok(scn, 'a declined join is said on the board, in words: «τοπική φόρτωση, ποσό μισθοδοσίας ή έξοδα … έμεινε χωριστό δρομολόγιο», no code',
+    /τοπική φόρτωση, ποσό μισθοδοσίας ή έξοδα/.test(said) && /έμεινε χωριστό δρομολόγιο/.test(said) && !jargon(said).length && !/board_join/.test(said), strips);
+  ok(scn, 'no «ΣΤΟ ΙΔΙΟ ΔΡΟΜΟΛΟΓΙΟ» strip: nothing joined', !strips.some((x) => x.kind === 'joined'), strips);
+  await page.context().close();
+}
+
 // 5b · 089 (P-7): a partner trip with a ΚΑΘΟΔΟΣ and an ΑΝΟΔΟΣ: two fields; the body = the whole fee + the ΑΝΟΔΟΥ part;
 // an empty ΑΝΟΔΟΥ = «λείπει» (null, never 0); an ΑΝΟΔΟΥ alone asks for the ΚΑΘΟΔΟΥ; a fee with no part = «σύνολο»; a
 // trip with one side keeps one field, named by its side
@@ -1225,7 +1268,7 @@ async function new_driver({ browser, origin, ok, scn, shots }) {
   await r3.page.context().close();
 }
 
-K.run({ scenarios: { own_new, new_driver, own_join, only_hours, partner, accept_busy, vehicle, rate2, handover, veroia_list, veroia_new, f61, f54, veroia_later, pr3b, veroia_busy, veroia_fixes, busy3, fit, sotiris_late, sotiris_warn, sotiris_esc, sotiris_hub_after, rt_expect, partner_text, partner_text_board, partner_text_papers }, globals: ['WN5', 'WN5Act', 'WN5Assign', 'WN5Hand'],
+K.run({ scenarios: { own_new, new_driver, own_join, only_hours, partner, accept_busy, vehicle, board_join, rate2, handover, veroia_list, veroia_new, f61, f54, veroia_later, pr3b, veroia_busy, veroia_fixes, busy3, fit, sotiris_late, sotiris_warn, sotiris_esc, sotiris_hub_after, rt_expect, partner_text, partner_text_board, partner_text_papers }, globals: ['WN5', 'WN5Act', 'WN5Assign', 'WN5Hand'],
   // new_driver's scripted 403: _atRetry logs the refusal once (the app's own record of it, core/api.js)
   designedConsole: [/^\[TMS ERROR\] _atRetry 403: Error: Δεν έχετε δικαίωμα για αυτή την ενέργεια — Forbidden/],
   go: 'the assignment form (own new / join / only / hours / F39 / partner / vehicle / F51-F61 / F54 / F56 / 089 two fees), ✈ «Αλλαγή οχήματος…» and the Veroia board v2 «Νέο φορτίο» hold' });

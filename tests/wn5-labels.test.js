@@ -29,7 +29,10 @@ const SQL_072B_FILE = ['worker/migrations/072b_plan_vehicle_segments.sql', 'work
 // 095 (owner 2/11): plan_local_loading's local_loading_other_day, labelled once 095 is in the tree
 const SQL_095_FILE = ['worker/migrations/095_plan_small_relaxed.sql', 'worker/migrations/drafts/095_plan_small_relaxed.sql']
   .map((f) => path.join(ROOT, f)).find((f) => fs.existsSync(f));
-const SQL = [path.join(ROOT, 'worker', 'migrations', '072_plan_functions.sql'), SQL_072B_FILE, SQL_081_FILE, SQL_092_FILE, SQL_093_FILE, SQL_095_FILE].filter(Boolean).map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+// 124 (owner 5/12, E2): plan_rt_update's board_join_many / _paid / _skipped and plan_h_put's not_there_cleared, labelled once 124 is in the tree
+const SQL_124_FILE = ['worker/migrations/124_plan_board_join.sql', 'worker/migrations/drafts/124_plan_board_join.sql']
+  .map((f) => path.join(ROOT, f)).find((f) => fs.existsSync(f));
+const SQL = [path.join(ROOT, 'worker', 'migrations', '072_plan_functions.sql'), SQL_072B_FILE, SQL_081_FILE, SQL_092_FILE, SQL_093_FILE, SQL_095_FILE, SQL_124_FILE].filter(Boolean).map((f) => fs.readFileSync(f, 'utf8')).join('\n');
 // Literal codes only: `'code', 'over_33'` is a warning; `'code', c.code` (a cycle code) is not.
 const literals = (re) => [...new Set([...SQL.matchAll(re)].map((m) => m[1]))].sort();
 // The 072b additions, present only when 072b is in the tree.
@@ -39,10 +42,11 @@ const C_WARN = SQL_081_FILE ? ['stop_kept'] : [];
 const D_WARN = SQL_092_FILE ? ['vs_order_column_missing', 'vs_truck_kept'] : [];
 const E_WARN = SQL_093_FILE ? ['side_time'] : [];
 const F_WARN = SQL_095_FILE ? ['local_loading_other_day'] : [];
+const G_WARN = SQL_124_FILE ? ['board_join_many', 'board_join_paid', 'board_join_skipped', 'not_there_cleared'] : [];
 
 test('F4α-T11: WARNING keys = the warning codes raised in 072 + 072b (over_33, mixed_temp, v1_same_truck, local_payroll_review, vs_day_differs; seg_stop_moved, seg_stop_straddles)', () => {
   const codes = literals(/jsonb_build_object\(\s*'code',\s*'([a-z0-9_]+)'/g);
-  assert.deepStrictEqual(codes, ['local_payroll_review', 'mixed_temp', 'over_33', 'v1_same_truck', 'vs_day_differs', ...B_WARN, ...C_WARN, ...D_WARN, ...E_WARN, ...F_WARN].sort(), 'the 072/072b/081/092/093/095 warning set changed: label the new code here');
+  assert.deepStrictEqual(codes, ['local_payroll_review', 'mixed_temp', 'over_33', 'v1_same_truck', 'vs_day_differs', ...B_WARN, ...C_WARN, ...D_WARN, ...E_WARN, ...F_WARN, ...G_WARN].sort(), 'the 072/072b/081/092/093/095/124 warning set changed: label the new code here');
   assert.deepStrictEqual(Object.keys(L.WARNING).sort(), codes);
   assert.ok(Object.isFrozen(L.WARNING));
 });

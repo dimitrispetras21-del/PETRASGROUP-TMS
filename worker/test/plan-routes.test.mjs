@@ -737,8 +737,8 @@ test('schema_behind names 072b on the three handover routes and 072 elsewhere; s
       ['plan_transfer', '099'], ['plan_drafts_read', '102'], ['plan_draft_history', '102'], ['plan_draft_create', '102'],
       ['plan_draft_move', '102'], ['plan_draft_update', '102'], ['plan_draft_pieces', '102'], ['plan_draft_delete', '102'],
       ['plan_draft_realize', '102'], ['plan_loads_read', '121'], ['plan_board_send', '121'],
-      ['plan_board_apply', '123']],
-    'only the four 074a reads (F5), the 077 order read, the three handover routes, the transfer (099) and the eight draft routes (102), the load board two (121) and its loads (123) name another migration');
+      ['plan_board_apply', '123'], ['plan_board_unjoin', '124']],
+    'only the four 074a reads (F5), the 077 order read, the three handover routes, the transfer (099) and the eight draft routes (102), the load board two (121), its loads (123) and the undo of a join (124) name another migration');
   // the Move that would narrow a cycle past a handover with the list bypassed: 422, the RT and the time in brackets
   routes.length = 0;
   on('POST', 'rpc/plan_move_pieces', () => planReject('seg_outside', 'RT-1290 26/10 09:00'));
@@ -1297,6 +1297,31 @@ test('123: POST /plan/loads/apply → one plan_board_apply {p, p_actor, p_role} 
     assert.equal(r.json.error.detail, detail);
     assert.match(r.json.error.message, text);
     assert.doesNotMatch(r.json.error.message, /RT-\d|\(\d/, `${code}: no code in the text (owner 8/11)`);
+  }
+});
+
+test('124: POST /plan/loads/unjoin → one plan_board_unjoin {p, p_actor, p_role} for owner / dispatcher; board_unjoin → 422 in Greek with the detail apart; 503 before 124', async () => {
+  const ok = { ok: true, op: 'plan_board_unjoin', dry_run: false, ids: { rt_id: 31, side: 'ANODOS', from_rt_id: 9 }, warnings: [], notice_ids: [] };
+  on('POST', 'rpc/plan_board_unjoin', () => json(ok));
+  const body = { rt_id: 9, side: 'ANODOS' };
+  for (const role of ['owner', 'dispatcher']) {
+    calls.length = 0;
+    const r = await callOpen(role, 'POST', '/plan/loads/unjoin', body);
+    assert.equal(r.status, 200, `${role}: ${r.text}`);
+    assert.deepEqual(r.json, ok);
+    assert.deepEqual(rpcCalls().map((c) => c.table), ['rpc/plan_board_unjoin']);
+    assert.deepEqual(rpcCalls()[0].body.p, body);
+    assert.equal(rpcCalls()[0].body.p_role, role);
+  }
+  for (const detail of ['9:ANODOS', '9:ANODOS:ran', '9:ANODOS:across']) {
+    routes.length = 0;
+    on('POST', 'rpc/plan_board_unjoin', () => planReject('board_unjoin', detail));
+    const r = await callOpen('dispatcher', 'POST', '/plan/loads/unjoin', body);
+    assert.equal(r.status, 422, r.text);
+    assert.equal(r.json.error.code, 'board_unjoin');
+    assert.equal(r.json.error.detail, detail);
+    assert.match(r.json.error.message, /δεν βγαίνει πια χωριστά/);
+    assert.doesNotMatch(r.json.error.message, /RT-\d|\(\d/, 'no code in the text (owner 8/11)');
   }
 });
 
