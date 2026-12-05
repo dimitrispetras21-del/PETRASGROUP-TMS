@@ -23,7 +23,13 @@ const SINCE_093 = ['095_plan_small_relaxed.sql', '096_plan_handover_accept_busy.
   '098_plan_transfer_point.sql', '099_plan_transfer.sql', '102_plan_drafts.sql', '109_plan_board_intl_trips.sql',
   '110_plan_rt_expect_change.sql', '112_plan_board_local_truck.sql', '114_plan_split_at_loading.sql', '115_rt_partner_plates.sql',
   '121_plan_load_board.sql', '123_plan_board_apply.sql'];
-const DAY = '2026-12-07';
+// The days of the cases follow the clock (code review xhigh 5/12): a stop of a past Athens day counts as executed
+// (v_rt_stop_state) and the undo refuses what ran, and the board counts a waiting order in today's week at the
+// earliest. DAY = the Monday after today (Athens), WEEK = its TMS week (the Saturday before), DAY2 = two days later.
+const plus = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+const TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Athens' }).format(new Date());
+const DAY = plus(TODAY, 8 - (new Date(TODAY + 'T00:00:00Z').getUTCDay() || 7));
+const WEEK = plus(DAY, -2), DAY2 = plus(DAY, 2);
 
 // test rows only: TEST 124 ... names, T124- references
 const HELPERS = `
@@ -150,7 +156,7 @@ test('124 on the production-shaped copy (5/12): dry run, GO, the join, the undo,
     const tk = await trip(db, rtK);
     assert.deepStrictEqual([N(tk.truck_id), N(tk.driver_id)], [v.trk, v.drv]);
     // the board reads ONE trip with both loads
-    const rd = (await one(db, `SELECT plan_loads_read('2026-12-01', 'dispatcher') AS r`)).r;
+    const rd = (await one(db, `SELECT plan_loads_read($1::date, 'dispatcher') AS r`, [plus(DAY, -6)])).r;
     assert.deepStrictEqual(rd.loads.filter((l) => [rtK, rtA].includes(N(l.rt_id))).map((l) => `${N(l.rt_id)}:${l.side}`).sort(),
       [`${rtK}:ANODOS`, `${rtK}:KATHODOS`]);
     const au = await one(db, `SELECT count(*)::int n FROM piece_legs WHERE rt_id = $1 AND deleted_reason = 'board_join'`, [rtA]);
@@ -173,9 +179,9 @@ test('124 on the production-shaped copy (5/12): dry run, GO, the join, the undo,
   await t.test('no join: another day, another driver named, a partner, join false - the trip stays its own', () => scenario(db, async () => {
     const v = await vehicle(db);
     const k = await one(db, `SELECT t124_point('K', $1::date, 12) AS s`, [DAY]).then((x) => x.s);
-    const a = await one(db, `SELECT t124_point('A', '2026-12-09'::date, 10) AS s`).then((x) => x.s);
+    const a = await one(db, `SELECT t124_point('A', $1::date, 10) AS s`, [DAY2]).then((x) => x.s);
     const rtK = await load(db, 'KATHODOS', k, 12);
-    const rtA = await load(db, 'ANODOS', a, 10, '2026-12-09');
+    const rtA = await load(db, 'ANODOS', a, 10, DAY2);
     await assign(db, rtK, v);
     const ans = await assign(db, rtA, v);
     assert.strictEqual(ans.joined, null);
@@ -257,6 +263,28 @@ test('124 on the production-shaped copy (5/12): dry run, GO, the join, the undo,
     assert.strictEqual((await trip(db, rtA)).status !== 'cancelled', true);
   }));
 
+  // code review xhigh 5/12: the form announces the join from the board (it does not see the load's cost lines, local
+  // loadings or payroll amounts); when the base declines for one of those, the answer says it - never silent
+  await t.test('the load already has a cost line: no join, the warning board_join_skipped', () => scenario(db, async () => {
+    const v = await vehicle(db);
+    const k = await one(db, `SELECT t124_point('K', $1::date, 12) AS s`, [DAY]).then((x) => x.s);
+    const a = await one(db, `SELECT t124_point('A', $1::date, 10) AS s`, [DAY]).then((x) => x.s);
+    const rtK = await load(db, 'KATHODOS', k, 12), rtA = await load(db, 'ANODOS', a, 10);
+    await assign(db, rtK, v);
+    await db.query(`INSERT INTO ct_cost_lines (rt_id, category, pay_source, created_by) VALUES ($1, 'other', 'CASH', 'test:124')`, [rtA]);
+    const ans = await assign(db, rtA, v, { accept_busy: true });
+    assert.strictEqual(ans.joined, null);
+    assert.deepStrictEqual(ans.warnings.filter((w) => w.code === 'board_join_skipped').map((w) => [N(w.rt_id), w.side, w.rt_ids.map(N)]),
+      [[rtA, 'ANODOS', [rtK]]]);
+    assert.deepStrictEqual([await sides(db, rtA), await sides(db, rtK)], [['ANODOS:2'], ['KATHODOS:2']]);
+    // no trip of the truck that could take it: nothing announced, nothing to say
+    const a2 = await one(db, `SELECT t124_point('A', $1::date, 4) AS s`, [DAY2]).then((x) => x.s);
+    const rtA2 = await load(db, 'ANODOS', a2, 4, DAY2);
+    await db.query(`INSERT INTO ct_cost_lines (rt_id, category, pay_source, created_by) VALUES ($1, 'other', 'CASH', 'test:124')`, [rtA2]);
+    const ans2 = await assign(db, rtA2, v, { accept_busy: true });
+    assert.deepStrictEqual([ans2.joined, ans2.warnings.filter((w) => /^board_join/.test(w.code))], [null, []]);
+  }));
+
   await t.test('the undo of a joined trip that has an amount on its payroll line is refused in words; nothing moves', () => scenario(db, async () => {
     const v = await vehicle(db);
     const k = await one(db, `SELECT t124_point('K', $1::date, 12) AS s`, [DAY]).then((x) => x.s);
@@ -274,8 +302,8 @@ test('124 on the production-shaped copy (5/12): dry run, GO, the join, the undo,
 
   await t.test('Veroia: a load struck as "do not exist" is not on the shelf nor counted in the weeks; a part of struck stock put keeps the rest struck', () => scenario(db, async () => {
     const hub = N((await one(db, 'SELECT id FROM locations WHERE is_hub')).id);
-    const wk = (b) => N((b.waiting_weeks.find((x) => x.week === '2026-12-05') ?? { orders: 0 }).orders);
-    const board = async () => (await one(db, `SELECT plan_board('2026-12-05', 'dispatcher') AS b`)).b;
+    const wk = (b) => N((b.waiting_weeks.find((x) => x.week === WEEK) ?? { orders: 0 }).orders);
+    const board = async () => (await one(db, `SELECT plan_board($1::date, 'dispatcher') AS b`, [WEEK])).b;
     // a whole load on the shelf, struck: off the shelf and off the week's count
     const h = await one(db, `SELECT t124_point('K', $1::date, 10, true, $2) AS s`, [DAY, hub]).then((x) => x.s);
     const hp = N((await one(db, 'SELECT id FROM shipment_pieces WHERE shipment_id = $1', [h])).id);
@@ -340,7 +368,7 @@ test('124 on the production-shaped copy (5/12): dry run, GO, the join, the undo,
     const g = await one(db, `SELECT t124_point('A', $1::date, 3) AS s`, [DAY]).then((x) => x.s);
     const rtA = await load(db, 'ANODOS', a, 10);
     await call(db, 'plan_board_apply', { request_id: crypto.randomUUID(), expect: { [`gone:${g}`]: 0 }, set: { [`gone:${g}`]: 3 } });
-    const b = (await one(db, `SELECT plan_board('2026-12-05', 'dispatcher') AS b`)).b;
+    const b = (await one(db, `SELECT plan_board($1::date, 'dispatcher') AS b`, [WEEK])).b;
     const cy = b.cycles.find((x) => N(x.rt_id) === rtA);
     assert.deepStrictEqual(cy.board, [{ side: 'ANODOS', local: false }]);
     const legs = cy.stops.flatMap((s) => s.legs).filter((l) => l.act === 'load');

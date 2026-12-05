@@ -465,19 +465,20 @@
   // done line; the x/33 of a truck is its own red number there, never a line. The order forms keep savedWarnings.
   const FORM_QUIET = Object.freeze(['side_time', 'seg_stop_moved', 'seg_stop_straddles']);
   WN5Act.formWarnings = (ws) => WN5Act.savedWarnings(ws).filter((w) => !(w && FORM_QUIET.includes(w.code)));
+  // Sotiris report 8/11 (item 7): the form closes at once, the board's re-read takes 2-4 s, and in that time the old
+  // rows (the piece still «ΠΡΟΣ ΑΝΑΘΕΣΗ») stayed clickable — a second assign of the same piece. The board is held
+  // (no clicks, rows faded) until the re-read lands or fails; #content carries the mark because paint() redraws
+  // what is inside it.
+  async function _heldReload() {
+    const c = document.getElementById('content');
+    if (c) { c.classList.add('wn5-reloading'); c.setAttribute('aria-busy', 'true'); }
+    try { return !!(await WN5.reload('save')); }
+    finally { if (c) { c.classList.remove('wn5-reloading'); c.removeAttribute('aria-busy'); } }
+  }
   async function _afterSave(out, okText, opts) {
     opts = opts || {};
     let fresh = true;
-    // Sotiris report 8/11 (item 7): the form closes at once, the board's re-read takes 2-4 s, and in that time the old
-    // rows (the piece still «ΠΡΟΣ ΑΝΑΘΕΣΗ») stayed clickable — a second assign of the same piece. The board is held
-    // (no clicks, rows faded) until the re-read lands or fails; #content carries the mark because paint() redraws
-    // what is inside it.
-    if (!opts.reloaded && typeof WN5 !== 'undefined') {
-      const c = document.getElementById('content');
-      if (c) { c.classList.add('wn5-reloading'); c.setAttribute('aria-busy', 'true'); }
-      try { fresh = !!(await WN5.reload('save')); }
-      finally { if (c) { c.classList.remove('wn5-reloading'); c.removeAttribute('aria-busy'); } }
-    }
+    if (!opts.reloaded && typeof WN5 !== 'undefined') fresh = await _heldReload();
     // F50 (owner 31/10): the rows renumber per truck after a save, so the cycle just saved can land elsewhere on the
     // board — it is found again by its id and shown (scrolled into view, marked, flashed once), as the Weekly
     // International's focusRow. Only on a fresh board: on a stale one its place is the old one.
@@ -526,9 +527,10 @@
       catch (e) {
         if (e && e._sessionGone) { b.disabled = false; return; }   // signed in again, the same press works
         el.remove();
-        // the refusal says the base was read again («ξαναδιαβάστηκε»): so is the board, and it shows what the base holds
-        // now; the strip goes on the board's host after the repaint (the old host may be gone with it)
-        if (typeof WN5 !== 'undefined' && typeof WN5.reload === 'function') { try { await WN5.reload('save'); } catch (_) { /* the strip still says why */ } }
+        // the refusal says the base was read again («ξαναδιαβάστηκε»): so is the board, held like a save's re-read (code
+        // review xhigh 5/12), and it shows what the base holds now; the strip goes on the board's host after the repaint
+        // (the old host may be gone with it)
+        if (typeof WN5 !== 'undefined' && typeof WN5.reload === 'function') { try { await _heldReload(); } catch (_) { /* the strip still says why */ } }
         WN5Act.strip(_boardHost() || host, e);   // the Worker's words (board_unjoin, 503 before 124): the load stays in the trip
         return;
       }

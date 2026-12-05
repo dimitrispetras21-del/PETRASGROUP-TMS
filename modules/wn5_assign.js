@@ -443,8 +443,9 @@
     const sp = _span(st);
     if (!sp) return null;
     if (_blind(st)) return { txt: '—', cls: '' };
-    // 124 (E2): the trip the load joins is where it goes, never «another trip»; in the truck list, each truck's own
-    const jn = px === 'tk' ? _joinFor(st, id) : _joinOf(st);
+    // 124 (E2): the trip the load joins is where it goes, never «another trip»; in each list, the join that candidate
+    // would give (code review xhigh 5/12: a driver or trailer of the truck's trip is not «another trip» either)
+    const jn = _joinFor(st, { [f.kind]: id });
     const bz = k.busyOf({ [f.kind + 's']: [id], days: days || _busyDays(st), self: [st.rtId, jn && jn.one ? jn.one.rt_id : null], cycles: st.cycles, intl: st.intl, week: st.week, accept: false });
     if (bz) {
       const c = bz.trips[0].c;
@@ -483,12 +484,14 @@
   // 124 (owner 5/12, E2): a load of the board given an own truck joins that truck's trip of the same day's other side
   // (WN5L.joinTarget reads the base's rule from the board; the base judges, and its answer is what the board says
   // after the save). That trip is where the load goes, never «another trip» of the truck.
-  function _joinFor(st, truck) {
-    if (st.mode !== 'vehicle' || st.who !== 'own' || truck == null) return null;
-    try { return WN5L.joinTarget(st.cycles, st.rtId, { truck, driver: st.driver || null, trailer: st.trailer || null }); }
+  // pick: one value of the form replaced by a candidate of a list ({truck} / {driver} / {trailer})
+  function _joinFor(st, pick) {
+    const p = Object.assign({ truck: st.truck, driver: st.driver || null, trailer: st.trailer || null }, pick);
+    if (st.mode !== 'vehicle' || st.who !== 'own' || p.truck == null) return null;
+    try { return WN5L.joinTarget(st.cycles, st.rtId, p); }
     catch (e) { return null; }
   }
-  const _joinOf = (st) => _joinFor(st, st.truck);
+  const _joinOf = (st) => _joinFor(st, {});
   function _joinText(st) {
     const j = _joinOf(st);
     if (!j) return '';
@@ -497,7 +500,8 @@
     return 'μπαίνει στο δρομολόγιο της ' + day + ' του ' + K().cycLabel(j.one) + ' · ένα δρομολόγιο, μία γραμμή μισθοδοσίας';
   }
   // keepJoin: the trip the form expects the load to join still counts as an overlap - for the save only, never the
-  // words: the base may decline the join (an amount on that trip's payroll, board_join_paid; a change since the read),
+  // words: the base may decline the join and says why (an amount on that trip's payroll, board_join_paid; a change since
+  // the read or what the load already carries, board_join_skipped),
   // and the load then stays its own trip beside it, which the overlap rule judges like any other
   function _overlaps(st, r, saves, keepJoin) {
     if (st.who !== 'own' || !r || r.missing || !r.body) return null;

@@ -58,6 +58,10 @@
     // 124: the truck's trip of that day already has an amount in payroll, priced without this load - the base does not
     // change what that line covers in silence; the load stays a trip of its own (two lines) and the user is told
     board_join_paid: () => 'Το δρομολόγιο του φορτηγού εκείνης της ημέρας έχει ήδη ποσό στη μισθοδοσία — το φορτίο έμεινε χωριστό δρομολόγιο',
+    // 124 (code review xhigh 5/12): any other join the form announced that the base did not make - that trip changed
+    // while the save waited for it, or the load already has a local loading, a payroll amount or a cost line (the
+    // screen does not see those) - is said, never silent
+    board_join_skipped: () => 'Το φορτίο δεν μπήκε στο δρομολόγιο του φορτηγού: εκείνο άλλαξε στο μεταξύ, ή το φορτίο έχει ήδη τοπική φόρτωση ή ποσά — έμεινε χωριστό δρομολόγιο',
     // 124: a piece the board had marked «δεν υπάρχει» was put on a trip, so it exists: the mark went with the save
     not_there_cleared: () => 'Ένα φορτίο του πίνακα που ήταν «δεν υπάρχει» μπήκε σε δρομολόγιο — δεν είναι πια «δεν υπάρχει»',
     // A preview before a save: the side and the sum. After a save over_33 is never a line (owner 1/11: it stays on the
