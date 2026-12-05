@@ -11080,7 +11080,9 @@ body.wn5-top-on.wn5-aic-menu:has(#aic-toggle.has-alerts) .topbar .user-chip::aft
 .wi4dq-h { height:40px; flex:none; display:flex; align-items:center; gap:8px; padding:0 8px 0 16px; border-bottom:1px solid var(--border); }
 .wi4dq-h .t { font-family:'Syne',sans-serif; font-weight:700; font-size:13px; letter-spacing:.4px; }
 .wi4dq-h .n { font-size:12px; color:var(--wi4-grey-2); }
-.wi4dq-h .n .c, .wi4dq-h .n em { font-style:normal; color:var(--wi4-blue); font-weight:600; }
+.wi4dq-h .n { display:inline-flex; align-items:center; gap:6px; }
+.wi4dq-h .n em { font-style:normal; color:var(--wi4-info-ink); font-weight:700; background:var(--wi4-info-bg); border:1px solid var(--wi4-info-line); border-radius:10px; padding:1px 8px; }
+.wi4dq-h .n .g { color:var(--wi4-grey-2); font-weight:500; }
 .wi4dq-h .wk { margin-left:auto; font-size:11px; color:var(--wi4-grey-2); }
 .wi4dq-h .x { width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center; border:1px solid transparent; border-radius:4px;
   background:none; color:var(--wi4-grey-2); font-size:16px; line-height:1; cursor:pointer; }
@@ -11099,7 +11101,10 @@ body.wn5-top-on.wn5-aic-menu:has(#aic-toggle.has-alerts) .topbar .user-chip::aft
 .wi4dq-xl th.aa { text-align:right; padding-right:8px; }
 .wi4dq-xl td { height:32px; border-bottom:1px solid var(--wi4-line); padding:0 8px 0 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .wi4dq-xl td.aa { position:relative; text-align:right; padding-right:8px; color:var(--wi4-grey-2); font-size:11px; font-weight:500; }
-.wi4dq-xl td.aa .grip { position:absolute; left:8px; top:50%; margin-top:-5px; color:var(--wi4-grey-3); opacity:0; transition:opacity .12s; }
+.wi4dq-xl td.aa .grip { position:absolute; left:8px; top:50%; margin-top:-5px; color:var(--wi4-grey-2); opacity:.55; transition:opacity .12s; }
+/* Owner 5/12: who can still go must read at first sight. A free row carries the board's blue bar (draggable, like a
+   ΠΡΟΣ ΑΝΑΘΕΣΗ slot); an assigned one is filled grey and says where he goes, so the two never look alike. */
+.wi4dq-xl tr.d td.aa { box-shadow:inset 3px 0 0 var(--wi4-blue); }
 .wi4dq-xl td.nm { font-weight:600; font-size:12px; }
 .wi4dq-xl td.rt { font-size:11px; color:var(--wi4-grey-2); }
 .wi4dq-xl td.av, .wi4dq-xl td.st { font-weight:700; font-size:12px; letter-spacing:.2px; cursor:pointer; color:var(--wi4-ink); }
@@ -11116,8 +11121,10 @@ body.wn5-top-on.wn5-aic-menu:has(#aic-toggle.has-alerts) .topbar .user-chip::aft
 .wi4dq-xl tr.d:hover td.aa .grip { opacity:1; }
 .wi4dq-xl tr.dragging td { background:var(--wi4-info-bg) !important; color:var(--wi4-grey-2); }
 /* Assigned this week: struck through, as in the Excel list; the whole row steps back but stays AA (grey-2 = 5.3:1). */
+.wi4dq-xl tr.done td { background:var(--wi4-chip); }
 .wi4dq-xl tr.done td, .wi4dq-xl tr.done td.av, .wi4dq-xl tr.done td.av small { color:var(--wi4-grey-2); font-weight:500; }
-.wi4dq-xl tr.done td.nm { text-decoration:line-through; text-decoration-thickness:1px; text-decoration-color:var(--wi4-grey-2); }
+.wi4dq-xl tr.done td.rt.asg { color:var(--wi4-grey-1); font-weight:600; }
+.wi4dq-xl tr.done td.nm { text-decoration:line-through; text-decoration-thickness:1.5px; text-decoration-color:var(--wi4-grey-2); }
 .wi4dq-xl tr.done td.av .pen { color:var(--wi4-grey-2); }
 /* A free-text status («ΣΠΑΣΜΕΝΟ ΧΕΡΙ», «ΕΛΛΑΔΑ», «??»): its own block at the bottom, same row grid, a red edge on the
    number cell instead of a pink fill. */
