@@ -736,8 +736,9 @@ test('schema_behind names 072b on the three handover routes and 072 elsewhere; s
       ['plan_order_read', '077'], ['plan_seg_change', '072b'], ['plan_seg_fix', '072b'], ['plan_seg_remove', '072b'],
       ['plan_transfer', '099'], ['plan_drafts_read', '102'], ['plan_draft_history', '102'], ['plan_draft_create', '102'],
       ['plan_draft_move', '102'], ['plan_draft_update', '102'], ['plan_draft_pieces', '102'], ['plan_draft_delete', '102'],
-      ['plan_draft_realize', '102'], ['plan_loads_read', '121'], ['plan_board_send', '121']],
-    'only the four 074a reads (F5), the 077 order read, the three handover routes, the transfer (099) and the eight draft routes (102) and the load board two (121) name another migration');
+      ['plan_draft_realize', '102'], ['plan_loads_read', '121'], ['plan_board_send', '121'],
+      ['plan_board_apply', '123']],
+    'only the four 074a reads (F5), the 077 order read, the three handover routes, the transfer (099) and the eight draft routes (102), the load board two (121) and its loads (123) name another migration');
   // the Move that would narrow a cycle past a handover with the list bypassed: 422, the RT and the time in brackets
   routes.length = 0;
   on('POST', 'rpc/plan_move_pieces', () => planReject('seg_outside', 'RT-1290 26/10 09:00'));
@@ -1270,6 +1271,33 @@ test('121: POST /plan/loads/send → one plan_board_send {p, p_actor, p_role} fo
   assert.equal(r.json.error.code, 'board_changed');
   assert.equal(r.json.error.detail, '41:2026-12-05T09:10');
   assert.match(r.json.error.message, /άλλαξε στον πίνακα/);
+});
+
+test('123: POST /plan/loads/apply → one plan_board_apply {p, p_actor, p_role} for owner / dispatcher; board_short / board_line / board_changed → 422 in Greek with the detail apart', async () => {
+  const ok = { ok: true, op: 'plan_board_apply', dry_run: false, already: false, ids: { loads: { 'load:new1:ANODOS': { rt_id: 9, side: 'ANODOS' } }, new: { 'load:new1:ANODOS': 9 } },
+    warnings: [], notice_ids: [] };
+  on('POST', 'rpc/plan_board_apply', () => json(ok));
+  const body = { request_id: 'r-1', expect: { 'load:new1:ANODOS': null }, set: { 'load:new1:ANODOS': { day: '2026-12-07', lines: [{ shipment_id: 41, pallets: 6, hour: null }], local: false } } };
+  for (const role of ['owner', 'dispatcher']) {
+    calls.length = 0;
+    const r = await callOpen(role, 'POST', '/plan/loads/apply', body);
+    assert.equal(r.status, 200, `${role}: ${r.text}`);
+    assert.deepEqual(r.json, ok);
+    assert.deepEqual(rpcCalls().map((c) => c.table), ['rpc/plan_board_apply']);
+    assert.deepEqual(rpcCalls()[0].body.p, body);
+    assert.equal(rpcCalls()[0].body.p_role, role);
+  }
+  for (const [code, detail, text] of [['board_short', '41:2', /Δεν περιμένουν τόσες παλέτες/], ['board_line', '41:ANODOS', /δεν ανήκει σε αυτή την κατεύθυνση/],
+    ['board_changed', 'load:9:ANODOS', /άλλαξε στον πίνακα/]]) {
+    routes.length = 0;
+    on('POST', 'rpc/plan_board_apply', () => planReject(code, detail));
+    const r = await callOpen('dispatcher', 'POST', '/plan/loads/apply', body);
+    assert.equal(r.status, 422, r.text);
+    assert.equal(r.json.error.code, code);
+    assert.equal(r.json.error.detail, detail);
+    assert.match(r.json.error.message, text);
+    assert.doesNotMatch(r.json.error.message, /RT-\d|\(\d/, `${code}: no code in the text (owner 8/11)`);
+  }
 });
 
 test('099 dry run: the preview is served as is (trucks, vs_day, waiting, whole_vehicle) to every role; its conflict gets the Greek text', async () => {
