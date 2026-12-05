@@ -51,7 +51,8 @@ function realDeps(env) {
       // prepare: false — Supabase's transaction pooler does not keep prepared statements
       const sql = postgres(env.SYNC_DB_URL, { prepare: false, max: 1, connect_timeout: 15 });
       try {
-        const [row] = await sql`select geotab_odometer_ingest(${JSON.stringify(payload)}::jsonb) as r`;
+        // sql.json, not JSON.stringify: a string parameter cast to jsonb arrives as one jsonb STRING (seen 5/12: "devices must be an array")
+        const [row] = await sql`select geotab_odometer_ingest(${sql.json(payload)}) as r`;
         return row.r;
       } finally {
         await sql.end({ timeout: 5 });
