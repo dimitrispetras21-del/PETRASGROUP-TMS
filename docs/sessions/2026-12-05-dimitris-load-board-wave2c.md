@@ -6,10 +6,10 @@
   - σουίτα node 1727 τεστ / 0 αποτυχίες· Worker 572 / 0· PGlite 124 18/18 (και με ρολόι +3 / +10 ημέρες)· builder `--check` 0 drift·
   - rig `LB_RIG_OUT=wave2c` 39/39 και `wn5-assign-rig.js board_join` (η φόρμα λέει την ένωση, χωρίς «άλλο δρομολόγιο» / «χωρίς οδηγό», στέλνει `accept_busy`): η γραμμή όπως τη ζωγραφίζει το main ↔ όπως χτίστηκε, η λωρίδα, η «Αναίρεση» και η άρνησή της (εικόνες στο `docs/national-v5/load-board-2026-11-29/wave2c/`)·
   - φρουρός στο bundle `GUARD OK (55 markers … lapply=1, ljoin=1)`.
-- **Τι μένει (owner, με τη σειρά):**
-  1. merge·
-  2. 124 dry run → run → verify, μετά τις 15:00·
-  3. deploy του Worker από `origin/main`, με φρουρό πριν και μετά (`--ljoin 1`).
+- **Έγινε (5/12 βράδυ):**
+  1. merge (#387)·
+  2. η 124 εκτελέστηκε μετά τις 15:00: το dry run έφτασε ως το τέλος («update 124, put 124, board 124, triggers 68»), το run πέρασε, το verify έδωσε μία γραμμή όλο true· τα αρχεία βγήκαν από το `drafts/`·
+  3. deploy του Worker από καθαρό worktree του `origin/main`: έκδοση **cc4a38bc**, `GUARD OK (55 markers … ljoin=1)` πριν (bundle) και μετά (λήψη CF), τα τρία secrets στη θέση τους, `POST /plan/loads/unjoin` χωρίς token → 401. Επαναφορά: `wrangler rollback f28f2f14…` και φρουρός με `--ljoin 0`· η βάση με `124_plan_board_join_rollback.sql`, πριν από της 123.
 
   `WN_LOADS` μένει false.
 - **Επόμενα:** κύμα 3 (Ε6, Ε7, Ε8)· κύμα 4 (Local, ώρες φόρτωσης, «πρώτα φορτίο»).
