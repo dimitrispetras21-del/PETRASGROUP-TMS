@@ -1017,7 +1017,7 @@ function _rowHTML(r, m, no) {
   const ids = r.rtId != null ? ` data-rt="${_id(r.rtId)}"` : ` data-piece="${_id(r.pieceIds[0])}"`;
   // F32: a ΠΡΟΣ ΑΝΑΘΕΣΗ row is dragged onto a cycle row (wn5_actions.js WN5Act.bind: the drop opens that cycle's «+»)
   const drag = r.rtId == null && r.kind === 'unassigned' ? ' draggable="true"' : '';
-  let h = `<div class="wn5-row${rail}${_dc(ok && r.rowDim)}${r.away ? ' wn5-away' : ''}" data-key="${_esc(r.key)}" data-qi="${_esc(r.key)}"${ids}${drag}>`
+  let h = `<div class="wn5-row${rail}${_dc(ok && r.rowDim)}${r.away ? ' wn5-away' : ''}${r.bare ? ' wn5-bare' : ''}" data-key="${_esc(r.key)}" data-qi="${_esc(r.key)}"${ids}${drag}>`
     + `<div class="wn5-c-idx">${r.away ? _awayNoHTML(r) : `<span class="wi4-no">${n == null ? '' : n}</span>`}`
     + (r.rtId != null ? `<button type="button" class="wi4-plane" title="Ενέργειες σειράς" aria-haspopup="menu" onclick="WN5.rowMenu(event, ${_id(r.rtId)})">${PLANE}</button>`
       // a national order waiting for a vehicle (waiting[] or hub[]): the same order card as a cycle's «Άνοιγμα

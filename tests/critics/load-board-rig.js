@@ -197,6 +197,80 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
   await page.screenshot({ path: path.join(OUT, 'built-6-real-read.png') });
   // the flag closed: no door, open() does nothing
   ok(await page.evaluate(async () => { FEATURES.WN_LOADS = false; WN5Loads.close(); return !WN5Loads.on() && (await WN5Loads.open()) === false; }), 'flag closed: WN5Loads.on() is false and open() does nothing');
+  // ── wave 2c: the Weekly Εθνικών (BUILD-PROPOSAL wave 2γ, weekly-notes §1, E2) ──
+  // asked = the line of a load without a vehicle as origin/main draws it (the three faults of weekly-notes §1: «33π», «+1»,
+  // «Κενό γύρισμα · ελεύθερο από…»); built = the same board with this branch's files. Then the joined strip of 124 and its
+  // «Αναίρεση» (POST /plan/loads/unjoin), on a fake planFetch.
+  if (process.env.LB_RIG_OUT === 'wave2c') {
+    const fsx = require('fs'), os = require('os'), { execFileSync } = require('child_process');
+    const FIXW = JSON.parse(fsx.readFileSync(path.join(ROOT, 'tests/fixtures/wn5-week.json'), 'utf8'));
+    const T = (d, hm) => `${d}T${hm}:00+02:00`;
+    const lg = (id, piece, order, act, pallets) => ({ leg_id: id, piece_id: piece, act, pallets, kind: 'national', order_id: null, nat_order_id: order,
+      reference: 'N-T' + order, client_id: 40 + (order % 5), client: 'ΠΕΛΑΤΗΣ ' + 'ΑΒΓΔΕ'[order % 5], temperature_c: 4 });
+    const sp = (id, seq, loc, name, day, from, to, legs) => ({ stop_id: id, seq, side: 'KATHODOS', location_id: loc, location: name, planned_from: T(day, from),
+      planned_to: T(day, to), stop_day: day, executed: false, has_vehicle: false, has_late: false, dim: false, side_dim: false, cycle_dim: false, local_loading: null, legs });
+    const day = '2026-10-15';
+    FIXW.cycles.push({ rt_id: 901, code: 'RT-T901', trip_type: 'OWNED', truck_id: null, truck: null, trailer_id: null, trailer: null, driver_id: null, driver: null,
+      partner_id: null, partner: null, start_at: T(day, '06:00'), end_at: T(day, '18:00'), date_start: day, date_end: day, ended: false, board: [{ side: 'KATHODOS', local: false }],
+      stops: [sp(9011, 1, 1, 'ΒΕΡΟΙΑ TEST', day, '06:00', '07:00', [lg(9101, 9201, 3901, 'load', 15), lg(9102, 9202, 3902, 'load', 18), lg(9103, 9203, 3903, 'load', 6)]),
+        sp(9012, 2, 5, 'Larisa Test', day, '11:00', '12:00', [lg(9101, 9201, 3901, 'unload', 15), lg(9102, 9202, 3902, 'unload', 18)]),
+        sp(9013, 3, 7, 'Athens Test', day, '16:00', '18:00', [lg(9103, 9203, 3903, 'unload', 6)])] });
+    const FILES = ['core/load-plan.js', 'core/wi4-logic.js', 'core/plain-ref.js', 'core/plan-api.js', 'core/wn5-logic.js', 'core/wn5-labels.js', 'modules/weekly_natl_v5.js', 'modules/wn5_actions.js'];
+    const oldDir = fsx.mkdtempSync(path.join(os.tmpdir(), 'lb-rig-main-'));
+    const fileOf = (f, main) => { if (!main) return path.join(ROOT, f); const p = path.join(oldDir, f.replace(/\//g, '_'));
+      fsx.writeFileSync(p, execFileSync('git', ['-C', ROOT, 'show', 'origin/main:' + f])); return p; };
+    const weekly = async (main) => {
+      const p = await ctx.newPage();
+      p.on('console', (m) => { if (m.type() === 'error') errs.push('weekly: ' + m.text()); });
+      p.on('pageerror', (e) => errs.push('weekly: ' + String(e)));
+      await p.setContent('<!doctype html><html lang="el"><head><meta charset="utf-8"></head><body><div id="content"></div></body></html>');
+      await p.addStyleTag({ path: path.join(ROOT, 'assets/style.css') });
+      await p.addScriptTag({ content: 'var FEATURES = {}; function featureOn() { return false; } function toast(t, k) { window.__toast = [t, k]; }' });
+      for (const f of FILES) await p.addScriptTag({ path: fileOf(f, main) });
+      await p.evaluate((b) => { const m = WN5L.model(b, { today: '2026-10-13' });
+        document.getElementById('content').innerHTML = '<div class="wn5">' + WN5._html(m) + '</div>';
+        window.__board = b; window.__model = m;
+        // the fake base of the unjoin: answers once, or refuses with the Worker's words (board_unjoin)
+        window.__calls = []; window.planFetch = async (mth, pth, o) => { window.__calls.push([mth, pth, o && o.body]);
+          if (window.__refuse) { const e = new Error('Το φορτίο δεν βγαίνει πια χωριστά: δεν είναι μαζί με άλλο φορτίο του φορτηγού ή κάτι του έχει ήδη γίνει — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε'); e.kind = PlanApi.KIND.REFUSAL; throw e; }
+          return { ok: true, warnings: [] }; };
+        WN5.state = () => ({ board: window.__board, model: window.__model }); WN5.reload = async () => true; WN5.focusRow = () => {}; WN5.active = () => true; }, FIXW);
+      return p;
+    };
+    const lineOf = (p) => p.evaluate(() => { const r = document.querySelector('#content [data-key="rt:901"]'); r.scrollIntoView({ block: 'center' }); return r.textContent.replace(/\s+/g, ' '); });
+    const shotRow = async (p, f) => { const r = p.locator('#content [data-key="rt:901"]').first(); await r.screenshot({ path: path.join(OUT, f) }); };
+    const asked = await weekly(true);
+    const before = await lineOf(asked);
+    await shotRow(asked, 'asked-7-weekly-line-main.png');
+    ok(/33π/.test(before) && /Κενό γύρισμα/.test(before), 'main today: the line reads «33π» and «Κενό γύρισμα» (weekly-notes §1): ' + before.slice(0, 160));
+    const built = await weekly(false);
+    const after = await lineOf(built);
+    await shotRow(built, 'built-7-weekly-line.png');
+    ok(/15 \+ 18π/.test(after) && !/Κενό γύρισμα|ελεύθερο από/.test(after) && /Χωρίς άνοδο/.test(after), 'built: «15 + 18π», «Χωρίς άνοδο», no «Κενό γύρισμα»: ' + after.slice(0, 160));
+    ok(/Larisa Test/.test(after) && /Athens Test/.test(after) && !(await built.locator('#content [data-key="rt:901"] .wi4-more').count()), 'built: both places named, no «+N»');
+    const cut = await built.evaluate(() => [...document.querySelectorAll('#content [data-key="rt:901"] .wn5-pts :is(.wi4-l1, .wi4-l2)')]
+      .filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+    ok(cut.length === 0, 'built: no place or pallet text of the line is cut (no «15 …»): ' + JSON.stringify(cut));
+    // the joined strip: a save whose answer carries joined (124) - the load went into the trip of rt 103
+    const j = await built.evaluate(async () => { await WN5Act._kit.afterSave({ ok: true, warnings: [], joined: { rt_id: 103, side: 'ANODOS', from_rt_id: 901 } }, 'Αποθηκεύτηκε', { reloaded: true });
+      const s = document.querySelector('.wn5-strip[data-kind="joined"]'); s.scrollIntoView({ block: 'center' });
+      return { head: s.querySelector('.wn5-strip-h').textContent, text: s.querySelector('.wn5-strip-t').textContent, btn: !!s.querySelector('[data-act="unjoin"]') }; });
+    await built.locator('.wn5-strip[data-kind="joined"]').screenshot({ path: path.join(OUT, 'built-8-joined-strip.png') });
+    ok(j.head === 'ΣΤΟ ΙΔΙΟ ΔΡΟΜΟΛΟΓΙΟ' && /^Η άνοδος μπήκε στο δρομολόγιο/.test(j.text) && /μία γραμμή μισθοδοσίας/.test(j.text) && j.btn, 'the joined strip says it in words, with «Αναίρεση»: ' + j.text);
+    ok(!/RT-|#\d/.test(j.text), 'no code in the joined words (owner 8/11)');
+    await built.locator('.wn5-strip[data-kind="joined"] [data-act="unjoin"]').click(); await built.waitForTimeout(150);
+    const u = await built.evaluate(() => ({ calls: window.__calls, strip: !!document.querySelector('.wn5-strip[data-kind="joined"]'), toast: window.__toast }));
+    ok(JSON.stringify(u.calls) === JSON.stringify([['POST', '/plan/loads/unjoin', { rt_id: 103, side: 'ANODOS' }]]) && !u.strip && /^Αναιρέθηκε/.test(u.toast[0]),
+      '«Αναίρεση» is one POST /plan/loads/unjoin {rt_id, side}, the strip goes, the toast says it: ' + JSON.stringify(u));
+    // refused (board_unjoin): the strip goes and the Worker's words stay on the board
+    const r = await built.evaluate(async () => { window.__refuse = true; window.__calls = [];
+      await WN5Act._kit.afterSave({ ok: true, warnings: [], joined: { rt_id: 103, side: 'ANODOS', from_rt_id: 901 } }, 'Αποθηκεύτηκε', { reloaded: true });
+      document.querySelector('.wn5-strip[data-kind="joined"] [data-act="unjoin"]').click(); await new Promise((x) => setTimeout(x, 150));
+      return { joined: !!document.querySelector('.wn5-strip[data-kind="joined"]'), said: (document.querySelector('.wn5-acthost') || {}).textContent || '', n: window.__calls.length }; });
+    await built.locator('.wn5-acthost').screenshot({ path: path.join(OUT, 'built-9-unjoin-refused.png') });
+    ok(!r.joined && r.n === 1 && /δεν βγαίνει πια χωριστά/.test(r.said), 'a refused «Αναίρεση» shows the Worker\'s words, sent once: ' + JSON.stringify(r).slice(0, 200));
+    fsx.rmSync(oldDir, { recursive: true, force: true });
+  }
   ok(errs.length === 0, 'no error in the console' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   await browser.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

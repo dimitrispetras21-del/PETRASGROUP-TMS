@@ -74,6 +74,8 @@ test('the line drawn: «15 + 18π», both places named (no «+1»), «Χωρίς
   assert.ok(row.includes('Χωρίς άνοδο') && !row.includes('ελεύθερο από') && !row.includes('Κενό γύρισμα'), row);
   // a cycle with a truck still folds (owner 1/11, ΑΝΟΔΟΣ one point whole, the rest «+N») - untouched
   assert.ok(chunk(h, 'rt:103').includes('Κενό γύρισμα'));
+  // the line without a vehicle wraps its points (assets/style.css .wn5-bare), never cuts «15 + 18π» to «15 …»
+  assert.ok(/class="wn5-row[^"]* wn5-bare"/.test(row) && !/wn5-bare/.test(chunk(h, 'rt:103')));
 });
 
 test('E2 joinTarget: the one own trip of that truck with the other side on the same day; none, two, or not a board load', () => {
