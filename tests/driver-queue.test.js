@@ -170,3 +170,14 @@ test('assigned: his own last-week export is not a new assignment', () => {
   a.assignedThisWeek = { 4: [{ text: 'first trip', orderNo: '818' }] };
   assert.strictEqual(DQ.build(a).rows.find((x) => x.driver_id === 4).assigned, null);
 });
+
+test('assigned: an export of his CANCELLED last-week trip, given to him again, is a new assignment', () => {
+  const a = base();
+  a.rtsPrev = [
+    Object.assign(rt(101, 1, '2026-11-30', 'o1'), { ct_rt_legs: [{ direction: 'EXPORT', order_id: 870, seq: 1 }, { direction: 'IMPORT', order_id: 'o1', seq: 2 }] }),
+    Object.assign(rt(111, 1, '2026-11-29', 'o1', { status: 'cancelled' }), { ct_rt_legs: [{ direction: 'EXPORT', order_id: 905, seq: 1 }] }),
+  ];
+  a.rtsPrev2 = [];
+  a.assignedThisWeek = { 1: [{ text: 'again', orderNo: 905 }] };
+  assert.strictEqual(DQ.build(a).rows.find((x) => x.driver_id === 1).assigned.text, 'again');
+});

@@ -104,7 +104,8 @@ function build({ week, rtsPrev, rtsPrev2, ordersById, drivers, trucks, trailers,
   // on this week's board too; it is the trip he is on, not a new assignment (audit 5/12: 6 of 18 drivers struck).
   const own = new Map();
   for (const rt of [].concat(rtsPrev || [], rtsPrev2 || [])) {
-    if (!rt || rt.driver_id == null) continue;
+    // A cancelled trip is not the one he is on: its export may be his NEW assignment this week.
+    if (!rt || rt.driver_id == null || rt.status === 'cancelled') continue;
     const set = own.get(rt.driver_id) || new Set();
     for (const l of rt.ct_rt_legs || []) if (l && l.order_id != null) set.add(Number(l.order_id));
     own.set(rt.driver_id, set);
