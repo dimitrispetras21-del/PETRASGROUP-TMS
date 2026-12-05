@@ -59,7 +59,7 @@ test('behaviour on PGlite', { skip: !PGLITE && 'PGLITE not set' }, async () => {
     CREATE SCHEMA monitoring;
     CREATE TABLE monitoring.checks (id text PRIMARY KEY, title text, flows text[], sql_text text, ids_sql text, entity_table text,
       red_op text, red_value numeric, baseline numeric, severity text, schedule_tag text, is_queue boolean, impact text,
-      next_step text, confidence text, exceptions text, tolerance numeric, code_pointers text[], sha_verified text,
+      next_step text, confidence text, exceptions text, tolerance text, code_pointers jsonb, sha_verified text,
       enabled boolean, disabled_reason text);
     INSERT INTO monitoring.checks (id, red_value) VALUES ('B-54', 0);
   `);

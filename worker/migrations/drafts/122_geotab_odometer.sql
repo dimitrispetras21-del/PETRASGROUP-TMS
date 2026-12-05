@@ -242,14 +242,14 @@ BEGIN
    $q$SELECT coalesce(array_agg(t.legacy_id ORDER BY t.license_plate), '{}') FROM geotab_devices g JOIN trucks t ON t.id = g.truck_id
      WHERE t.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM truck_odometer_readings r WHERE r.truck_id = g.truck_id AND r.checked_at > now() - interval '48 hours')$q$,
    'trucks', '>', 0, 'P2', 'daily', false, 'fixed SQL check', 'A parked truck does not count (freshness is checked_at).',
-   '{geotab-sync/src/index.js,worker/migrations/122_geotab_odometer.sql}', false, 'off until the first good live night (spec 122, step 4)'),
+   '["geotab-sync/src/index.js", "worker/migrations/122_geotab_odometer.sql"]', false, 'off until the first good live night (spec 122, step 4)'),
   ('B-103', U&'\0386\03b3\03bd\03c9\03c3\03c4\03b7 \03c3\03c5\03c3\03ba\03b5\03c5\03ae Geotab \03ae \03c7\03b9\03bb\03b9\03bf\03bc\03b5\03c4\03c1\03b7\03c4\03ae\03c2 \03c0\03bf\03c5 \03ad\03c0\03b5\03c3\03b5', '{}',
    $q$SELECT (SELECT count(*) FROM geotab_devices WHERE truck_id IS NULL AND ignored_reason IS NULL)
      + (SELECT count(*) FROM truck_odometer_readings WHERE decreased AND checked_at > now() - interval '48 hours')$q$,
    $q$SELECT coalesce(array_agg(DISTINCT t.legacy_id), '{}') FROM truck_odometer_readings r JOIN trucks t ON t.id = r.truck_id
      WHERE r.decreased AND r.checked_at > now() - interval '48 hours'$q$,
    'trucks', '>', 0, 'P3', 'daily', false, 'fixed SQL check', 'The reefer (ignored_reason) does not count.',
-   '{worker/migrations/122_geotab_odometer.sql}', false, 'off until the first good live night (spec 122, step 4)');
+   '["worker/migrations/122_geotab_odometer.sql"]', false, 'off until the first good live night (spec 122, step 4)');
 
   -- ===== PART 7: proofs
   IF has_function_privilege('anon', 'public.geotab_odometer_ingest(jsonb)', 'EXECUTE')
