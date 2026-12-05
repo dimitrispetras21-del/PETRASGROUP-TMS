@@ -11121,7 +11121,11 @@ body.wn5-top-on.wn5-aic-menu:has(#aic-toggle.has-alerts) .topbar .user-chip::aft
 .wi4dq-xl tr.d:hover td.aa .grip { opacity:1; }
 .wi4dq-xl tr.dragging td { background:var(--wi4-info-bg) !important; color:var(--wi4-grey-2); }
 /* Assigned this week: struck through, as in the Excel list; the whole row steps back but stays AA (grey-2 = 5.3:1). */
-.wi4dq-xl tr.done td { background:var(--wi4-chip); }
+.wi4dq-xl tr.done td { background:var(--wi4-chip); height:24px; font-size:11px; }
+/* Owner 4/12: an assigned driver keeps his place, struck. Lower rows keep that order and still bring the free ones
+   (the rows that can be dragged) into view without a scroll. */
+.wi4dq-xl tr.done td.nm, .wi4dq-xl tr.done td.av { font-size:11px; }
+.wi4dq-xl tr.done td.av .dn { min-width:60px; }
 .wi4dq-xl tr.done td, .wi4dq-xl tr.done td.av, .wi4dq-xl tr.done td.av small { color:var(--wi4-grey-2); font-weight:500; }
 .wi4dq-xl tr.done td.rt.asg { color:var(--wi4-grey-1); font-weight:600; }
 .wi4dq-xl tr.done td.nm { text-decoration:line-through; text-decoration-thickness:1.5px; text-decoration-color:var(--wi4-grey-2); }
