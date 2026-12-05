@@ -152,6 +152,10 @@ Worker παραγωγής (μόνο ανάγνωση της v_truck_odometer) �
   `*` θα άνοιγε εγγραφή μόνο του (παγίδα 3 του facade).
 - Νέο σημάδι στον φρουρό: `pg: "v_truck_odometer"` (`--odo 1`). Deploy μετά τις 15:00, πάνω στον τελευταίο ζωντανό
   Worker, σε μία αλυσίδα με ό,τι άλλο είναι ανοιχτό εκείνη τη μέρα.
+- **Οδηγία ValueDriven 5/12, ισχύει εδώ:** οι αλλαγές στα Κόστη και στο ιστορικό ζουν στον Worker που ανέβηκε 5/12. Πριν από
+  το deploy αυτού του βήματος: `git fetch origin` και `git merge origin/main` στο branch του PR, ξανά tests και φρουρός
+  στο bundle (`wrangler deploy --dry-run --outdir`). Αλλιώς το deploy σβήνει σιωπηλά τις αλλαγές τους. Το
+  `tools/predeploy-check.mjs` σταματά το deploy όταν το branch δεν περιέχει το `origin/main`· δεν το παρακάμπτουμε ποτέ.
 
 ## Front end: Φορτηγά (`core/entity.js`, entity `trucks`)
 
