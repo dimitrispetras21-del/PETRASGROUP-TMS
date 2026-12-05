@@ -11,7 +11,7 @@ BEGIN
 
   DROP VIEW IF EXISTS public.maint_plan_status;
   ALTER TABLE public.maint_plan ADD COLUMN IF NOT EXISTS current_odometer_km integer, ADD COLUMN IF NOT EXISTS odometer_reading_date date;
-  CREATE VIEW public.maint_plan_status AS
+  CREATE VIEW public.maint_plan_status WITH (security_invoker = true) AS
   SELECT p.id, p.truck_id, p.service_interval_km, p.last_service_date, p.last_service_odometer_km, p.current_odometer_km,
          p.odometer_reading_date, p.notes, p.created_at, p.updated_at, p.deleted_at, t.license_plate, t.brand, t.model,
          p.last_service_odometer_km + p.service_interval_km AS next_service_km,

@@ -117,18 +117,27 @@ BEGIN
     v_prev integer;
     v_seen int := 0; v_written int := 0; v_unmapped int := 0; v_dec int := 0; v_mapped int;
     v_status text;
+    v_started timestamptz;
+    v_read timestamptz;
+    v_decr boolean;
   BEGIN
     -- a payload without a devices array is a bug in the Worker, not "zero trucks" (principle 1)
     IF p IS NULL OR jsonb_typeof(p->'devices') IS DISTINCT FROM 'array' THEN
       RAISE EXCEPTION 'geotab_odometer_ingest: devices must be an array';
     END IF;
+    -- a malformed field is skipped, never fatal: an exception here would roll back the run row too, leaving no trace
+    BEGIN v_started := (p->>'started_at')::timestamptz;
+    EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow OR invalid_text_representation THEN v_started := NULL;
+    END;
     INSERT INTO geotab_sync_runs (started_at, status, error)
-    VALUES (coalesce((p->>'started_at')::timestamptz, v_now), 'failed', left(p->>'error', 500))
+    VALUES (coalesce(v_started, v_now), 'failed', left(p->>'error', 500))
     RETURNING id INTO v_run;
 
     FOR d IN SELECT value FROM jsonb_array_elements(p->'devices') LOOP
       v_seen := v_seen + 1;
       v_prev := NULL;
+      -- a device object without an id cannot be mapped; it is seen, not written (the run shows partial)
+      IF coalesce(d->>'device_id', '') = '' THEN CONTINUE; END IF;
       INSERT INTO geotab_devices (device_id, device_name, plate_seen, vin_seen, first_seen_at, last_seen_at)
       VALUES (d->>'device_id', d->>'name', d->>'plate', d->>'vin', v_now, v_now)
       ON CONFLICT (device_id) DO UPDATE SET device_name = EXCLUDED.device_name, plate_seen = EXCLUDED.plate_seen,
@@ -140,25 +149,30 @@ BEGIN
       END IF;
       -- a mapped device with no reading is simply not written; B-102 names the truck the next morning
       IF d->>'odometer_m' IS NULL OR d->>'read_at' IS NULL THEN CONTINUE; END IF;
+      BEGIN v_read := (d->>'read_at')::timestamptz;
+      EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow OR invalid_text_representation THEN CONTINUE;
+      END;
       v_km := round((d->>'odometer_m')::numeric / 1000)::int;
       SELECT odometer_km INTO v_prev FROM truck_odometer_readings
        WHERE truck_id = v_truck AND source = 'geotab' AND reading_date < v_day
        ORDER BY reading_date DESC LIMIT 1;
       -- a lower value is kept and flagged, never refused or "fixed": a device swap or a Geotab correction is a fact
       INSERT INTO truck_odometer_readings (truck_id, reading_date, odometer_km, read_at, checked_at, source, device_id, decreased, run_id)
-      VALUES (v_truck, v_day, v_km, (d->>'read_at')::timestamptz, v_now, 'geotab', d->>'device_id', coalesce(v_km < v_prev, false), v_run)
+      VALUES (v_truck, v_day, v_km, v_read, v_now, 'geotab', d->>'device_id', coalesce(v_km < v_prev, false), v_run)
       ON CONFLICT (truck_id, reading_date, source) DO UPDATE SET
         checked_at = EXCLUDED.checked_at,
         run_id = EXCLUDED.run_id,
         device_id = EXCLUDED.device_id,
         odometer_km = CASE WHEN EXCLUDED.read_at > truck_odometer_readings.read_at THEN EXCLUDED.odometer_km ELSE truck_odometer_readings.odometer_km END,
         decreased = CASE WHEN EXCLUDED.read_at > truck_odometer_readings.read_at THEN EXCLUDED.decreased ELSE truck_odometer_readings.decreased END,
-        read_at = GREATEST(EXCLUDED.read_at, truck_odometer_readings.read_at);
+        read_at = GREATEST(EXCLUDED.read_at, truck_odometer_readings.read_at)
+      RETURNING decreased INTO v_decr;
       v_written := v_written + 1;
-      IF v_km < v_prev THEN v_dec := v_dec + 1; END IF;
+      -- counted from the stored row: a same-day re-run that kept the older value must not report a decrease
+      IF v_decr THEN v_dec := v_dec + 1; END IF;
     END LOOP;
 
-    SELECT count(*) INTO v_mapped FROM geotab_devices WHERE truck_id IS NOT NULL;
+    SELECT count(*) INTO v_mapped FROM geotab_devices g JOIN trucks t ON t.id = g.truck_id WHERE t.deleted_at IS NULL;
     v_status := CASE WHEN v_written = 0 THEN 'failed' WHEN v_written < v_mapped THEN 'partial' ELSE 'ok' END;
     UPDATE geotab_sync_runs SET finished_at = clock_timestamp(), status = v_status, devices_seen = v_seen,
       readings_written = v_written, unmapped_devices = v_unmapped, decreases = v_dec
@@ -219,10 +233,10 @@ BEGIN
   VALUES
   ('B-102', U&'\0394\03b5\03bd \03ae\03c1\03b8\03b1\03bd \03c7\03b9\03bb\03b9\03cc\03bc\03b5\03c4\03c1\03b1 \03b1\03c0\03cc \03c4\03bf Geotab', '{}',
    $q$SELECT (CASE WHEN coalesce((SELECT max(started_at) FROM geotab_sync_runs WHERE status = 'ok'), '-infinity') < now() - interval '30 hours' THEN 1 ELSE 0 END)
-     + (SELECT count(*) FROM geotab_devices g WHERE g.truck_id IS NOT NULL
+     + (SELECT count(*) FROM geotab_devices g JOIN trucks t ON t.id = g.truck_id WHERE t.deleted_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM truck_odometer_readings r WHERE r.truck_id = g.truck_id AND r.checked_at > now() - interval '48 hours'))$q$,
    $q$SELECT coalesce(array_agg(t.legacy_id ORDER BY t.license_plate), '{}') FROM geotab_devices g JOIN trucks t ON t.id = g.truck_id
-     WHERE NOT EXISTS (SELECT 1 FROM truck_odometer_readings r WHERE r.truck_id = g.truck_id AND r.checked_at > now() - interval '48 hours')$q$,
+     WHERE t.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM truck_odometer_readings r WHERE r.truck_id = g.truck_id AND r.checked_at > now() - interval '48 hours')$q$,
    'trucks', '>', 0, 'P2', 'daily', false, 'fixed SQL check', 'A parked truck does not count (freshness is checked_at).',
    '{geotab-sync/src/index.js,worker/migrations/122_geotab_odometer.sql}', false, 'off until the first good live night (spec 122, step 4)'),
   ('B-103', U&'\0386\03b3\03bd\03c9\03c3\03c4\03b7 \03c3\03c5\03c3\03ba\03b5\03c5\03ae Geotab \03ae \03c7\03b9\03bb\03b9\03bf\03bc\03b5\03c4\03c1\03b7\03c4\03ae\03c2 \03c0\03bf\03c5 \03ad\03c0\03b5\03c3\03b5', '{}',
@@ -245,6 +259,13 @@ BEGIN
      OR has_table_privilege('service_role', 'public.truck_odometer_readings', 'INSERT,UPDATE,DELETE,TRUNCATE') THEN
     RAISE EXCEPTION '122 proof: a table is open beyond the plan';
   END IF;
+  -- USAGE on public plus PUBLIC's default EXECUTE would let this login run any other SECURITY DEFINER function
+  IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+              WHERE n.nspname = 'public' AND p.prosecdef AND p.prorettype <> 'trigger'::regtype
+                AND p.oid <> 'public.geotab_odometer_ingest(jsonb)'::regprocedure
+                AND has_function_privilege('geotab_sync', p.oid, 'EXECUTE')) THEN
+    RAISE EXCEPTION '122 proof: geotab_sync can execute another SECURITY DEFINER function';
+  END IF;
   BEGIN
     INSERT INTO public.truck_odometer_readings (truck_id, reading_date, odometer_km, read_at, checked_at, source)
     SELECT truck_id, current_date, -1, now(), now(), 'geotab' FROM public.geotab_devices WHERE truck_id IS NOT NULL LIMIT 1;
@@ -259,7 +280,8 @@ BEGIN
   PERFORM pg_notify('pgrst', 'reload schema');
   RAISE NOTICE '122 applied: % trucks mapped, % ignored; set the geotab_sync password next (outside the repo)', v_mapped, v_ignored;
   -- ===== DRY RUN ONLY: what would be written, for the owner to read, then nothing kept
-  RAISE NOTICE 'devices: %', (SELECT string_agg(g.device_name || ' -> ' || coalesce(t.license_plate, '(' || g.ignored_reason || ')'), '; ' ORDER BY t.license_plate)
+  RAISE NOTICE 'devices (%): %', (SELECT count(*) FROM public.geotab_devices),
+                              (SELECT string_agg(coalesce(g.device_name, g.vin_seen, g.device_id) || ' -> ' || coalesce(t.license_plate, '(' || g.ignored_reason || ')'), '; ' ORDER BY t.license_plate)
                               FROM public.geotab_devices g LEFT JOIN public.trucks t ON t.id = g.truck_id);
   RAISE NOTICE 'maint_plan rows: %', (SELECT count(*) FROM public.maint_plan);
   RAISE NOTICE 'check titles: %', (SELECT string_agg(id || ' ' || title, ' | ' ORDER BY id) FROM monitoring.checks WHERE id IN ('B-102','B-103'));

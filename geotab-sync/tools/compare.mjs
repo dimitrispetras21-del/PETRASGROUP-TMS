@@ -12,7 +12,9 @@ const head = split(lines[0]).map((h) => h.toLowerCase());
 const iName = head.findIndex((h) => h === 'name' || h === 'asset name' || h === 'device');
 const iOdo = head.findIndex((h) => h.includes('odometer'));
 if (iName < 0 || iOdo < 0) { console.error(`columns not found in ${cFile}: ${head.join(' | ')}`); process.exit(2); }
-const assets = new Map(lines.slice(1).map((l) => { const c = split(l); return [c[iName], Number(String(c[iOdo]).replace(/[^\d.]/g, ''))]; }));
+// odometers are whole km: every separator goes («245,582» and «245.582» alike); «--» or empty is missing, not 0
+const km = (v) => { const d = String(v ?? '').replace(/\D/g, ''); return d ? Number(d) : NaN; };
+const assets = new Map(lines.slice(1).map((l) => { const c = split(l); return [c[iName], km(c[iOdo])]; }));
 let adj = 0, raw = 0, missing = 0;
 for (const m of measured) {
   const a = assets.get(m.name);
