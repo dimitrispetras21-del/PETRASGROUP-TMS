@@ -478,9 +478,25 @@
     const tg = b && b.target && b.target.rt_id != null ? st.cycles.find((c) => c.rt_id === b.target.rt_id) : null;
     return (b && Array.isArray(b.stops) && K().stopDays(b.stops, tg)) || _span(st);
   }
+  // 124 (owner 5/12, E2): a load of the board given an own truck joins that truck's trip of the same day's other side
+  // (WN5L.joinTarget reads the base's rule from the board; the base judges, and its answer is what the board says
+  // after the save). That trip is where the load goes, never «another trip» of the truck.
+  function _joinOf(st) {
+    if (st.mode !== 'vehicle' || st.who !== 'own' || st.truck == null) return null;
+    try { return WN5L.joinTarget(st.cycles, st.rtId, { truck: st.truck, driver: st.driver || null, trailer: st.trailer || null }); }
+    catch (e) { return null; }
+  }
+  function _joinText(st) {
+    const j = _joinOf(st);
+    if (!j) return '';
+    if (j.many) return 'το φορτηγό έχει δύο δρομολόγια εκείνη την ημέρα — το φορτίο μένει χωριστό δρομολόγιο';
+    const day = typeof PlainRef !== 'undefined' && PlainRef.day ? PlainRef.day(j.day) : j.day;
+    return 'μπαίνει στο δρομολόγιο της ' + day + ' του ' + K().cycLabel(j.one) + ' · ένα δρομολόγιο, μία γραμμή μισθοδοσίας';
+  }
   function _overlaps(st, r, saves) {
     if (st.who !== 'own' || !r || r.missing || !r.body) return null;
-    return K().busyOf({ trucks: [st.truck], trailers: [st.trailer], drivers: [st.driver], days: _busyDays(st, r), self: [st.rtId, r.body.target && r.body.target.rt_id],
+    const j = _joinOf(st);
+    return K().busyOf({ trucks: [st.truck], trailers: [st.trailer], drivers: [st.driver], days: _busyDays(st, r), self: [st.rtId, r.body.target && r.body.target.rt_id, j && j.one ? j.one.rt_id : null],
       cycles: st.cycles, intl: st.intl, week: st.week, accept: !!saves || st.mode !== 'pick' });
   }
   // Sotiris report 8/11 (item 5): an own truck saved with no driver went through without a word. Relaxed rules (owner
@@ -497,6 +513,8 @@
   // the busy text is kept whole: the Veroia board / compose send accept_busy only when the footer holds it as is
   // (_busySend: shown.includes(text)); after its closing «.» the driver line starts a sentence, never «. ·»
   const _softText = (st, ov) => {
+    const jt = _joinText(st);
+    if (jt) ov = ov ? jt.charAt(0).toUpperCase() + jt.slice(1) + '. ' + ov : jt.charAt(0).toUpperCase() + jt.slice(1);
     const nd = _noDriver(st) ? NO_DRIVER : null;
     if (!ov || !nd) return ov || nd || '';
     return /\.\s*$/.test(ov) ? ov + ' ' + nd.charAt(0).toUpperCase() + nd.slice(1) : ov + ' · ' + nd;

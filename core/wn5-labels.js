@@ -52,6 +52,11 @@
   }
 
   const WARNING = Object.freeze({
+    // 124 (owner 5/12, E2): the truck has two trips that could take the load that day - the base joins none (it does
+    // not guess) and the load stays a trip of its own; the user picks with «+» on the trip it belongs to
+    board_join_many: () => 'Το φορτηγό έχει δύο δρομολόγια εκείνη την ημέρα — το φορτίο έμεινε χωριστό δρομολόγιο',
+    // 124: a piece the board had marked «δεν υπάρχει» was put on a trip, so it exists: the mark went with the save
+    not_there_cleared: () => 'Ένα φορτίο του πίνακα που ήταν «δεν υπάρχει» μπήκε σε δρομολόγιο — δεν είναι πια «δεν υπάρχει»',
     // A preview before a save: the side and the sum. After a save over_33 is never a line (owner 1/11: it stays on the
     // truck's row, WN5Act.savedWarnings), so the «— αποθηκεύτηκε» form of Δ12 tile 7 is gone with its last caller.
     over_33: (w) => {

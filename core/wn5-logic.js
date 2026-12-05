@@ -154,6 +154,38 @@ function segmentsOf(cycle) {
   return { source: 'segments', segments: cycle.segments };
 }
 
+// 124 (owner 5/12, E2): the trip a load of the board joins when it is given an own truck - the base's rule (124
+// plan_rt_update), read from the board on screen so the form can say it BEFORE the press. The base is the judge: what
+// it cannot see here (money, a local loading) it checks itself, and the answer's «joined» is what the screen then says.
+// c: the load (a trip without a vehicle, a board row, stops on one side). v = { truck, driver, trailer } of the form.
+// → null (no join: the call is what it was), { one: cycle } or { many: [cycles] } (the base then joins none).
+function joinTarget(cycles, rtId, v) {
+  const list = Array.isArray(cycles) ? cycles : [];
+  const c = list.find((x) => x && x.rt_id === rtId);
+  if (!c || !v || v.truck == null || c.truck_id != null || c.trailer_id != null || c.driver_id != null || c.partner_id != null) return null;
+  if (c.trip_type !== 'OWNED' || !Array.isArray(c.board) || !c.board.length || !Array.isArray(c.stops) || !c.stops.length) return null;
+  const sides = [...new Set(c.stops.map((s) => s.side))];
+  if (sides.length !== 1 || !c.board.some((b) => b && b.side === sides[0])) return null;
+  const side = sides[0];
+  const days = (st, k) => st.map((s) => athensDay(s[k])).filter(Boolean).sort();
+  const own = days(c.stops, side === 'ANODOS' ? 'planned_from' : 'planned_to');
+  const day = side === 'ANODOS' ? own[0] : own[own.length - 1];
+  const other = side === 'ANODOS' ? 'KATHODOS' : 'ANODOS';
+  const hits = list.filter((x) => {
+    if (!x || x.rt_id === rtId || x.trip_type !== 'OWNED' || x.truck_id !== v.truck) return false;
+    if (v.driver != null && x.driver_id !== v.driver) return false;
+    if (v.trailer != null && x.trailer_id !== v.trailer) return false;
+    let seg;
+    try { seg = segmentsOf(x); } catch (_) { return false; }
+    if (seg.segments.length !== 1) return false;
+    const st = Array.isArray(x.stops) ? x.stops : [];
+    if (st.some((s) => s.side === side)) return false;
+    const od = days(st.filter((s) => s.side === other), side === 'ANODOS' ? 'planned_to' : 'planned_from');
+    if (!od.length) return false;
+    return (side === 'ANODOS' ? od[od.length - 1] : od[0]) === day;
+  });
+  return hits.length === 1 ? { one: hits[0], side, day } : hits.length > 1 ? { many: hits, side, day } : null;
+}
 // Owned cycles of one truck in the week, by start: «κύκλος 1» alone, «1/2», «2/2» (owner 22/10). Partners: none.
 function cycleNumbers(cycles) {
   const by = new Map();
@@ -213,11 +245,24 @@ function _marks(pts) {
     delete p._np;
   }
 }
+// The pallets of a point, one number per order (owner 5/12, wave 2c; weekly-notes §1): two orders loaded or delivered
+// at the same place are one stop of the base, and their sum alone («33π») hid that they are 15 + 18. null for one
+// order, or when a pallet count is missing (the sum then already says «?»).
+function _parts(legs) {
+  const by = new Map();
+  for (const l of legs || []) {
+    if (l.pallets == null) return null;
+    const k = l.nat_order_id != null ? 'o' + l.nat_order_id : 'p' + l.piece_id;
+    by.set(k, (by.get(k) || 0) + Number(l.pallets));
+  }
+  return by.size > 1 ? [...by.values()].map(r1) : null;
+}
 function _point(s, pallets, legs, unknown) {
   // locId: the screen names the place's city from the catalogue (owner 28/10: place + city, as the Weekly International)
   return { stopId: s.stop_id, n: 0, name: s.location || '—', city: null, locId: s.location_id == null ? null : Number(s.location_id),
     clients: [...new Set((s.legs || []).map((l) => l.client).filter(Boolean))], temps: _temps(legs),
     from: athensTime(s.planned_from), to: athensTime(s.planned_to), allDay: allDay(s.planned_from, s.planned_to), pallets, palUnknown: unknown || 0,
+    parts: _parts(legs),
     dim: s.dim === true, late: s.has_late === true, segmentId: null, segLabel: null, day: s.stop_day || athensDay(s.planned_to),
     _np: _noPriceIds(legs) };
 }
@@ -296,9 +341,13 @@ function _rotaSplit(name, list, hubId) {
     .filter((s, i) => isHub(s) || (s.legs || []).length || !(list[i].legs || []).length);
   return { list: kept, rota };
 }
-function _gapSide(c, kath) {
+// bare: no vehicle on the cycle yet (a load of the national load board, «ΠΡΟΣ ΑΝΑΘΕΣΗ»). «Κενό γύρισμα · ελεύθερο από …»
+// speaks of a truck that comes back empty: on a line without a truck it said what is not (owner 5/12, wave 2c;
+// weekly-notes §1). Such a line says only that it has no ΑΝΟΔΟΣ, the mirror of «Χωρίς κάθοδο».
+function _gapSide(c, kath, bare) {
   let text = 'Κενό γύρισμα';
-  if (c.trip_type === 'PARTNER') text = 'Μόνο κάθοδος · συνεργάτης';
+  if (bare) text = 'Χωρίς άνοδο';
+  else if (c.trip_type === 'PARTNER') text = 'Μόνο κάθοδος · συνεργάτης';
   else if (kath && kath.to.length) {
     const last = kath.to[kath.to.length - 1];
     // 2h (coordinator 1/11): the day the truck is free, its hour only when it is not the day's end, and no repeat of
@@ -353,10 +402,11 @@ function _cycleRow(c, hubId, nums, errors) {
   const A = rA.list.length ? _side('ANODOS', rA.list, hubId) : null;
   const rota = rK.rota.concat(rA.rota);
   const kath = K ? K.side : null;
-  const anod = A ? A.side : _gapSide(c, kath);
-  const no = nums.get(c.rt_id) || null;
   const seg = segmentsOf(c);
   const tiles = seg.segments.map((s) => _tile(s, seg.source === 'segments' && seg.segments.length > 1, c));
+  const bare = tiles.length > 0 && tiles.every((t) => t.type === 'un');
+  const anod = A ? A.side : _gapSide(c, kath, bare);
+  const no = nums.get(c.rt_id) || null;
   const pts = [...(kath ? kath.from.concat(kath.to) : []), ...anod.from, ...anod.to, ...rota.flatMap((x) => [x.from, x.to])];
   _marks(pts);
   // H-9 (072b): each point's segment from stop_ids alone; the Veroia loading head and the cycle end are stops too
@@ -412,6 +462,8 @@ function _cycleRow(c, hubId, nums, errors) {
     local, handovers: handoversOf(c), rota,
     late: stops.some((s) => s.has_late === true),
     rail: tiles.some((t) => t.type === 'un') ? 'red' : null,
+    // no vehicle at all (wave 2c): the screen names every place of the line, never «+N» (weekly-notes §1)
+    bare,
     rowDim: stops.length > 0 && stops[0].cycle_dim === true,
     rates: { partner_rate: c.partner_rate == null ? null : Number(c.partner_rate), missing: c.trip_type === 'PARTNER' && c.partner_rate == null },
     pieceIds: [...new Set(legs.map((l) => l.piece_id))], group: null, vs: false, clients, refs,
@@ -805,6 +857,6 @@ function awayNumbers(m, models) {
   return out;
 }
 
-const WN5L = freeze({ model, localPlace, kmBetween, LOCAL_PICKUP_KM,boardNumbers, localPanel, LOCAL_DELIVERY_NOTE, loadDayOf, weekOf, awayWeeks, awayNumbers, rowOrder, waitSide, segmentsOf, stopSegments, handoversOf, searchParts, cycleNumbers, capacity, stopRank, hubFromBoard, athensDay, athensTime, allDay, winText, DAY_WIN, palText, CAP, HUB_UNKNOWN, ShapeError });
+const WN5L = freeze({ model, localPlace, kmBetween, LOCAL_PICKUP_KM,boardNumbers, localPanel, LOCAL_DELIVERY_NOTE, loadDayOf, weekOf, awayWeeks, awayNumbers, rowOrder, waitSide, segmentsOf, joinTarget, stopSegments, handoversOf, searchParts, cycleNumbers, capacity, stopRank, hubFromBoard, athensDay, athensTime, allDay, winText, DAY_WIN, palText, CAP, HUB_UNKNOWN, ShapeError });
 if (typeof module !== 'undefined') module.exports = WN5L; else window.WN5L = WN5L;
 })();

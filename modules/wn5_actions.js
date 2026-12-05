@@ -36,7 +36,7 @@
     refusal: 'ΔΕΝ ΑΠΟΘΗΚΕΥΤΗΚΕ', stale: 'ΔΕΝ ΑΠΟΘΗΚΕΥΤΗΚΕ', reused: 'ΕΙΧΕ ΗΔΗ ΑΠΟΘΗΚΕΥΤΕΙ', need_token: 'ΧΡΕΙΑΖΕΤΑΙ ΕΠΙΒΕΒΑΙΩΣΗ',
     preview: 'ΠΡΟΕΠΙΣΚΟΠΗΣΗ', busy: 'ΔΕΝ ΑΠΟΘΗΚΕΥΤΗΚΕ', unknown: 'ΜΠΟΡΕΙ ΝΑ ΑΠΟΘΗΚΕΥΤΗΚΕ', leak: 'ΣΦΑΛΜΑ',
     slow: 'ΑΡΓΗ ΑΠΑΝΤΗΣΗ', schema: 'ΣΦΑΛΜΑ', failed: 'ΣΦΑΛΜΑ', forbidden: 'ΔΕΝ ΑΠΟΘΗΚΕΥΤΗΚΕ', client: 'ΣΦΑΛΜΑ',
-    offline: 'ΧΩΡΙΣ ΣΥΝΔΕΣΗ', warning: 'ΠΡΟΕΙΔΟΠΟΙΗΣΗ',
+    offline: 'ΧΩΡΙΣ ΣΥΝΔΕΣΗ', warning: 'ΠΡΟΕΙΔΟΠΟΙΗΣΗ', joined: 'ΣΤΟ ΙΔΙΟ ΔΡΟΜΟΛΟΓΙΟ',
   });
   let _closed = null;                   // the first 409 writes_closed of the session (Ε-6)
   const _closedErr = () => _closed;
@@ -481,7 +481,8 @@
     // F50 (owner 31/10): the rows renumber per truck after a save, so the cycle just saved can land elsewhere on the
     // board — it is found again by its id and shown (scrolled into view, marked, flashed once), as the Weekly
     // International's focusRow. Only on a fresh board: on a stale one its place is the old one.
-    const rt = _id(opts.rt) || _id(out && out.ids && out.ids.rt_id);
+    // 124: a load that joined its truck's trip is on THAT trip now - its own row is gone from the board
+    const rt = _id(out && out.joined && out.joined.rt_id) || _id(opts.rt) || _id(out && out.ids && out.ids.rt_id);
     if (fresh && rt && typeof WN5 !== 'undefined' && typeof WN5.focusRow === 'function') WN5.focusRow('rt:' + rt);
     const host = _boardHost();
     const ws = WN5Act.formWarnings(out && out.warnings);   // the board's own saves: the forms' rule (owner 3/11)
@@ -491,7 +492,49 @@
     const said = typeof okText === 'function' ? okText(out || {}) : okText;
     // F11: the save is real even when the read after it failed — the toast says both (the board's strip says why)
     if (typeof toast === 'function') toast(said + intl + (fresh ? '' : ' · ο πίνακας δεν ανανεώθηκε — πάτα Ανανέωση'), fresh ? 'success' : 'warn');
+    if (host && out && out.joined) _joinedStrip(host, out.joined);
     return fresh;
+  }
+  // 124 (owner 5/12, E2 «αυτόματα, και το λέει»): a load of the board given the truck of that day's other side went
+  // into that truck's trip, in the same save (answer.joined = {rt_id, side, from_rt_id}). Said in words - the day and
+  // the trip by plate and driver, never its code (owner 8/11) - with «Αναίρεση»: the side back to a trip of its own
+  // with the same vehicle, as the assignment made before 124 (POST /plan/loads/unjoin), the board read again after it.
+  function _joinedText(j) {
+    const c = _cycle(_id(j.rt_id));
+    const other = j.side === 'ANODOS' ? 'KATHODOS' : 'ANODOS';
+    const ds = (c && Array.isArray(c.stops) ? c.stops : []).filter((s) => s.side === other)
+      .map((s) => WN5L.athensDay(j.side === 'ANODOS' ? s.planned_to : s.planned_from)).filter(Boolean).sort();
+    const d = j.side === 'ANODOS' ? ds[ds.length - 1] : ds[0];
+    const day = d ? (typeof PlainRef !== 'undefined' && PlainRef.day ? PlainRef.day(d) : d) : '';
+    const name = c ? _cycLabel(c) : '';
+    return `Η ${j.side === 'ANODOS' ? 'άνοδος' : 'κάθοδος'} μπήκε στο δρομολόγιο${day ? ' της ' + day : ''}${name ? ' του ' + name : ''}`
+      + ' · ένα δρομολόγιο, μία γραμμή μισθοδοσίας';
+  }
+  function _joinedStrip(host, j) {
+    if (_id(j.rt_id) == null || (j.side !== 'ANODOS' && j.side !== 'KATHODOS')) return null;
+    for (const old of host.querySelectorAll(':scope > .wn5-strip[data-kind="joined"]')) old.remove();
+    const el = document.createElement('div');
+    el.className = 'wn5-strip'; el.dataset.kind = 'joined'; el.setAttribute('role', 'status');
+    const h = document.createElement('b'); h.className = 'wn5-strip-h'; h.textContent = STRIP_HEAD.joined;
+    const t = document.createElement('span'); t.className = 'wn5-strip-t'; t.textContent = _joinedText(j);
+    el.append(h, t);
+    const b = _act(el, 'Αναίρεση', async () => {
+      if (b.disabled) return;
+      b.disabled = true;
+      let out;
+      try { out = await planFetch('POST', '/plan/loads/unjoin', { body: { rt_id: _id(j.rt_id), side: j.side } }); }
+      catch (e) {
+        if (e && e._sessionGone) return;
+        el.remove();
+        WN5Act.strip(host, e);   // the Worker's words (board_unjoin, 503 before 124): the load stays in the trip
+        return;
+      }
+      el.remove();
+      await _afterSave(out, 'Αναιρέθηκε · το φορτίο είναι ξανά δικό του δρομολόγιο με το ίδιο φορτηγό', {});
+    });
+    b.setAttribute('data-act', 'unjoin');
+    host.insertBefore(el, host.firstChild);
+    return el;
   }
 
   // F50: the cycle a request names (a «+», an assign or a move to a cycle, a PATCH of one); a new cycle's id comes in
@@ -3030,7 +3073,7 @@
   Object.assign(KIT, { hubDayOf: _hubDayOf, hubDays: _hubDays, stopDay: _stopDay, placeName: _placeName, placeCity: _placeCity,
     wd: _wd, dow: _dow,
     // Π2: one reading of «busy» for every save (wn5_assign.js, wn5_edit.js, wn5_veroia.js)
-    busyOf: _busyOf, reqBusy: _reqBusy, busySend: _busySend, stopDays: _stopDays, softOf: _softOf, endAt: _endAt, segsOf: _segsOf, usesId: _usesId, coversDay: _coversDay });
+    cycLabel: _cycLabel, busyOf: _busyOf, reqBusy: _reqBusy, busySend: _busySend, stopDays: _stopDays, softOf: _softOf, endAt: _endAt, segsOf: _segsOf, usesId: _usesId, coversDay: _coversDay });
   WN5Act._kit = KIT;
   WN5Act._plusMatch = _plusMatch;   // pure: pinned by tests/wn5-entry-fixes.test.js
   window.WN5Act = WN5Act;
