@@ -116,12 +116,12 @@ function create(hooks) {
   function note(t) { ui.note = ui.note ? ui.note + ' ' + t : t; }
   function seenState() { const m = {}; S.orders.forEach((o) => { o.ships.forEach((s) => { if (s.was) m[s.id] = placed(s.id) + '|' + s.gone; }); }); return m; }
   /* `what` names the act in plain words, for the moment the base says no */
-  function act(fn, what) { const before = mine(), snap = JSON.stringify(S), o0 = overs(), s0 = seenState(); let r;
+  function act(fn, what) { const before = mine(), snap = JSON.stringify(S), o0 = overs(), s0 = seenState(); let r, threw = false;
     // a move that cannot be made leaves everything exactly as it was. The prototype swallowed a throw here; a throw is a bug, not a refusal,
     // so it goes back the same way AND is said (principle 1: what does not happen must be heard)
-    try { r = fn(); } catch (err) { r = false; H.error(err); }
+    try { r = fn(); } catch (err) { r = false; threw = true; H.error(err); }
     if (r !== false) prune();
-    if (r === false || check().length || worse(o0)) { S = JSON.parse(snap); ui.note = ''; return false; }
+    if (r === false || check().length || worse(o0)) { S = JSON.parse(snap); ui.note = ''; if (threw) H.render(); return false; }      // a refusal draws nothing new; a throw must be seen at once
     const p = diff(before, mine()); if (!Object.keys(p.a).length) { ui.note = ''; return false; }
     p.l = what || ''; p.k = S.kind; p.t = touch(p);
     keep(p); const s1 = seenState(); for (const sk in s1) if (s1[sk] !== s0[sk]) ui.ack[sk] = find(sk).s.n;      // he has just worked on that shipment as it now is: its «!» has done its job

@@ -598,21 +598,29 @@ function mount() {
   function onKeyOut(e) { if (!E.S.open || e.composedPath().indexOf(host) >= 0) return; onKey(e, e.target); e.stopImmediatePropagation(); }
   host.addEventListener('keydown', onKeyIn);
   window.addEventListener('keydown', onKeyOut, true);
-  function close() { cancelCarry(); closeLk(); if (edit) { edit.end(); edit = null; } kb = null; E.S.open = false; render(); }
+  // closing from outside (the Weekly) never writes what he was still typing: it is dropped, as Esc drops it
+  function close() { cancelCarry(); closeLk(); if (edit) { edit.cancel(); edit = null; } kb = null; E.S.open = false; render(); }
   return { E: E, render: render, close: close };
 }
 
 async function open() {
   if (!on()) return false;
-  if (!document.querySelector('link[data-wn5-loads-font]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = FONT; l.setAttribute('data-wn5-loads-font', '1'); document.head.appendChild(l); }
-  if (!ctl) ctl = mount();
-  const E = ctl.E, ad = adapter();
-  let data = null, why = '';
-  if (!ad) why = NOT_CONNECTED;
-  else { try { data = await ad.load(); } catch (err) { console.error('[WN5Loads] load', err); why = 'Τα φορτία δεν φόρτωσαν. Δοκίμασε ξανά σε λίγο.'; } }
-  E.load(data || { kind: 'A', today: todayIso(), orders: [] });
-  if (why) E.say(why);
-  E.S.open = true; ctl.render();
+  try {
+    if (!document.querySelector('link[data-wn5-loads-font]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = FONT; l.setAttribute('data-wn5-loads-font', '1'); document.head.appendChild(l); }
+    if (!ctl) ctl = mount();
+    const E = ctl.E, ad = adapter();
+    let data = null, why = '';
+    if (!ad) why = NOT_CONNECTED;
+    else { try { data = await ad.load(); } catch (err) { console.error('[WN5Loads] load', err); why = 'Τα φορτία δεν φόρτωσαν. Δοκίμασε ξανά σε λίγο.'; } }
+    E.load(data || { kind: 'A', today: todayIso(), orders: [] });
+    if (why) E.say(why);
+    E.S.open = true; ctl.render();
+  } catch (err) {
+    // the door is an inline onclick: a throw here would be an unhandled rejection, seen by nobody (principle 1)
+    console.error('[WN5Loads] open', err);
+    if (typeof toast === 'function') toast('Τα φορτία δεν άνοιξαν. Δοκίμασε ξανά σε λίγο.', 'error');
+    return false;
+  }
   return true;
 }
 function close() { if (ctl) ctl.close(); }

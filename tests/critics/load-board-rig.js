@@ -71,7 +71,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
   await page.mouse.move(c.x + 40, c.y + 20, { steps: 4 }); await page.mouse.move(d.x + d.width / 2, d.y + d.height - 10, { steps: 12 }); await page.mouse.up();
   await page.waitForTimeout(500);
   s = await st();
-  ok(s.moves === 1 && /δεν/i.test(s.msg + await page.evaluate(() => WN5Loads.board.ui.alerts.join(' '))), 'a refused write goes back and the board says it');
+  ok(s.moves === 1 && /Δεν γράφτηκε/.test(s.msg + await page.evaluate(() => WN5Loads.board.ui.alerts.join(' '))), 'a refused write goes back and the board says it');
   await page.screenshot({ path: path.join(OUT, 'built-4-refused.png') });
   // keys: Ctrl+Z inside the sheet undoes, and the page behind never hears it
   await page.keyboard.press('Control+z'); await page.waitForTimeout(300);
