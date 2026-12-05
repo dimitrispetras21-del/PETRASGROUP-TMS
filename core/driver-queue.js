@@ -79,14 +79,23 @@ function latestByDriver(rts) {
   return m;
 }
 
-// The return = the legs with the highest seq; with several orders on it, the
-// one that loads last decides when the truck is back.
-function returnDates(rt, ordersById) {
-  const legs = (rt.ct_rt_legs || []).filter((l) => l && l.order_id != null);
-  if (!legs.length) return null;
+// The return = the IMPORT legs with the highest seq; with several orders on it,
+// the one that loads last decides when the truck is back. Only IMPORT counts: a trip
+// whose return is not entered yet has just its export, and taking that as the return
+// showed the driver free on the day he unloads in Europe (owner 5/12, W50).
+function returnLegs(rt) {
+  const legs = ((rt && rt.ct_rt_legs) || []).filter((l) => l && l.order_id != null
+    && String(l.direction || '').toUpperCase() === 'IMPORT');
+  if (!legs.length) return [];
   const top = Math.max(...legs.map((l) => Number(l.seq) || 0));
+  return legs.filter((x) => (Number(x.seq) || 0) === top);
+}
+
+function returnDates(rt, ordersById) {
+  const legs = returnLegs(rt);
+  if (!legs.length) return null;
   let best = null;
-  for (const l of legs.filter((x) => (Number(x.seq) || 0) === top)) {
+  for (const l of legs) {
     const f = fieldsOf((ordersById || {})[l.order_id]);
     const c = { load: ymd(f['Loading DateTime']), del: ymd(f['Delivery DateTime']),
       vs: f['Veroia Switch'] ? ymd(f['VS CD Date']) : null, order_id: l.order_id };
@@ -149,6 +158,6 @@ function build({ week, rtsPrev, rtsPrev2, ordersById, drivers, trucks, trailers,
     counts: { total: rows.length + statusRows.length, free: rows.filter((r) => !r.assigned).length } };
 }
 
-const DriverQueue = Object.freeze({ backDay, availableFrom, dayLabel, build });
+const DriverQueue = Object.freeze({ backDay, availableFrom, dayLabel, returnLegs, build });
 if (typeof module !== 'undefined') module.exports = DriverQueue; else window.DriverQueue = DriverQueue;
 })();

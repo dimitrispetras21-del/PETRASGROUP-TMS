@@ -55,7 +55,7 @@ const _noAcc = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 const WARN_TEXT = {
   no_dates: 'Η επιστροφή δεν έχει ημέρα φόρτωσης ή παράδοσης — έλεγξε την παραγγελία',
-  no_return: 'Το δρομολόγιο δεν έχει σκέλος επιστροφής',
+  no_return: 'Δεν έχει περαστεί επιστροφή — δεν ξέρουμε πότε γυρίζει. Κλικ στη διαθεσιμότητα για να ορίσεις μέρα',
   vs_far: 'Ημερομηνία Βέροιας πάνω από 6 μέρες μετά τη φόρτωση — έλεγξε την παραγγελία',
 };
 
@@ -129,11 +129,9 @@ async function load() {
     S.rtsPrev = all.filter((r) => inR(r, mid, to));
     S.rtsPrev2 = all.filter((r) => inR(r, from, _add(mid, -1)));
     S.lk = lk || {};
-    // Only the return legs (highest seq) decide when a truck is back (core/driver-queue.js returnDates).
-    const lastLegs = (r) => { const ls = (r.ct_rt_legs || []).filter((l) => l && l.order_id != null);
-      const top = Math.max(...ls.map((l) => Number(l.seq) || 0)); return ls.filter((l) => (Number(l.seq) || 0) === top); };
+    // Only the return legs decide when a truck is back; the core picks them, one rule for both.
     const ids = [...new Set(S.rtsPrev.concat(S.rtsPrev2).filter((r) => r.scope === 'INTL')
-      .flatMap((r) => lastLegs(r).map((l) => Number(l.order_id)).filter(Boolean)))];
+      .flatMap((r) => DQ().returnLegs(r).map((l) => Number(l.order_id)).filter(Boolean)))];
     const [orders, avail] = await Promise.all([_readOrders(ids), _readAvail(ws)]);
     if (seq !== S.seq) return;
     S.ordersById = orders; S.avail = avail;

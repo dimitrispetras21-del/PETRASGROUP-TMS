@@ -181,3 +181,23 @@ test('assigned: an export of his CANCELLED last-week trip, given to him again, i
   a.assignedThisWeek = { 1: [{ text: 'again', orderNo: 905 }] };
   assert.strictEqual(DQ.build(a).rows.find((x) => x.driver_id === 1).assigned.text, 'again');
 });
+
+// Owner 5/12 (W50): a trip with only its export entered has no return yet. Taking the export as the return
+// showed the driver free on the day he unloads in Europe; the row goes last with «!» (spec), never with a day.
+test('export-only trip has no return: no day, warned, last', () => {
+  const DQ = require('../core/driver-queue.js');
+  const assert = require('node:assert');
+  const rt = (id, drv, legs) => ({ id, scope: 'INTL', status: 'planned', driver_id: drv, date_start: '2026-11-30', ct_rt_legs: legs });
+  const orders = {
+    878: { fields: { 'Loading DateTime': '2026-12-04', 'Delivery DateTime': '2026-12-08', 'Veroia Switch': true, 'VS CD Date': '2026-12-06' } },
+    2: { fields: { 'Loading DateTime': '2026-12-07', 'Delivery DateTime': '2026-12-09' } },
+  };
+  const res = DQ.build({ week: '2026-12-05', ordersById: orders, rtsPrev: [
+    rt(608, 1, [{ direction: 'EXPORT', order_id: 878, seq: 1 }]),
+    rt(11, 2, [{ direction: 'EXPORT', order_id: 9, seq: 1 }, { direction: 'IMPORT', order_id: 2, seq: 2 }]),
+  ] });
+  assert.deepStrictEqual(res.rows.map((r) => r.driver_id), [2, 1]);
+  assert.strictEqual(res.rows[1].warn, 'no_return');
+  assert.deepStrictEqual(res.rows[1].available, { from: null, to: null });
+  assert.deepStrictEqual(DQ.returnLegs(rt(608, 1, [{ direction: 'EXPORT', order_id: 878, seq: 1 }])), []);
+});
