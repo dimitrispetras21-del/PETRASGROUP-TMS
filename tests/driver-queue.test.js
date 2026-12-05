@@ -201,3 +201,12 @@ test('export-only trip has no return: no day, warned, last', () => {
   assert.deepStrictEqual(res.rows[1].available, { from: null, to: null });
   assert.deepStrictEqual(DQ.returnLegs(rt(608, 1, [{ direction: 'EXPORT', order_id: 878, seq: 1 }])), []);
 });
+
+// Review 5/12: an export after the import ends the trip abroad; the earlier import is not the return.
+test('export after import: no return', () => {
+  const DQ = require('../core/driver-queue.js');
+  const legs = [{ direction: 'IMPORT', order_id: 1, seq: 1 }, { direction: 'EXPORT', order_id: 2, seq: 2 }];
+  require('node:assert').deepStrictEqual(DQ.returnLegs({ ct_rt_legs: legs }), []);
+  const ok = [{ direction: 'EXPORT', order_id: 2, seq: 1 }, { direction: 'IMPORT', order_id: 1, seq: 2 }, { direction: 'IMPORT', order_id: 3, seq: 2 }];
+  require('node:assert').deepStrictEqual(DQ.returnLegs({ ct_rt_legs: ok }).map((l) => l.order_id), [1, 3]);
+});

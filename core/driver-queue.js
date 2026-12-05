@@ -82,13 +82,13 @@ function latestByDriver(rts) {
 // The return = the IMPORT legs with the highest seq; with several orders on it,
 // the one that loads last decides when the truck is back. Only IMPORT counts: a trip
 // whose return is not entered yet has just its export, and taking that as the return
-// showed the driver free on the day he unloads in Europe (owner 5/12, W50).
+// showed the driver free on the day he unloads in Europe (owner 5/12, W50). The same when an
+// export comes after the import: the truck ends abroad, so the earlier import is not his return.
 function returnLegs(rt) {
-  const legs = ((rt && rt.ct_rt_legs) || []).filter((l) => l && l.order_id != null
-    && String(l.direction || '').toUpperCase() === 'IMPORT');
+  const legs = ((rt && rt.ct_rt_legs) || []).filter((l) => l && l.order_id != null);
   if (!legs.length) return [];
   const top = Math.max(...legs.map((l) => Number(l.seq) || 0));
-  return legs.filter((x) => (Number(x.seq) || 0) === top);
+  return legs.filter((x) => (Number(x.seq) || 0) === top && String(x.direction || '').toUpperCase() === 'IMPORT');
 }
 
 function returnDates(rt, ordersById) {
