@@ -7,7 +7,7 @@
 //   - Offline banner via postMessage to all clients
 // ═══════════════════════════════════════════════════════════
 
-const SW_VERSION = '1796120000';
+const SW_VERSION = '1796130000';
 
 // Το vendor/leaflet/* ΔΕΝ μπαίνει στο APP_SHELL επίτηδες: το pre-cache στο
 // install θα κατέβαζε 228 KB σε κάθε χρήστη, ακυρώνοντας το lazy loading της
@@ -56,6 +56,7 @@ const APP_SHELL = [
   '/PETRASGROUP-TMS/core/week-paper.js',
   '/PETRASGROUP-TMS/core/wi4-presence.js',
   '/PETRASGROUP-TMS/core/wn5-logic.js',
+  '/PETRASGROUP-TMS/core/load-board.js',
   '/PETRASGROUP-TMS/core/wn5-labels.js',
   '/PETRASGROUP-TMS/core/plan-ids.js',
   '/PETRASGROUP-TMS/core/ai-chat.js',
@@ -77,6 +78,7 @@ const APP_SHELL = [
   '/PETRASGROUP-TMS/modules/wn5_handover.js',
   '/PETRASGROUP-TMS/modules/wn5_edit.js',
   '/PETRASGROUP-TMS/modules/wn5_road.js',
+  '/PETRASGROUP-TMS/modules/wn5_loads.js',
   '/PETRASGROUP-TMS/modules/daily_ramp.js',
   '/PETRASGROUP-TMS/modules/daily_ops.js',
   '/PETRASGROUP-TMS/modules/orders_intl.js',

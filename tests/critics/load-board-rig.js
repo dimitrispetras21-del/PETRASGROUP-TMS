@@ -1,0 +1,94 @@
+// Rig — national load board, wave 1 (BUILD-PROPOSAL.md): the sheet of modules/wn5_loads.js in a real browser, the flag open,
+// with an in-memory «base» (the fixture adapter), next to the approved prototype. It writes the asked↔built pictures to
+// docs/national-v5/load-board-2026-11-29/wave1/ and checks, on the screen, what the prototype's own fuzz checks: the tabs, the
+// lines on the left and their numbers, the loads on the right and their totals, a refused write going back, the keys staying
+// in the sheet. No server, no base, no Worker: the scripts are loaded from the files.
+// Run from the MAIN repo root (Playwright lives there): node <worktree>/tests/critics/load-board-rig.js
+const { chromium } = require('playwright');
+const path = require('path');
+const ROOT = path.resolve(__dirname, '..', '..');
+const DIR = path.join(ROOT, 'docs/national-v5/load-board-2026-11-29');
+const OUT = path.join(DIR, 'wave1');
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ ' + m); } };
+
+(async () => {
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const errs = [];
+  // ── asked: the prototype, scenario W ──
+  const proto = await ctx.newPage();
+  await proto.goto('file://' + path.join(DIR, 'prototype.html'));
+  await proto.waitForTimeout(600);
+  await proto.screenshot({ path: path.join(OUT, 'asked-1-open.png') });
+  // ── built: the module, flag open, the fixture base ──
+  const page = await ctx.newPage();
+  page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+  page.on('pageerror', (e) => errs.push(String(e)));
+  await page.setContent('<!doctype html><html lang="el"><head><meta charset="utf-8"></head><body style="margin:0;background:#F4F6F9;font-family:system-ui">'
+    + '<div id="weekly" style="padding:24px">Εβδομαδιαίο Εθνικών (υποκατάστατο)</div></body></html>');
+  await page.addScriptTag({ content: "var FEATURES = { WN_LOADS: true }; function featureOn(n) { return FEATURES[n] === true; } var WN5L = { CAP: 33 };" });
+  await page.addScriptTag({ path: path.join(ROOT, 'core/load-board.js') });
+  await page.addScriptTag({ path: path.join(ROOT, 'tests/fixtures/load-board-scenarios.js') });
+  await page.addScriptTag({ path: path.join(ROOT, 'modules/wn5_loads.js') });
+  await page.addScriptTag({ content: `
+    window.__writes = []; window.__failNext = false;
+    window.__LB_ADAPTER = {
+      load: async () => JSON.parse(JSON.stringify(LB_SCENARIOS.SCENARIOS.W)),
+      write: (p, done) => { const f = window.__failNext; window.__failNext = false; window.__writes.push(p); setTimeout(() => done(!f), 140); } };
+    window.__keysBehind = 0; document.addEventListener('keydown', () => { window.__keysBehind++; });` });
+  ok(await page.evaluate(() => WN5Loads.doorHTML().includes('WN5Loads.open()')), 'the door on the Weekly opens the sheet');
+  await page.evaluate(() => WN5Loads.open());
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: path.join(OUT, 'built-1-open.png') });
+  const host = page.locator('#wn5-loads');
+  const st = () => page.evaluate(() => { const B = WN5Loads.board, R = document.getElementById('wn5-loads').shadowRoot;
+    const waits = (k) => B.S.orders.reduce((t, o) => t + (o.kind === k && o.sent && !o.del ? o.ships.reduce((u, s) => u + Math.max(0, B.rest(s.id)), 0) : 0), 0);
+    return { tabA: +R.querySelector('[data-kind="A"] b').textContent, tabK: +R.querySelector('[data-kind="K"] b').textContent, wA: waits('A'), wK: waits('K'),
+      left: R.querySelectorAll('#left .row').length, frames: R.querySelectorAll('#right .frame[data-frame]').length, sFrames: B.S.frames.filter((f) => f.kind === B.S.kind).length,
+      bad: !!R.querySelector('.bad'), msg: (R.querySelector('#msg') || {}).textContent || '', moves: B.ui.moves, open: !document.getElementById('wn5-loads').hidden }; });
+  let s = await st();
+  ok(s.open, 'the sheet is open over the page');
+  ok(s.tabA === s.wA && s.tabK === s.wK, 'the tabs say what waits (Άνοδος ' + s.tabA + ', Κάθοδος ' + s.tabK + ')');
+  ok(s.left > 0 && !s.bad, 'the left has its lines (' + s.left + ') and the pallets agree');
+  // a real drag: the first line on the left onto the «+» of its day
+  const row = host.locator('#left .row[data-ship]').first();
+  const slot = host.locator('#right [data-slot]').first();
+  const a = await row.boundingBox(), b = await slot.boundingBox();
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await page.mouse.down();
+  await page.mouse.move(a.x + 40, a.y + 20, { steps: 4 }); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
+  await page.screenshot({ path: path.join(OUT, 'built-2-carry.png') });
+  await page.mouse.up(); await page.waitForTimeout(400);
+  s = await st();
+  ok(s.frames === 1 && s.sFrames === 1 && s.moves === 1, 'a drag onto a day makes one load, one move (loads ' + s.frames + ', moves ' + s.moves + ')');
+  ok(await page.evaluate(() => window.__writes.length) === 1, 'the move went to the base once');
+  await page.screenshot({ path: path.join(OUT, 'built-3-one-load.png') });
+  // the base says no: the act goes back and it is said
+  await page.evaluate(() => { window.__failNext = true; });
+  const row2 = host.locator('#left .row[data-ship]:not(.done)').first(), fr = host.locator('#right .frame[data-frame]').first();
+  const c = await row2.boundingBox(), d = await fr.boundingBox();
+  await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2); await page.mouse.down();
+  await page.mouse.move(c.x + 40, c.y + 20, { steps: 4 }); await page.mouse.move(d.x + d.width / 2, d.y + d.height - 10, { steps: 12 }); await page.mouse.up();
+  await page.waitForTimeout(500);
+  s = await st();
+  ok(s.moves === 1 && /δεν/i.test(s.msg + await page.evaluate(() => WN5Loads.board.ui.alerts.join(' '))), 'a refused write goes back and the board says it');
+  await page.screenshot({ path: path.join(OUT, 'built-4-refused.png') });
+  // keys: Ctrl+Z inside the sheet undoes, and the page behind never hears it
+  await page.keyboard.press('Control+z'); await page.waitForTimeout(300);
+  s = await st();
+  ok(s.moves === 0 && s.frames === 0, 'Ctrl+Z takes the load back');
+  ok(await page.evaluate(() => window.__keysBehind) === 0, 'the Weekly behind does not hear the keys of the sheet');
+  // close
+  await host.locator('[data-close]').click(); await page.waitForTimeout(200);
+  ok(!(await st()).open, 'the × closes the sheet');
+  // without a base: honest
+  await page.evaluate(() => { window.__LB_ADAPTER = null; return WN5Loads.open(); }); await page.waitForTimeout(300);
+  ok(/δεν είναι ακόμη συνδεδεμένος/.test((await st()).msg), 'without a base the sheet says it is not connected');
+  await page.screenshot({ path: path.join(OUT, 'built-5-not-connected.png') });
+  // the flag closed: no door, open() does nothing
+  ok(await page.evaluate(async () => { FEATURES.WN_LOADS = false; WN5Loads.close(); return !WN5Loads.on() && (await WN5Loads.open()) === false; }), 'flag closed: WN5Loads.on() is false and open() does nothing');
+  ok(errs.length === 0, 'no error in the console' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
+  await browser.close();
+  console.log('\n' + pass + ' passed, ' + fail + ' failed');
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

@@ -421,9 +421,11 @@ const PERMS = {
 // change by a person the board showed; another person's change since then is refused (rt_changed), never overwritten
 // in silence. 110 EXECUTED 8/11 by the owner (verify md5_ok / worker_exec / takes_key): on. Back to false BEFORE a
 // 110 rollback (a base without 110 refuses the key, bad_input).
+// WN_LOADS (BUILD-PROPOSAL wave 1, docs/national-v5/load-board-2026-11-29): the national load board, a sheet over the
+// Weekly National v5. false until wave 2 connects it to the base; true / 'pilot' only on the owner's word.
 // INTL_GROUP_FORM (owner 15/11): the one international form for a single load and a groupage, with the side panel of
 // loading / delivery order (modules/orders_intl_group.js). false = the form of 8/11 alone, as before (rollback).
-const FEATURES = { INTL_GROUP_FORM: true, ORDER_SPLIT: true, GROUP_TILES: true, STOCK_LOTS: true, WI_V2: 'on', WI_PRESENCE: false, WN_V5: 'on', WN_ROAD: 'pilot', WN_COMPOSE: 'pilot', WN_EXPECT: true };
+const FEATURES = { INTL_GROUP_FORM: true, ORDER_SPLIT: true, GROUP_TILES: true, STOCK_LOTS: true, WI_V2: 'on', WI_PRESENCE: false, WN_V5: 'on', WN_ROAD: 'pilot', WN_COMPOSE: 'pilot', WN_EXPECT: true, WN_LOADS: false };
 // Pilot usernames for FEATURES.WI_V2 === 'pilot' (PLAN §2.1). Empty = nobody.
 const WI_V2_USERS = [];
 // Pilot usernames for FEATURES.WN_V5 === 'pilot' (Ε-1): only a name the owner gives. Empty = nobody.

@@ -25,6 +25,9 @@ const V5 = [
   // «Σύνθεση φορτίων» (owner 2/11, shared drafts 102): after the modules it calls at run time
   { file: 'modules/wn5_compose.js', globals: ['WN5Compose'], after: 'modules/wn5_edit.js' },
   { file: 'core/plan-ids.js', globals: ['PlanIds'], after: 'core/wn5-labels.js' },
+  // the national load board (BUILD-PROPOSAL wave 1, behind FEATURES.WN_LOADS): the engine, then the sheet
+  { file: 'core/load-board.js', globals: ['LoadBoard'], after: 'core/plan-ids.js' },
+  { file: 'modules/wn5_loads.js', globals: ['WN5Loads'], after: 'modules/wn5_road.js' },
 ];
 
 function loadV5() {
