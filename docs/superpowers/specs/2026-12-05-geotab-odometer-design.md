@@ -105,7 +105,7 @@ Worker παραγωγής (μόνο ανάγνωση της v_truck_odometer) �
 
 ### `v_truck_odometer`: ο «τρέχων» χιλιομετρητής (το μόνο που διαβάζουν οι οθόνες)
 
-Μία γραμμή ανά φορτηγό: η πιο πρόσφατη (`read_at` desc) από το `truck_odometer_readings`, με `truck_id`, `odometer_km`,
+Μία γραμμή ανά φορτηγό: η πιο πρόσφατη γραμμή (`checked_at` desc, μετά `read_at` desc) από το `truck_odometer_readings`, με `truck_id`, `odometer_km`,
 `read_at`, `checked_at`, `source`, `decreased` και `checked_age_hours` (από το `checked_at`).
 
 ### `maint_plan`: φεύγει το δεύτερο αντίγραφο
