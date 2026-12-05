@@ -158,7 +158,8 @@ function _assigned() {
     const text = rec && typeof PlainRef !== 'undefined' ? PlainRef.orderOf(rec) : '';
     // A list per driver: his own W−1 export can sit here too, and the build keeps only a new one.
     const orderNo = rec && rec.fields ? Number(rec.fields['Order No']) || null : null;
-    (out[d.id] = out[d.id] || []).push({ text: text || 'εξαγωγή αυτής της εβδομάδας', rowOid: rec ? rec.id : null, orderNo });
+    (out[d.id] = out[d.id] || []).push({ text: text || 'εξαγωγή αυτής της εβδομάδας', rowOid: rec ? rec.id : null, orderNo,
+      day: rec && rec.fields ? _ymd(rec.fields['Loading DateTime']) : null });
   }
   return out;
 }
@@ -200,6 +201,8 @@ const _range = (v) => (v && v.from ? (v.to && v.to !== v.from ? _noAcc(DQ().dayL
 const _rangeDm = (v) => (v && v.from ? (v.to && v.to !== v.from ? `${_dm(v.from)}–${_dm(v.to)}` : _dm(v.from)) : '');
 const _when = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? `${PlainRef.day(_ymd(iso))} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : ''; };
 function _routeTxt(r) {
+  // An assigned driver: where he goes now matters more than how he came back (owner 5/12: visible at first sight).
+  if (r.assigned) return '✓ ' + (r.assigned.day ? DQ().dayLabel(r.assigned.day, { short: true }) + ' ' + _dm(r.assigned.day) : 'ανατέθηκε');
   if (r.fromPrev2) return 'από W' + _weekNo(_add(S.ws, -14));
   if (!r.loadDate) return '—';
   return `${DQ().dayLabel(r.loadDate, { short: true })} → ${DQ().dayLabel(r.back, { short: true }) || '?'}`;
@@ -234,7 +237,7 @@ function _rowHTML(r, i) {
   const bang = r.warn && !r.manual ? ` <span class="wi4dq-bang" title="${_esc(WARN_TEXT[r.warn])}">!</span>` : '';
   const plates = [(r.truck || {}).license_plate, (r.trailer || {}).license_plate].filter(Boolean).join('/');
   return `<tr class="${done ? 'done' : 'd'}" data-dq="${r.driver_id}"${done ? '' : ' draggable="true"'} title="${_esc(_rowTitle(r))}">` +
-    `<td class="aa">${done ? '' : GRIP}${i + 1}</td><td class="nm">${_esc(_surname(r.driver))}${bang}</td><td class="rt">${_esc(_routeTxt(r))}</td>` +
+    `<td class="aa">${done ? '' : GRIP}${i + 1}</td><td class="nm">${_esc(_surname(r.driver))}${bang}</td><td class="rt${done ? ' asg' : ''}">${_esc(_routeTxt(r))}</td>` +
     `${_availTD(r)}<td class="pl">${_esc(plates)}</td></tr>`;
 }
 function _panelHTML() {
@@ -243,7 +246,7 @@ function _panelHTML() {
   // One title line (owner 5/12, «look like the Weekly»): the how-to lives in the «!» tooltip, not on screen.
   const help = `Επιστροφές W${wk} · σύρε όνομα στη στήλη ΑΝΑΘΕΣΗ. Ιδιόκτητος στόλος, με τη σειρά που γίνονται διαθέσιμοι. «Φορτ. → Γυρ.» = μέρα που φορτώνει την επιστροφή → μέρα που φτάνει πίσω· Διαθεσιμότητα = γύρισμα + 2 μέρες. Κλικ στη διαθεσιμότητα για αλλαγή: μέρα ή κείμενο (π.χ. ΕΛΛΑΔΑ). Όποιος έχει κείμενο πάει στο κόκκινο κάτω.`;
   const head = `<div class="wi4dq-h"><span class="t">ΣΕΙΡΑ ΟΔΗΓΩΝ</span>` +
-    (S.res ? `<span class="n"><span class="c">${S.res.counts.total}</span> · <em>${S.res.counts.free} ελεύθεροι</em></span><span class="wk">επιστροφές W${wk}</span><span class="wi4dq-bang info" title="${_esc(help)}">!</span>` : '') +
+    (S.res ? `<span class="n"><em>${S.res.counts.free} ελεύθεροι</em>${S.res.counts.total > S.res.counts.free ? `<span class="g">${S.res.counts.total - S.res.counts.free} ανατέθηκαν</span>` : ''}</span><span class="wk">επιστροφές W${wk}</span><span class="wi4dq-bang info" title="${_esc(help)}">!</span>` : '') +
     '<button type="button" class="x" data-dq-close title="Κλείσιμο (Esc)" aria-label="Κλείσιμο">×</button></div>';
   if (S.st === 'loading' || S.st === 'idle') return head + '<div class="wi4dq-msg">Φόρτωση δρομολογίων…</div>';
   if (S.st === 'err') return head + `<div class="wi4dq-msg bad" role="alert">Η σειρά δεν φόρτωσε — δεν σημαίνει ότι δεν υπάρχουν οδηγοί. <button type="button" class="wi4-link" data-dq-retry>↻ Ξαναδοκίμασε</button></div>`;
