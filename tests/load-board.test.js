@@ -1,0 +1,145 @@
+// core/load-board.js held to the prototype's own rules (docs/national-v5/load-board-2026-11-29/prototype-fuzz.js), without a browser:
+// a few acts by hand, then a seeded random driver that checks the invariants after every step. The screen-side checks of the prototype
+// fuzz (what the DOM says) belong to the rig of modules/wn5_loads.js; here only the state.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const LoadBoard = require('../core/load-board.js');
+const { SCENARIOS, TRUCKS } = require('./fixtures/load-board-scenarios.js');
+
+// a base that answers later, on demand: done(true) unless failNext was set
+function board(sc) {
+  const q = []; let failNext = false, errors = [];
+  const lb = LoadBoard.create({ write(p, done) { const f = failNext; failNext = false; q.push(() => done(!f)); }, error(e) { errors.push(e); } });
+  lb.load(SCENARIOS[sc]);
+  return { lb, land() { q.splice(0).forEach((fn) => fn()); }, fail() { failNext = true; }, errors };
+}
+const ships = (lb) => lb.S.orders.flatMap((o) => o.ships.map((s) => ({ o, s })));
+const same = (x, y) => JSON.stringify(Object.entries(x).sort()) === JSON.stringify(Object.entries(y).sort());
+
+test('load: the scenario arrives whole, nothing placed, nothing in the history', () => {
+  const { lb } = board('W');
+  assert.equal(lb.S.orders.length, 15);
+  assert.equal(lb.S.frames.length, 0);
+  assert.equal(lb.ui.undo.length, 0);
+  assert.deepEqual(lb.check(), []);
+  assert.equal(lb.S.orders.filter((o) => !o.sent).length, 3);
+});
+
+test('put → undo → redo returns the same board; the counter follows the history', () => {
+  const { lb, land } = board('A');
+  const id = ships(lb).find(({ o }) => o.kind === 'A').s.id, n = lb.find(id).s.n;
+  const m0 = lb.mine();
+  assert.equal(lb.put([id], { day: lb.S.orders[0].day }), true); land();
+  assert.equal(lb.rest(id), 0); assert.equal(lb.placed(id), n);
+  const m1 = lb.mine();
+  lb.undo(); assert.ok(same(m0, lb.mine())); assert.equal(lb.ui.moves, 0);
+  lb.redo(); assert.ok(same(m1, lb.mine())); assert.equal(lb.ui.moves, 1);
+});
+
+test('a write the base refused takes back that act, and only that act', () => {
+  const { lb, land, fail } = board('A');
+  const [a, b] = ships(lb).map(({ s }) => s.id);
+  const day = lb.S.orders[0].day;
+  lb.put([a], { day }); land();
+  fail(); lb.put([b], { day }); land();
+  assert.equal(lb.rest(a), 0, 'the first act stays');
+  assert.equal(lb.rest(b), lb.find(b).s.n, 'the refused act went back');
+  assert.equal(lb.ui.moves, lb.ui.undo.length);
+});
+
+test('the two kinds never mix in one load', () => {
+  const { lb, land } = board('W');
+  const a = ships(lb).find(({ o }) => o.kind === 'A' && o.sent).s.id, k = ships(lb).find(({ o }) => o.kind === 'K' && o.sent).s.id;
+  lb.put([a], { day: '2026-11-25' }); land();
+  const f = lb.S.frames[0], m = lb.mine();
+  assert.equal(lb.put([k], { frame: f.id }), false);
+  assert.ok(same(m, lb.mine()));
+});
+
+test('hours: only what hourOf reads is written', () => {
+  for (const [v, want] of [['8', '08:00'], ['830', '08:30'], ['8.30', '08:30'], ['6-9', '06:00–09:00'], ['', ''], ['x', null], ['25', null], ['8:99', null], ['8-9-10', null]]) assert.equal(LoadBoard.hourOf(v), want, v);
+});
+
+test('a truck from the Weekly and a deleted order never change his own work', () => {
+  const { lb, land } = board('A');
+  const id = ships(lb)[0].s.id; lb.put([id], { day: lb.S.orders[0].day }); land();
+  const fid = lb.extTruck(null, TRUCKS[0]); assert.ok(fid); assert.deepEqual(lb.frame(fid).truck, TRUCKS[0]);
+  const m = lb.mine(); lb.extDelete(lb.S.orders[1].id); assert.ok(same(m, lb.mine()));
+});
+
+// ── the seeded random driver ─────────────────────────────────────────────────────────────────────────────────────────
+function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
+
+function run(seed, STEPS) {
+  const rnd = rng(seed * 7919 + 13), int = (n) => Math.floor(rnd() * n), one = (a) => (a.length ? a[int(a.length)] : undefined);
+  const { lb, land, fail } = board(['W', 'B', 'A'][seed % 3]);
+  const S = () => lb.S;
+  const out = { n: {}, was: {}, truck: {}, order: {}, del: {} };
+  ships(lb).forEach(({ s }) => { out.n[s.id] = s.n; out.was[s.id] = 0; }); S().orders.forEach((o) => { out.order[o.id] = 1; });
+  const T0 = Object.fromEntries(Object.entries(lb.mine()).filter(([k]) => k[0] === 'T'));
+  let tc = 0;
+  const days = () => { const d = new Set(S().orders.map((o) => o.day)); S().frames.forEach((f) => d.add(f.day)); return [...d]; };
+  const fr = (kind) => S().frames.filter((f) => f.kind === kind), other = () => (S().kind === 'A' ? 'K' : 'A');
+  const waiting = (kind) => ships(lb).filter(({ o, s }) => o.kind === kind && o.sent && lb.rest(s.id) > 0).map(({ s }) => s.id);
+  function verify(where) {
+    const bad = lb.check(); if (bad.length) return where + ': check ' + bad.join(',');
+    if (lb.ui.moves !== lb.ui.undo.length) return where + ': counter ' + lb.ui.moves + ' vs history ' + lb.ui.undo.length;
+    for (const { o, s } of ships(lb)) {
+      if (out.n[s.id] !== s.n || (out.was[s.id] || 0) !== s.was) return where + ': outside number changed on ' + s.id;
+      if (!out.order[o.id]) return where + ': an order nobody sent ' + o.id;
+      if (!!o.del !== !!out.del[o.id]) return where + ': deletion of ' + o.id + ' changed by itself';
+    }
+    if (S().orders.length !== Object.keys(out.order).length) return where + ': an order from outside is gone';
+    for (const id of Object.keys(out.truck)) { const f = S().frames.find((x) => x.id === id); if (!f || !f.truck) return where + ': a truck vanished ' + id; }
+    for (const f of S().frames) { if (f.truck && !out.truck[f.id]) return where + ': a truck nobody gave ' + f.id; if (!f.items.length && !f.truck) return where + ': empty load without truck ' + f.id; }
+    return '';
+  }
+  let err = verify('start');
+  for (let step = 1; step <= STEPS && !err; step++) {
+    const k = S().kind, w = waiting(k), fs = fr(k), p = rnd() * 100, m0 = lb.mine(), o0 = lb.overs(); let op = '', res, fresh = true;
+    const anyItem = () => { const f = one(fs.filter((x) => x.items.length)); if (!f) return null; const it = one(f.items); return { f, it, key: it.free ? it.key : it.ship }; };
+    const tgt = () => { if (fs.length && rnd() < 0.65) { const f = one(fs), t = { frame: f.id }; if (rnd() < 0.3) t.at = int(f.items.length + 1); if (rnd() < 0.2) t.fit = true; else if (rnd() < 0.2) t.head = true; return t; } return { day: one(days()) }; };
+    if (p < 26 && w.length) { const ids = []; for (let i = 0, n = 1 + int(3); i < n; i++) { const id = one(w); if (!ids.includes(id)) ids.push(id); } op = 'put'; res = lb.put(ids, tgt()); }
+    else if (p < 40 && fs.length) { const x = anyItem(); if (x) { const r = rnd(), t = r < 0.25 ? { left: true, del: rnd() < 0.5 } : r < 0.45 ? { frame: x.f.id, at: int(x.f.items.length + 1) } : tgt(); op = 'move'; res = lb.moveItem(x.f.id, x.key, t); } }
+    else if (p < 50 && fs.length) { const x = anyItem(); if (x) { const n = one([1, 2, 5, x.it.n - 1, x.it.n + 1, x.it.n + 40, 0, -2, 2.5]); op = 'qty'; res = lb.setQty(x.f.id, x.key, n); if ((n < 1 || n !== Math.round(n)) && res !== false) err = 'step ' + step + ': number ' + n + ' accepted'; if (res === true && same(m0, lb.mine())) res = 'said'; } }
+    else if (p < 54 && fs.length) { const f = one(fs); op = 'day'; res = lb.setDay(f.id, one(days())); }
+    else if (p < 55.5 && fs.length) { const f = one(fs); op = 'local'; res = lb.setLocal(f.id, !f.local); }
+    else if (p < 56.2 && fs.length) { const x = anyItem(); if (x) { const v = one(['8', '830', '14:15', '6-9', '7.30', '', 'x', '25', '8:99', '8-9-10']); op = 'hour'; res = lb.setHour(x.f.id, x.key, v); if (res === true && LoadBoard.hourOf(v) === null) err = 'step ' + step + ': «' + v + '» written as an hour'; } }
+    else if (p < 57 && fs.length) { const f = one(fs); op = 'free'; res = lb.addFree(f.id, one(['Free ' + step, 'Argos Pack']), 1 + int(9)); }
+    else if (p < 57.6) { op = 'typed'; res = lb.addFreeDay(one(days()), one(['Typed ' + step, 'Patra Market']), 1 + int(30)); }
+    else if (p < 58.8) { const x = one(fs.flatMap((f) => f.items.filter((it) => it.free).map((it) => ({ f, it })))); if (x) { const pool = rnd() < 0.75 ? waiting(k) : ships(lb).map(({ s }) => s.id), sid = one(pool); if (sid) { const q = lb.find(sid), r0 = lb.rest(sid), n0 = x.it.n; op = 'tie'; res = lb.linkFree(x.f.id, x.it.key, sid);
+        if (res === true && (q.o.kind !== x.f.kind || q.o.del || !q.o.sent || r0 <= 0)) err = 'step ' + step + ': tied to an order it must not be tied to'; if (res === true && lb.rest(sid) !== r0 - Math.min(n0, r0)) err = 'step ' + step + ': tying took the wrong amount'; } } }
+    else if (p < 59.4) { const x = one(fs.flatMap((f) => f.items.filter((it) => it.free).map((it) => ({ f, it })))); if (x) { const ref = one(['77' + (1000 + step), 'NEW-' + step, 'x', '', S().orders[0].full]), n0 = x.it.n, pl = x.it.place; op = 'order'; const id = lb.orderFromFree(x.f.id, x.it.key, ref);
+        if (id) { const o = lb.order(id); if (!o || o.full !== ref || o.ships.length !== 1 || o.ships[0].n !== n0 || o.ships[0].place !== pl || lb.rest(o.ships[0].id) !== 0) err = 'step ' + step + ': the order made from a line is not that line'; else { out.order[id] = 1; out.n[o.ships[0].id] = n0; out.was[o.ships[0].id] = 0; T0['T:' + id] = '1'; } res = true; } else res = false; } }
+    else if (p < 61.5 && w.length) { op = 'gone'; res = lb.strike(one(w)); }
+    else if (p < 64) { const g = ships(lb).filter(({ o, s }) => o.kind === k && s.gone); if (g.length) { op = 'ungone'; res = lb.unstrike(one(g).s.id); } }
+    else if (p < 67) { const o = one(S().orders.filter((o) => !o.sent)); if (o) { op = 'send'; res = lb.send(o.id); } }
+    else if (p < 70) { const o = one(S().orders.filter((o) => o.sent)); if (o) { op = 'unsend'; res = lb.unsend(o.id); } }
+    else if (p < 72) { const ids = waiting(other()).slice(0, 1), f = one(fs); if (ids.length && f) { op = 'mix'; res = lb.put(ids, { frame: f.id }); if (res !== false) err = 'step ' + step + ': the two kinds were mixed'; } }
+    else if (p < 82) { op = 'undo'; fresh = false; lb.undo(); }
+    else if (p < 88) { op = 'redo'; fresh = false; lb.redo(); }
+    else if (p < 90) { op = 'tab'; fresh = false; S().kind = other(); lb.ui.sel = {}; }
+    else if (p < 94) { const x = one(ships(lb).filter(({ o }) => !o.del)), d = one([1, 2, 3, 4, -1, -2, -3, -6]); if (!x) continue; op = 'outside'; fresh = false; const n = Math.max(1, x.s.n + d);
+      if (n !== x.s.n) { out.was[x.s.id] = out.was[x.s.id] || x.s.n; out.n[x.s.id] = n; if (n === out.was[x.s.id]) out.was[x.s.id] = 0; } lb.extChange(d, x.s.id); }
+    else if (p < 96 && S().frames.length) { const f = one(S().frames); op = 'truck'; fresh = false; const id = lb.extTruck(f.id, TRUCKS[tc++ % TRUCKS.length]); if (id) out.truck[id] = 1; }
+    else if (p < 97) { op = 'arrive'; fresh = false; const id = lb.extArrive(); if (id) { out.order[id] = 1; lb.order(id).ships.forEach((s) => { out.n[s.id] = s.n; out.was[s.id] = 0; }); } }
+    else if (p < 97.3) { const o = one(S().orders.filter((o) => !o.del)); if (o) { op = 'delete'; fresh = false; const m = lb.mine(); lb.extDelete(o.id); out.del[o.id] = 1; if (!same(m, lb.mine())) err = 'step ' + step + ': an outside delete changed his work'; } }
+    else if (p < 98) { op = 'tomorrow'; fresh = false; lb.ui.today = LoadBoard.dAdd(lb.ui.today, 1); }
+    else { op = 'fail'; fresh = false; fail(); }
+    if (!op) continue;
+    if (!err && fresh) { if (res === false && !same(m0, lb.mine())) err = 'step ' + step + ' ' + op + ': a refused act changed the board';
+      const o1 = lb.overs(); for (const id in o1) if (o1[id] > (o0[id] || 0)) err = 'step ' + step + ' ' + op + ': put more of ' + id + ' into loads than the order has'; }
+    if (!err) err = verify('step ' + step + ' ' + op);
+    if (!err && rnd() < 0.3) { land(); err = verify('step ' + step + ' after the writes landed'); }
+    if (!err && rnd() < 0.08 && !lb.ui.pending.length && lb.ui.undo.length) { const m = lb.mine(), kind = S().kind; lb.undo(); lb.redo(); if (!same(m, lb.mine())) err = 'step ' + step + ': back and forward did not return the same board'; S().kind = kind; }
+  }
+  if (!err) { land(); err = verify('end'); }
+  if (!err) { const mEnd = lb.mine(); let n = 0; while (lb.ui.undo.length && n < 5000) { lb.undo(); n++; } err = verify('all back');
+    if (!err) for (const key of Object.keys(lb.mine())) { const v = lb.mine()[key]; if (key[0] === 'G') err = 'all back: «δεν υπάρχουν» still on ' + key; else if (key[0] === 'F' && (JSON.parse(v)[2].length || !out.truck[key.slice(2)])) err = 'all back: load ' + key + ' still holds something'; else if (key[0] === 'T' && v !== (T0[key] || '0')) err = 'all back: ' + key + ' not as it started'; }
+    if (!err) { for (let i = 0; i < n; i++) lb.redo(); err = verify('all forward'); if (!err && !same(mEnd, lb.mine())) err = 'all forward: not the board he had'; } }
+  return err;
+}
+
+test('seeded random driver: 60 runs × 300 steps keep every invariant', () => {
+  for (let seed = 1; seed <= 60; seed++) { const err = run(seed, 300); assert.equal(err, '', 'seed ' + seed + ': ' + err); }
+});

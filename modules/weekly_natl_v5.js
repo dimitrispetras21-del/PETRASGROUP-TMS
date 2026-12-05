@@ -811,6 +811,8 @@ function _boardHTML(m, known) {
     // Δ12 2069:10269 (fidelity T7 r1): the no-match words are a strip of their own under the band, not text inside it.
     + '<div id="wn5-snone" class="wn5-snone" role="status" hidden></div>'
     + (known && typeof WN5Hub !== 'undefined' && typeof WN5Hub.shelfHTML === 'function' ? WN5Hub.shelfHTML(m) : '')
+    // the national load board (BUILD-PROPOSAL wave 1): its door, only while FEATURES.WN_LOADS is open
+    + (known && typeof WN5Loads !== 'undefined' && WN5Loads.on() ? WN5Loads.doorHTML(m) : '')
     // Δ12 (empty / loading / error frames): no column heads over a board with no row — they head nothing.
     + (m.days.some((d) => d.rows.length) ? _colsHTML() : '')
     + `<div id="wn5-rows">${m.days.map((d) => _dayHTML(d, m, known, no)).join('')}</div>`
