@@ -3659,11 +3659,11 @@ const PLAN_RULE_TEXT = {
   piece_in_draft: "Το φορτίο είναι ήδη σε πρόχειρο — ανανέωσε τη σελίδα",
   // 121 — the national load board (owner 5/12). board_changed's detail = the point and when it was sent («out» = taken
   // back): the screen names who changed it from its own re-read, never from a code
-  // 122: the same code refuses a load another person changed, so the words name no order (the detail = its key)
+  // 123: the same code refuses a load another person changed, so the words name no order (the detail = its key)
   board_changed: "Κάτι άλλαξε στον πίνακα από άλλον — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε",
   board_in_use: "Η παραγγελία έχει ήδη φορτία ή σημάδια στον πίνακα — βγάλ' τα πρώτα και μετά πάρ' την πίσω",
   board_no_points: "Η παραγγελία δεν έχει σημεία για τα εθνικά — δεν μπαίνει στον πίνακα",
-  // 122 — the board's loads (owner 5/12). board_short: a load or «δεν υπάρχουν» asks for more pallets of a point than
+  // 123 — the board's loads (owner 5/12). board_short: a load or «δεν υπάρχουν» asks for more pallets of a point than
   // wait (the detail = point:missing); board_line: a line of the other side, of a point no longer live, or of an order
   // not sent to the board
   board_short: "Δεν περιμένουν τόσες παλέτες για αυτό το σημείο — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε",
@@ -6283,7 +6283,7 @@ var PLAN_PERMS = {
   // trip, and its delete is soft with a trace. Its realize is the act of
   // POST /plan/legs on the draft's pieces: resource legs, as /plan/legs.
   // loads / loads-send (121, the national load board, owner 5/12 E1): every role reads the board; only owner and
-  // dispatcher send a point to it (and, from 122, build and change its loads). Asked of the owner, not inferred from
+  // dispatcher send a point to it (and, from 123, build and change its loads). Asked of the owner, not inferred from
   // decision 41: the board is the dispatcher's tool.
   owner: { board: ["GET"], loads: ["GET"], "loads-send": ["POST"], "loads-apply": ["POST"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "rt-clear": ["POST"], delete: ["POST"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], "segment-remove": ["POST"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
   dispatcher: { board: ["GET"], loads: ["GET"], "loads-send": ["POST"], "loads-apply": ["POST"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "rt-clear": ["POST"], delete: ["POST"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], "segment-remove": ["POST"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
@@ -6472,10 +6472,10 @@ var PLAN_ROUTES = [
   // (expect: board_changed otherwise). No dry run: a send moves nothing. Deploy guard markers (worker-guard --lboard).
   { method: "GET", re: /^\/plan\/loads$/, resource: "loads", rpc: "plan_loads_read", read: planLoadsArgs, migration: "121" },
   { method: "POST", re: /^\/plan\/loads\/send$/, resource: "loads-send", rpc: "plan_board_send", migration: "121" },
-  // 122 — one act of the board's sheet (owner 5/12, wave 2b): {request_id, expect, set} per load and per «δεν
+  // 123 — one act of the board's sheet (owner 5/12, wave 2b): {request_id, expect, set} per load and per «δεν
   // υπάρχουν»; a stale screen is refused (board_changed) and nothing is written. Owner + dispatcher only (E1).
   // Deploy guard marker (worker-guard --lapply).
-  { method: "POST", re: /^\/plan\/loads\/apply$/, resource: "loads-apply", rpc: "plan_board_apply", migration: "122" }
+  { method: "POST", re: /^\/plan\/loads\/apply$/, resource: "loads-apply", rpc: "plan_board_apply", migration: "123" }
 ];
 // Reads: the query string → RPC args, or a 400 before any DB call.
 // The week is a TMS week: Saturday to Friday (TmsWeek), named by its Saturday.

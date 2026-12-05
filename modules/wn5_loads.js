@@ -314,7 +314,7 @@ async function readBase() {
   return toData(await planFetch('GET', '/plan/loads?from=' + from));
 }
 // one act = one write. «στον πίνακα» / «εκτός πίνακα» (T:<order>) go to /plan/loads/send (121); the loads (F:<frame>) and
-// «δεν υπάρχουν» (G:<point>) to /plan/loads/apply (122). Each carries what he saw (expect), so a change by someone else in
+// «δεν υπάρχουν» (G:<point>) to /plan/loads/apply (123). Each carries what he saw (expect), so a change by someone else in
 // the meantime is refused (board_changed), never overwritten. Whatever the answer, the board is read again at once: the
 // base, not the screen, is the truth.
 // writes reach the base one after another, in the order he made them: an undo made before its act was answered must not

@@ -52,7 +52,7 @@ const DRY_ROUTES = Object.freeze(['POST /plan/move', 'PATCH /plan/rt/:id', 'POST
   'POST /plan/rt/:id/handover', 'PATCH /plan/segments/:id', 'POST /plan/segments/:id/remove', 'POST /plan/transfer']);
 // The 072 / 072b / 077 / 099 / 102 RPCs whose key list holds request_id — held equal by the same test. 077 (F21): the
 // edit of an order takes one too, required when it adds or removes a point (a creation / a removal replays on a second
-// press). 099 / 102 (owner 2/11): the transfer, the creation of a draft and its realize («Δημιουργία»). 122 (owner 5/12):
+// press). 099 / 102 (owner 2/11): the transfer, the creation of a draft and its realize («Δημιουργία»). 123 (owner 5/12):
 // an act of the load board's sheet (it may create a load: a lost answer sent again must not make a second one).
 const REQUEST_ROUTES = Object.freeze(['POST /plan/orders', 'POST /plan/pieces/split', 'POST /plan/local-loading', 'POST /plan/rt/:id/handover',
   'PATCH /plan/orders/:id', 'POST /plan/transfer', 'POST /plan/drafts', 'POST /plan/drafts/:id/realize', 'POST /plan/loads/apply']);

@@ -35,7 +35,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
     + "   || (o.requestId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(o.requestId))) throw new Error('client_request_route');"
     + " if (o.body.order_id === 9) { const e = new Error('Η παραγγελία άλλαξε στον πίνακα από άλλον — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε'); e.kind = 'refusal'; throw e; }"
     + " if (window.__slow) await new Promise((r) => setTimeout(r, window.__slow));"
-    // wave 2b: the 122 act, kept by the fake base in its read (a new load becomes rt 777), or refused as the base would
+    // wave 2b: the 123 act, kept by the fake base in its read (a new load becomes rt 777), or refused as the base would
     + " if (p === '/plan/loads/apply') { if (window.__refuseApply) { const e = new Error('Δεν περιμένουν τόσες παλέτες για αυτό το σημείο — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε'); e.kind = 'refusal'; window.__refuseApply = false; throw e; }"
     + "   const nw = {}; Object.keys(o.body.set).forEach((k) => { const m = /^load:(\\w+):(\\w+)$/.exec(k), v = o.body.set[k]; if (!m) return; const L = window.__read.loads;"
     + "     let rt = m[1]; if (/^new/.test(rt)) { rt = window.__nextRt++; nw[k] = rt; } else rt = +rt; const i = L.findIndex((l) => l.rt_id === rt && l.side === m[2]);"

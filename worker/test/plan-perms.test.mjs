@@ -61,7 +61,7 @@ const EXPECT = {
   // 121 the national load board (owner 5/12, E1): every role reads it; only owner + dispatcher send to it
   loads: { GET: ROLES },
   'loads-send': { POST: DESK },
-  // 122 the board's loads and «δεν υπάρχουν» (owner 5/12, E1): only owner + dispatcher write them
+  // 123 the board's loads and «δεν υπάρχουν» (owner 5/12, E1): only owner + dispatcher write them
   'loads-apply': { POST: DESK }
 };
 

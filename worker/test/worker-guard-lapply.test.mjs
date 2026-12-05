@@ -1,4 +1,4 @@
-// worker/tools/worker-guard.mjs --lapply (122, owner 5/12/2026: the national load board, wave 2b):
+// worker/tools/worker-guard.mjs --lapply (123, owner 5/12/2026: the national load board, wave 2b):
 // `rpc: "plan_board_apply"` exactly once. --lapply 0 before that deploy, --lapply 1 after it; only after --lboard 1
 // (one chain). Bundle-like file, as the --lboard test.
 import { test } from 'node:test';

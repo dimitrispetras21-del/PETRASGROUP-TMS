@@ -737,8 +737,8 @@ test('schema_behind names 072b on the three handover routes and 072 elsewhere; s
       ['plan_transfer', '099'], ['plan_drafts_read', '102'], ['plan_draft_history', '102'], ['plan_draft_create', '102'],
       ['plan_draft_move', '102'], ['plan_draft_update', '102'], ['plan_draft_pieces', '102'], ['plan_draft_delete', '102'],
       ['plan_draft_realize', '102'], ['plan_loads_read', '121'], ['plan_board_send', '121'],
-      ['plan_board_apply', '122']],
-    'only the four 074a reads (F5), the 077 order read, the three handover routes, the transfer (099) and the eight draft routes (102), the load board two (121) and its loads (122) name another migration');
+      ['plan_board_apply', '123']],
+    'only the four 074a reads (F5), the 077 order read, the three handover routes, the transfer (099) and the eight draft routes (102), the load board two (121) and its loads (123) name another migration');
   // the Move that would narrow a cycle past a handover with the list bypassed: 422, the RT and the time in brackets
   routes.length = 0;
   on('POST', 'rpc/plan_move_pieces', () => planReject('seg_outside', 'RT-1290 26/10 09:00'));
@@ -1273,7 +1273,7 @@ test('121: POST /plan/loads/send → one plan_board_send {p, p_actor, p_role} fo
   assert.match(r.json.error.message, /άλλαξε στον πίνακα/);
 });
 
-test('122: POST /plan/loads/apply → one plan_board_apply {p, p_actor, p_role} for owner / dispatcher; board_short / board_line / board_changed → 422 in Greek with the detail apart', async () => {
+test('123: POST /plan/loads/apply → one plan_board_apply {p, p_actor, p_role} for owner / dispatcher; board_short / board_line / board_changed → 422 in Greek with the detail apart', async () => {
   const ok = { ok: true, op: 'plan_board_apply', dry_run: false, already: false, ids: { loads: { 'load:new1:ANODOS': { rt_id: 9, side: 'ANODOS' } }, new: { 'load:new1:ANODOS': 9 } },
     warnings: [], notice_ids: [] };
   on('POST', 'rpc/plan_board_apply', () => json(ok));

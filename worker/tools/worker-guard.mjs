@@ -99,9 +99,9 @@
 //            `rpc: "plan_loads_read"` (GET /plan/loads) and `rpc: "plan_board_send"` (POST /plan/loads/send), each
 //            exactly once. 0 = before that deploy, 1 = after it; 1 needs --davail 1. The routes answer 503
 //            schema_behind until 121 runs, so the order of deploy and migration does not matter. Without it: as before.
-//   --lapply optional, only after --lboard (122, owner 5/12/2026: the national load board, wave 2b): the route
+//   --lapply optional, only after --lboard (123, owner 5/12/2026: the national load board, wave 2b): the route
 //            `rpc: "plan_board_apply"` (POST /plan/loads/apply), exactly once. 0 = before that deploy, 1 = after it;
-//            1 needs --lboard 1. The route answers 503 schema_behind until 122 runs. Without it: as before.
+//            1 needs --lboard 1. The route answers 503 schema_behind until 123 runs. Without it: as before.
 // Prints one line per marker and exits 1 on the first STOP condition — no
 // partial «OK» (αρχή 1).
 import { readFileSync } from 'node:fs';
@@ -324,9 +324,9 @@ if (lboard !== null) {
 }
 const lapply = laFlag === undefined ? null : Number(laArg);
 if (lapply !== null) {
-  // 122 (owner 5/12): the board writes its loads through this one; a bundle without it answers 404 to every act of
+  // 123 (owner 5/12): the board writes its loads through this one; a bundle without it answers 404 to every act of
   // the sheet but «στον πίνακα», and the sheet takes each one back
-  rows.push(['rpc: "plan_board_apply" (POST /plan/loads/apply, φορτία του πίνακα, 122)', count('rpc: "plan_board_apply"'), (n) => (lapply === 1 ? n === 1 : n === 0)]);
+  rows.push(['rpc: "plan_board_apply" (POST /plan/loads/apply, φορτία του πίνακα, 123)', count('rpc: "plan_board_apply"'), (n) => (lapply === 1 ? n === 1 : n === 0)]);
 }
 let ok = true;
 for (const [name, n, good] of rows) {
