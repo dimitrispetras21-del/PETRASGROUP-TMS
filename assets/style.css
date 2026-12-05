@@ -11102,9 +11102,6 @@ body.wn5-top-on.wn5-aic-menu:has(#aic-toggle.has-alerts) .topbar .user-chip::aft
 .wi4dq-xl td { height:32px; border-bottom:1px solid var(--wi4-line); padding:0 8px 0 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .wi4dq-xl td.aa { position:relative; text-align:right; padding-right:8px; color:var(--wi4-grey-2); font-size:11px; font-weight:500; }
 .wi4dq-xl td.aa .grip { position:absolute; left:8px; top:50%; margin-top:-5px; color:var(--wi4-grey-2); opacity:.55; transition:opacity .12s; }
-/* Owner 5/12: who can still go must read at first sight. A free row carries the board's blue bar (draggable, like a
-   ΠΡΟΣ ΑΝΑΘΕΣΗ slot); an assigned one is filled grey and says where he goes, so the two never look alike. */
-.wi4dq-xl tr.d td.aa { box-shadow:inset 3px 0 0 var(--wi4-blue); }
 .wi4dq-xl td.nm { font-weight:600; font-size:12px; }
 .wi4dq-xl td.rt { font-size:11px; color:var(--wi4-grey-2); }
 .wi4dq-xl td.av, .wi4dq-xl td.st { font-weight:700; font-size:12px; letter-spacing:.2px; cursor:pointer; color:var(--wi4-ink); }
@@ -11119,9 +11116,10 @@ body.wn5-top-on.wn5-aic-menu:has(#aic-toggle.has-alerts) .topbar .user-chip::aft
 .wi4dq-xl tr.d:active { cursor:grabbing; }
 .wi4dq-xl tr.d:hover td { background:var(--wi4-hover); }
 .wi4dq-xl tr.d:hover td.aa .grip { opacity:1; }
-.wi4dq-xl tr.dragging td { background:var(--wi4-info-bg) !important; color:var(--wi4-grey-2); }
+.wi4dq-xl tr.dragging td { background:var(--wi4-info-bg) !important; color:var(--wi4-grey-2) !important; }
+.wi4dq-xl tr.dragging td *:not(.wi4dq-bang) { color:var(--wi4-grey-2) !important; }
 /* Assigned this week: struck through, as in the Excel list; the whole row steps back but stays AA (grey-2 = 5.3:1). */
-.wi4dq-xl tr.done td { background:var(--wi4-chip); height:24px; font-size:11px; }
+.wi4dq-xl tr.done td { height:24px; font-size:11px; }
 /* Owner 4/12: an assigned driver keeps his place, struck. Lower rows keep that order and still bring the free ones
    (the rows that can be dragged) into view without a scroll. */
 .wi4dq-xl tr.done td.nm, .wi4dq-xl tr.done td.av { font-size:11px; }
@@ -11130,6 +11128,20 @@ body.wn5-top-on.wn5-aic-menu:has(#aic-toggle.has-alerts) .topbar .user-chip::aft
 .wi4dq-xl tr.done td.rt.asg { color:var(--wi4-grey-1); font-weight:600; }
 .wi4dq-xl tr.done td.nm { text-decoration:line-through; text-decoration-thickness:1.5px; text-decoration-color:var(--wi4-grey-2); }
 .wi4dq-xl tr.done td.av .pen { color:var(--wi4-grey-2); }
+/* Owner 5/12 (second pass, his idea): who can still go must read at first sight. A free driver is a dark-blue row with
+   white type, the colour of our own fleet on the board; an assigned one fades. Two looks, nothing in between.
+   White on --wi4-info-ink is 7.4:1, the light line 5.6:1. The faded rows are deliberately below AA: they are the
+   ones that need no action, and the ✓ day and the strike still say it (not colour alone). */
+.wi4dq-xl tbody:not(.red) tr.d td { background:var(--wi4-info-ink); color:#fff; border-bottom-color:rgba(255,255,255,.14); }
+.wi4dq-xl tbody:not(.red) tr.d td.aa, .wi4dq-xl tbody:not(.red) tr.d td.rt, .wi4dq-xl tbody:not(.red) tr.d td.pl,
+.wi4dq-xl tbody:not(.red) tr.d td.av small { color:var(--wi4-info-line); }
+.wi4dq-xl tbody:not(.red) tr.d td.av, .wi4dq-xl tbody:not(.red) tr.d td.av.now, .wi4dq-xl tbody:not(.red) tr.d td.av .pen { color:#fff; }
+.wi4dq-xl tbody:not(.red) tr.d td.aa .grip { color:#fff; opacity:.6; }
+.wi4dq-xl tbody:not(.red) tr.d:hover td { background:#0369a1; }
+.wi4dq-xl tbody:not(.red) tr.d td.av:hover { box-shadow:inset 0 -2px 0 #fff; }
+.wi4dq-xl tbody:not(.red) tr.d td.av:focus-visible { outline-color:#fff; }
+.wi4dq-xl tbody:not(.red) tr.done { opacity:.45; }
+.wi4dq-xl tbody:not(.red) tr.done:hover { opacity:.8; }
 /* A free-text status («ΣΠΑΣΜΕΝΟ ΧΕΡΙ», «ΕΛΛΑΔΑ», «??»): its own block at the bottom, same row grid, a red edge on the
    number cell instead of a pink fill. */
 .wi4dq-xl tbody.red tr.sep td { height:8px; border:0; background:none; }
