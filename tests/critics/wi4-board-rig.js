@@ -43,6 +43,8 @@
 //   offline · quiet (a group member fails) · natmissing · paper (the printed week, owner 10/11) · done (executed = dimmed) ·
 //   twoday (two delivery days: row on the first, divider before the other day) · w1440 ·
 //   unassigned (owner 8/11 #10: a match on an export with no vehicle; since 24/11 the unmatch clears the import's own vehicle too, and a match onto an export with a truck takes the import off its own trip first) ·
+//   dqueue (the driver queue panel, spec 2026-12-05: lazy read, order, drop → the popover's save, the
+//   question and warning, own MIME, availability day/text/reset, missing table, failed read) ·
 //   vs (WP-A of the Weekly National v4 plan: one Veroia day — assignment,
 //   form, drop order by place, loud failures, Pallet Exchange)
 // Exit: 0 all green · 1 a check failed · 2 usage · 3 NOT READY (v4 inactive).
@@ -339,6 +341,9 @@ async function openBoard(browser, origin, opts = {}) {
       if (u.pathname.startsWith('/plan/') || u.pathname === '/pallets/gate') return planAnswer(route, S, u, json);
       // The P&L feed's calls (/costs/*), kept apart: scenario `unassigned` asserts none leave.
       if (!mm && u.pathname.startsWith('/costs/')) (S.costs = S.costs || []).push(m + ' ' + u.pathname + u.search);
+      // Scenario dqueue (driver queue): /costs/rt may be forced to fail, /costs/lookups answers the scenario's pg ids.
+      if (!mm && m === 'GET' && u.pathname === '/costs/rt' && S.rtsFail) return json(route, { error: 'rig: forced /costs/rt failure' }, 500);
+      if (!mm && m === 'GET' && u.pathname === '/costs/lookups' && S.lookups) return json(route, S.lookups);
       if (!mm && m === 'GET' && u.pathname === '/costs/rt' && S.rts) return json(route, { records: S.rts });   // a scenario's live trips
       // Opt-in (S.rtsLive, its own copy of the trips): a leg DELETE takes the leg
       // off (a trip left empty is cancelled, as rt_recompute does) and is logged in
@@ -389,6 +394,8 @@ async function openBoard(browser, origin, opts = {}) {
         return json(route, make(body && body.fields));
       }
       if (m === 'DELETE') {
+        // driver_availability: the Worker grants no DELETE today (PERMISSIONS, 120) — answered as it would, 403.
+        if (tid === 'tblDriverAvail') { S.log.push({ k: 'delete', tid, id: rid, status: 403 }); return json(route, { error: { type: 'FORBIDDEN', message: 'rig: no DELETE on driver_availability' } }, 403); }
         // F5 Ε19 (Worker deploy 1): an ORDER delete with consequences answers 428 until it carries the token
         const tok = u.searchParams.get('confirm_token');
         if (S.plan.del428 && tid === T.ORDERS && tok !== 'tok-rig') {
@@ -435,6 +442,8 @@ function readTable(S, tid, rid, f, tbl) {
     else if ((g = f.match(/\{Rotation ID\}='([^']+)'/))) out = tbl.filter(r => r.fields['Rotation ID'] === g[1]);
     else if ((g = f.match(/\{Parent Order\}='([^']+)'/))) out = tbl.filter(r => link(r.fields['Parent Order']) === g[1]);
     else if (/RECORD_ID\(\)/.test(f)) out = tbl.filter(r => ids.has(r.id));
+    // The driver queue reads the return legs' orders by «Order No» (= orders.id, what the RT legs carry).
+    else if (/^(OR\()?\{Order No\}=\d+/.test(f)) { const want = new Set([...f.matchAll(/\{Order No\}=(\d+)/g)].map(x => Number(x[1]))); S.orderNoReads = (S.orderNoReads || 0) + 1; out = tbl.filter(r => want.has(Number(r.fields['Order No']))); }
     else if (finds.length) out = tbl.filter(r => finds.some(x => [].concat(r.fields[x.field] || []).includes(x.id)));
     else if (/\{Stock Lot\}!=BLANK\(\)/.test(f)) {
       if (S.fail.stock) return [{ error: { type: 'SERVER_ERROR', message: 'rig: forced stock failure' } }, 500];
@@ -444,6 +453,9 @@ function readTable(S, tid, rid, f, tbl) {
       out = tbl.filter(r => r.fields.Direction === g[1] && r.fields.Type === 'International');   // date window trimmed client-side
     } else { S.unknown.add('ORDERS ' + f.slice(0, 120)); out = []; }
   } else {
+    // Migration 120 not run yet: the Worker answers an error for the unknown table (500 before the table, 404 before the map).
+    if (tid === 'tblDriverAvail' && S.fail.davail) return [{ error: { type: 'NOT_FOUND', message: 'rig: no driver_availability' } }, S.fail.davail];
+    if (tid === 'tblDriverAvail' && (g = f.match(/^\{Week Start\}='(\d{4}-\d{2}-\d{2})'$/))) return [{ records: clone(tbl.filter(r => r.fields['Week Start'] === g[1] && !r.deleted && !r.fields['Deleted At'])) }];   // the facade reads deleted_at IS NULL
     if (tid === T.NAT_LOADS && S.fail.nl) return [{ error: { type: 'SERVER_ERROR', message: 'rig: forced national failure' } }, 500];
     // {Source Record}="rec…": the Worker's alias filters the load's source order
     // (aliases + linkAliases). Answering every load here made a VS sync patch
@@ -679,6 +691,248 @@ const ordersSig = S => JSON.stringify(S.db[T.ORDERS].map(r => [r.id, r.fields]).
 const TOKEN_JS = `(name)=>{const p=document.createElement('span');p.style.color='var('+name+')';document.body.appendChild(p);const c=getComputedStyle(p).color;p.remove();return c;}`;
 
 // ═══ Scenarios ═════════════════════════════════════════════════════════
+// ═══ Scenario dqueue — «Σειρά οδηγών» (spec 2026-12-05, modules/wi4_driver_queue.js) ═══
+// The week W41 (Sat 3/10): last week's (W40) and the week before's (W39) trips
+// of our drivers, the return legs' orders, and two manual values in the
+// availability table. Pg ids: driver/truck/trailer i ↔ recWiD0ii/T0ii/R0ii.
+// Names in the lookups are invented (NATO words): the queue shows surnames.
+const DQ_NAMES = ['ALFA', 'BRAVO', 'CHARLIE', 'DELTA', 'ECHO', 'FOXTROT', 'GOLF', 'HOTEL', 'INDIA', 'JULIETT', 'KILO', 'LIMA', 'MIKE', 'NOVEMBER', 'OSCAR', 'PAPA', 'QUEBEC', 'ROMEO', 'SIERRA', 'TANGO'];
+const nn = i => String(i).padStart(3, '0');
+function dqWorld(db, opts = {}) {
+  const ret = (no, load, del) => ({ id: 'recDqR' + no, fields: { Type: 'Archive', Direction: 'Import', Reference: 'DQ-' + no, Status: 'Delivered',
+    'Order No': no, 'Loading DateTime': load, ...(del ? { 'Delivery DateTime': del } : {}) } });
+  db[T.ORDERS].push(ret(9801, '2026-10-01T06:00:00+03:00', '2026-10-02T10:00:00+03:00'),   // 18 back Fri 2 → Sun 4
+    ret(9802, '2026-10-02T06:00:00+03:00', '2026-10-05T10:00:00+03:00'),                    // 19 back Sun/Mon → Tue/Wed
+    ret(9803, '2026-10-01T06:00:00+03:00', '2026-10-03T10:00:00+03:00'),                    // 20 back Sat 3 → Mon 5
+    ret(9804, '2026-09-30T06:00:00+03:00', '2026-10-01T10:00:00+03:00'),                    // 5 (assigned on E005)
+    ret(9805, '2026-10-01T06:00:00+03:00', '2026-10-02T10:00:00+03:00'),                    // 16 (text in the table)
+    ret(9806, '2026-09-22T06:00:00+03:00', '2026-09-23T10:00:00+03:00'),                    // 15, W39 → ΤΩΡΑ
+    ret(9807, '2026-10-01T06:00:00+03:00', '2026-10-02T10:00:00+03:00'),                    // 7 (assigned on E007)
+    ret(9808, '2026-09-30T06:00:00+03:00', '2026-10-01T10:00:00+03:00'),                    // 8 (assigned on E008)
+    ret(9809, '2026-10-01T06:00:00+03:00', null),                                           // 9: no delivery → «!»
+    ret(9810, '2026-10-02T06:00:00+03:00', '2026-10-03T10:00:00+03:00'));                   // 6 (a day in the table)
+  db.tblDriverAvail = opts.noAvail ? [] : [
+    { id: 'recDqA001', fields: { Driver: ['recWiD006'], 'Week Start': '2026-10-03', 'Available On': '2026-10-06', 'Updated By': 'Rig', 'Updated At': '2026-10-05T08:12:00+03:00' } },
+    { id: 'recDqA002', fields: { Driver: ['recWiD016'], 'Week Start': '2026-10-03', 'Status Text': 'ΣΠΑΣΜΕΝΟ ΧΕΡΙ', 'Updated By': 'Rig', 'Updated At': '2026-10-05T08:15:00+03:00' } },
+  ];
+}
+function dqTrips() {
+  const rt = (id, drv, start, retNo, x) => Object.assign({ id, code: 'RT-' + id, scope: 'INTL', status: 'closed', driver_id: drv, truck_id: drv, trailer_id: drv,
+    partner_id: null, date_start: start, ct_rt_legs: [{ id: id * 10, direction: 'EXPORT', order_id: 9900 + id, seq: 1 }, { id: id * 10 + 1, direction: 'IMPORT', order_id: retNo, seq: 2 }] }, x || {});
+  return [rt(501, 18, '2026-09-28', 9801), rt(502, 19, '2026-09-29', 9802), rt(503, 20, '2026-09-27', 9803), rt(504, 5, '2026-09-26', 9804),
+    rt(505, 16, '2026-09-28', 9805), rt(506, 15, '2026-09-20', 9806), rt(507, 7, '2026-09-28', 9807), rt(508, 8, '2026-09-27', 9808),
+    rt(509, 9, '2026-09-28', 9809), rt(510, 6, '2026-09-29', 9810), rt(511, 13, '2026-09-30', 9140),   // 13: the board's own I012
+    rt(512, 11, '2026-09-28', 9801, { partner_id: 3, truck_id: null }), rt(513, 12, '2026-09-28', 9801, { scope: 'NATL' }),
+    rt(514, 14, '2026-09-28', 9801, { status: 'cancelled' })];
+}
+const dqLookups = () => ({
+  drivers: DQ_NAMES.map((n, i) => ({ id: i + 1, legacy_id: 'recWiD' + nn(i + 1), full_name: n + ' Test', active: true })),
+  trucks: DQ_NAMES.map((_, i) => ({ id: i + 1, legacy_id: 'recWiT' + nn(i + 1), license_plate: 'TST-' + (1001 + i), active: true })),
+  trailers: DQ_NAMES.map((_, i) => ({ id: i + 1, legacy_id: 'recWiR' + nn(i + 1), license_plate: 'TRL-' + (2001 + i), active: true })),
+  partners: [] });
+async function dqOpen(page, S, opts = {}) {
+  S.lookups = dqLookups(); S.rts = opts.rts || dqTrips();
+  await page.locator('#wi4dq-btn').click();
+  await page.waitForFunction(() => ['ok', 'err'].includes(WI4DQ._state().st), null, { timeout: 15000 });
+  await settle(page, S); await page.waitForTimeout(250);
+}
+const dqRowSel = (page, oid) => rowOf(page, oid).then(id => `[data-dq-row="${id}"]`);
+const dqRows = page => page.evaluate(() => [...document.querySelectorAll('#wi4dq tr[data-dq]')].map(tr => ({ id: +tr.dataset.dq, cls: tr.className,
+  nm: tr.querySelector('.nm').textContent, rt: tr.querySelector('.rt').textContent, av: (tr.querySelector('.av,.st') || {}).textContent, red: !!tr.closest('tbody.red'),
+  title: tr.title, avTitle: (tr.querySelector('.av,.st') || {}).title || '', drag: tr.getAttribute('draggable') })));
+const modalText = page => page.evaluate(() => { const o = document.getElementById('modalOverlay'); return o && o.classList.contains('open') ? o.innerText : null; });
+async function dqDragOver(page, srcSel, dstSel) {
+  return page.evaluate(([s, d]) => { const src = document.querySelector(s), dst = document.querySelector(d); if (!src || !dst) return false;
+    dst.scrollIntoView({ block: 'center' }); const dt = new DataTransfer(); window.__dqdt = dt; const r = dst.getBoundingClientRect();
+    const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 4, clientY: r.top + 4 }));
+    fire(src, 'dragstart'); fire(dst, 'dragenter'); fire(dst, 'dragover'); return true; }, [srcSel, dstSel]);
+}
+const dqDragEnd = (page, srcSel) => page.evaluate(s => { const src = document.querySelector(s); if (src) src.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: window.__dqdt })); }, srcSel);
+
+async function scnDqueue(browser, origin) {
+  const scn = 'dqueue';
+  for (const vp of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }]) {
+    const tag = '-' + vp.width, full = vp.width === 1440;
+    const { page, S } = await openBoard(browser, origin, { viewport: vp, mutate: db => dqWorld(db) });
+    const reads = () => (S.costs || []).filter(c => /\/costs\/(rt\?from|lookups)/.test(c)).length;
+    ok(scn, `${tag} lazy: the board painted without one queue read`, reads() === 0 && !S.gets.some(g => g.tid === 'tblDriverAvail'), S.costs);
+    const btn0 = await page.evaluate(() => { const b = document.getElementById('wi4dq-btn'); const h = document.querySelector('#content .wi4 .wi4-cols .wi4-c-imp');
+      return b ? { text: b.textContent, inImp: !!h && h.contains(b), w: Math.round(b.getBoundingClientRect().width), clipped: b.getBoundingClientRect().right > h.getBoundingClientRect().right + 1 } : null; });
+    ok(scn, `${tag} the button sits in the ΕΙΣΑΓΩΓΗ header, whole`, btn0 && btn0.inImp && /Σειρά οδηγών/.test(btn0.text) && !btn0.clipped, btn0);
+    await shot(page, 'dq-1-closed' + tag);
+    await dqOpen(page, S);
+    const st = await page.evaluate(() => WI4DQ._state());
+    const rows = await dqRows(page);
+    ok(scn, `${tag} the queue loaded: /costs/rt from W39 Sat to W40 Fri, lookups, the table of W41`, st.st === 'ok' && st.availOk
+      && (S.costs || []).some(c => c === 'GET /costs/rt?from=2026-09-19&to=2026-10-02') && S.gets.some(g => g.tid === 'tblDriverAvail' && g.f === "{Week Start}='2026-10-03'"), { st: st.st, costs: S.costs });
+    const orderNoGets = S.gets.filter(g => /\{Order No\}/.test(g.f));
+    ok(scn, `${tag} return orders: the board's own (I012 = 9140) not read again, the rest in one read`, orderNoGets.length === 1 && !/9140/.test(orderNoGets[0].f) && /9801/.test(orderNoGets[0].f) && !/99\d\d/.test(orderNoGets[0].f), orderNoGets.map(g => g.f));
+    const ids = rows.map(r => r.id);
+    ok(scn, `${tag} one row per own INTL driver; partner, national and cancelled trips left out`, ids.length === 11 && ![11, 12, 14].some(i => ids.includes(i)), ids);
+    const by = Object.fromEntries(rows.map(r => [r.id, r]));
+    ok(scn, `${tag} W39 driver first, «από W39» and ΤΩΡΑ`, ids[0] === 15 && by[15].rt === 'από W39' && by[15].av === 'ΤΩΡΑ', rows[0]);
+    ok(scn, `${tag} availability = back + 2: ROMEO Κυρ 4/10 · TANGO Δευ 5/10 · SIERRA Τρι/Τετ 6–7/10`, /^ΚΥΡΙΑΚΗ4\/10/.test(by[18].av) && /^ΔΕΥΤΕΡΑ5\/10/.test(by[20].av) && /^ΤΡ[ΙΊ]\/ΤΕΤ6\/10–7\/10/.test(by[19].av), [by[18].av, by[20].av, by[19].av]);
+    ok(scn, `${tag} order by availability (ROMEO before TANGO before SIERRA)`, ids.indexOf(18) < ids.indexOf(20) && ids.indexOf(20) < ids.indexOf(19), ids);
+    ok(scn, `${tag} assigned this week: struck through, not draggable, «→ client» in the title`, /done/.test(by[5].cls) && by[5].drag === null && /→ /.test(by[5].title) && !/rec[A-Z]/.test(by[5].title), by[5]);
+    ok(scn, `${tag} manual day: ✎ and «άλλαξε από Rig · …»`, /✎/.test(by[6].av) && /^άλλαξε από Rig · /.test(by[6].avTitle), by[6]);
+    ok(scn, `${tag} text in the table: the light-red block at the bottom`, by[16].red && by[16].av === 'ΣΠΑΣΜΕΝΟ ΧΕΡΙ' && ids[ids.length - 1] === 16, by[16]);
+    ok(scn, `${tag} a return with no delivery day keeps its row, with «!» and the reason, after the dated ones`, /!/.test(by[9].nm) && /έλεγξε/.test(by[9].title) && ids.indexOf(9) === ids.length - 2, by[9]);
+    const btn1 = await page.evaluate(() => document.getElementById('wi4dq-btn').textContent);
+    ok(scn, `${tag} the button counts: «Σειρά οδηγών · 11 · N ελεύθεροι»`, /Σειρά οδηγών · 11 · \d+ ελεύθεροι/.test(btn1), btn1);
+    const fit = await page.evaluate(() => { const b = document.getElementById('wi4dq-btn').getBoundingClientRect(), h = document.querySelector('#content .wi4 .wi4-cols .wi4-c-imp').getBoundingClientRect(),
+      t = document.querySelector('#content .wi4 .wi4-cols .wi4-c-imp .wi4-l-span').getBoundingClientRect(); return { bTop: Math.round(b.top), tTop: Math.round(t.top), bh: Math.round(b.height), right: Math.round(b.right), hr: Math.round(h.right) }; });
+    ok(scn, `${tag} the loaded button stays on the header's line, inside the column`, fit.right <= fit.hr && fit.bTop >= fit.tTop - 6 && fit.bTop <= fit.tTop + 6, fit);
+    const geo = async () => page.evaluate(() => { const p = document.getElementById('wi4dq').getBoundingClientRect(), h = document.querySelector('#content .wi4 .wi4-cols .wi4-c-imp').getBoundingClientRect();
+      const fr = document.querySelector('#content .wi4 .wi4-cols .wi4-c-fr').getBoundingClientRect();
+      const c = document.querySelector('#content .wi4 .wi4-cols').getBoundingClientRect(), a = [...document.querySelectorAll('#content .wi4 #wi-rows .wi4-row .wi4-c-asg')].map(e => e.getBoundingClientRect()).find(r => r.width > 0);
+      return { pl: Math.round(p.left), pr: Math.round(p.right), pt: Math.round(p.top), hl: Math.round(h.left), hr: Math.round(Math.max(h.right, fr.right)), cb: Math.round(c.bottom), ar: a ? Math.round(a.right) : null, pb: Math.round(p.bottom), ih: innerHeight }; });
+    const g1 = await geo();
+    ok(scn, `${tag} the window covers the import side only (ΕΙΣΑΓΩΓΗ + its ΑΠΟ ΒΕΡΟΙΑ), under the header, inside the screen`, g1.pl === g1.hl && g1.pr <= g1.hr + 1 && g1.pl >= g1.ar && Math.abs(g1.pt - g1.cb) <= 1 && g1.pb <= g1.ih, g1);
+    const plW = await page.evaluate(() => Math.round((document.querySelector('#wi4dq th.pl') || {}).getBoundingClientRect().width));
+    const nmW = await page.evaluate(() => Math.round(document.querySelectorAll('#wi4dq th')[1].getBoundingClientRect().width));
+    ok(scn, `${tag} ΦΟΡΤΗΓΟ shown only when the window is ≥470px wide; the name column ≥ 120px`, ((g1.pr - g1.pl >= 470 && vp.width >= 1366) ? plW > 60 : plW <= 1) && nmW >= 120, { plW, nmW, w: g1.pr - g1.pl });
+    await shot(page, 'dq-2-open' + tag);
+    await page.evaluate(() => { const sc = [document.getElementById('content'), document.scrollingElement].find(e => e && e.scrollHeight > e.clientHeight + 50); if (sc) sc.scrollTop += 400; });
+    await page.waitForTimeout(200);
+    const g2 = await geo();
+    // The column header is sticky: when the bar above it scrolls away it rises to the top, and the window rides under it.
+    ok(scn, `${tag} the window stays under the sticky header while the board scrolls`, Math.abs(g2.pt - g2.cb) <= 1 && g2.pl === g1.pl && g2.pb <= g2.ih, { g1, g2 });
+    await page.evaluate(() => { const sc = [document.getElementById('content'), document.scrollingElement].find(e => e && e.scrollTop > 0); if (sc) sc.scrollTop = 0; });
+
+    // The editor (Figma 2851:8919), then a drag-over (2851:7735) — pictures first, writes after.
+    await page.locator('#wi4dq td[data-av="18"]').click(); await page.waitForTimeout(150);
+    const pk = await page.evaluate(() => { const p = document.querySelector('.wi4dq-pick'); return p ? { days: p.querySelectorAll('[data-day]').length, txt: !!p.querySelector('[data-txt]'), off: !!p.querySelector('.off'), first: p.querySelector('[data-day]').dataset.day } : null; });
+    ok(scn, `${tag} the editor: 9 days from Saturday, a text box, saving active`, pk && pk.days === 9 && pk.first === '2026-10-03' && pk.txt && !pk.off, pk);
+    await shot(page, 'dq-4-editor' + tag);
+    await page.keyboard.press('Escape');
+    const e005 = await dqRowSel(page, 'recWiE005');
+    await dqDragOver(page, '#wi4dq tr[data-dq="18"]', e005);
+    await page.waitForTimeout(150);
+    const hint = await page.evaluate(sel => { const h = document.querySelector('.wi4dq-hint.on'); const c = document.querySelector(sel); return { hint: h ? h.textContent : null, warn: !!h && h.classList.contains('warn'), over: c.classList.contains('wi4dq-over') }; }, e005);
+    ok(scn, `${tag} dragging over a row that loads before the driver is free: amber, the reason in words`, hint.over && hint.warn && /είναι διαθέσιμος Κυριακή, η φόρτωση είναι Σάββατο/.test(hint.hint), hint);
+    await shot(page, 'dq-3-drag' + tag);
+    await dqDragEnd(page, '#wi4dq tr[data-dq="18"]');
+    if (!full) { await page.context().close(); continue; }
+
+    // (1) A free export, driver free in time: no question, the popover's save writes truck + trailer + driver.
+    const n0 = writes(S).length;
+    const r1 = await htmlDrag(page, '#wi4dq tr[data-dq="20"]', await dqRowSel(page, 'recWiE003'));
+    await page.waitForTimeout(300);
+    const q1 = await modalText(page);
+    while (await confirmIfAsked(page, 800)) { /* a check inside the save (same day / executed) */ }
+    await settle(page, S, 900);
+    const p1 = patches(S, 'recWiE003');
+    ok(scn, 'drop on «ΠΡΟΣ ΑΝΑΘΕΣΗ»: no question, one assignment PATCH through the existing save', r1.ok && !q1 && p1.length >= 1
+      && JSON.stringify(p1[0].fields.Truck) === '["recWiT020"]' && JSON.stringify(p1[0].fields.Driver) === '["recWiD020"]' && JSON.stringify(p1[0].fields.Trailer) === '["recWiR020"]'
+      && p1[0].fields['Is Partner Trip'] === false && p1[0].fields.Status === 'Assigned', { q1, p1 });
+    ok(scn, 'the TABLE holds it: E003 Truck/Trailer/Driver = 020', link(fld(S, 'recWiE003', 'Truck')) === 'recWiT020' && link(fld(S, 'recWiE003', 'Driver')) === 'recWiD020' && link(fld(S, 'recWiE003', 'Trailer')) === 'recWiR020');
+    await page.waitForFunction(() => WI4DQ._state().st === 'ok', null, { timeout: 10000 }); await page.waitForTimeout(300);
+    const after1 = Object.fromEntries((await dqRows(page)).map(r => [r.id, r]));
+    ok(scn, 'after the re-read TANGO is struck through, «→» the export in words', /done/.test(after1[20].cls) && /→ /.test(after1[20].title), after1[20]);
+
+    // (2) An export with a driver, loading before the new one is free: ONE question, replace + warning.
+    const r2 = await htmlDrag(page, '#wi4dq tr[data-dq="19"]', await dqRowSel(page, 'recWiE005'));
+    await page.waitForTimeout(400);
+    const q2 = await modalText(page);
+    ok(scn, 'drop on an own-truck row: «… έχει τον X. Αντικατάσταση με Y;» + the availability warning, no codes', r2.ok && !!q2 && /έχει τον .+\. Αντικατάσταση με SIERRA Test;/.test(q2)
+      && /SIERRA Test είναι διαθέσιμος Τρίτη, η φόρτωση είναι Σάββατο/.test(q2) && !/rec[A-Z]|RT-\d|#\d/.test(q2), q2);
+    await shot(page, 'dq-5-confirm-1440');
+    await confirmIfAsked(page, 1500);
+    while (await confirmIfAsked(page, 800)) { /* the save's own checks */ }
+    await settle(page, S, 900);
+    ok(scn, 'replaced: the TABLE holds E005 Driver = 019, Truck = 019', link(fld(S, 'recWiE005', 'Driver')) === 'recWiD019' && link(fld(S, 'recWiE005', 'Truck')) === 'recWiT019');
+
+    // (3) The question declined: nothing written, the row keeps its driver in memory too.
+    const n3 = writes(S).length;
+    await htmlDrag(page, '#wi4dq tr[data-dq="18"]', await dqRowSel(page, 'recWiE008'));
+    await page.waitForTimeout(400);
+    const q3 = await modalText(page);
+    await page.locator('#modalOverlay.open #_cfaCancel').click().catch(() => {});
+    await settle(page, S, 900);
+    const mem3 = await page.evaluate(() => { const r = WINTL.rows.find(x => (x.orderIds || []).includes('recWiE008')); return r && { d: r.driverId, t: r.truckId }; });
+    ok(scn, 'declined: 0 writes, the row still has its own driver and truck', !!q3 && writes(S).length === n3 && mem3 && mem3.d === 'recWiD008' && mem3.t === 'recWiT008', { q3, mem3, w: writes(S).slice(n3) });
+
+    // (4) Each drag keeps to its own cells: an import drag on ΑΝΑΘΕΣΗ, a driver on the import cell → nothing.
+    const n4 = writes(S).length;
+    const e004 = await rowOf(page, 'recWiE004');
+    const cross = await page.evaluate(([rid]) => {
+      const fire = (el, mime, val) => { const dt = new DataTransfer(); dt.setData(mime, val); const ev = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt });
+        el.dispatchEvent(ev); const acc = ev.defaultPrevented; el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); return acc; };
+      const asg = document.querySelector(`[data-dq-row="${rid}"]`), imp = document.getElementById('wi-ci-' + rid);
+      return { asgTakesImport: fire(asg, 'application/x-wi-import', 'recWiI004'), impTookDriver: !!imp && (fire(imp, 'application/x-wi-driver', '18'), true) };
+    }, [e004]);
+    await page.waitForTimeout(600); await settle(page, S, 900);
+    ok(scn, 'an import drag is not accepted on ΑΝΑΘΕΣΗ; a driver drop on the import cell writes nothing', !cross.asgTakesImport && writes(S).length === n4, { cross, w: writes(S).slice(n4) });
+    ok(scn, 'no drop target on a partner row or a split row', await page.evaluate(() => WINTL.rows.filter(r => r.type === 'export' && (r.partnerId || r.hasSplitLegs))
+      .every(r => !document.querySelector(`[data-dq-row="${r.id}"]`))));
+
+    // (5) Availability: a day, read back; a text → the red block; «Επαναφορά» refused by today's Worker (no DELETE) — said.
+    await page.locator('#wi4dq td[data-av="18"]').click(); await page.waitForTimeout(150);
+    await page.locator('.wi4dq-pick [data-day="2026-10-05"]').click();
+    await page.waitForFunction(() => !document.querySelector('.wi4dq-pick') && /✎/.test((document.querySelector('#wi4dq td[data-av="18"]') || {}).textContent || ''), null, { timeout: 8000 }).catch(() => {});
+    const post = S.log.filter(x => x.k === 'post' && x.tid === 'tblDriverAvail');
+    const row18 = (S.db.tblDriverAvail || []).find(r => link(r.fields.Driver) === 'recWiD018');
+    ok(scn, 'a day: POST Driver + Week Start (Saturday) + Available On, read back, ✎ on the row', post.length === 1 && JSON.stringify(post[0].fields.Driver) === '["recWiD018"]'
+      && post[0].fields['Week Start'] === '2026-10-03' && post[0].fields['Available On'] === '2026-10-05' && !('Status Text' in post[0].fields) && !!row18
+      && S.gets.filter(g => g.tid === 'tblDriverAvail').length >= 2, { post, row18 });
+    await page.locator('#wi4dq td[data-av="18"]').click(); await page.waitForTimeout(150);
+    await page.locator('.wi4dq-pick [data-txt]').fill('άδεια');
+    await page.locator('.wi4dq-pick [data-txt]').press('Enter');
+    await page.waitForFunction(() => !!document.querySelector('#wi4dq tbody.red tr[data-dq="18"]'), null, { timeout: 8000 }).catch(() => {});
+    const pt = S.log.filter(x => x.k === 'patch' && x.tid === 'tblDriverAvail');
+    ok(scn, 'a text: PATCH Status Text «ΑΔΕΙΑ» + Available On null on the same row → the red block', pt.length === 1 && pt[0].id === row18.id && pt[0].fields['Status Text'] === 'ΑΔΕΙΑ'
+      && pt[0].fields['Available On'] === null && await page.evaluate(() => !!document.querySelector('#wi4dq tbody.red tr[data-dq="18"]')), pt);
+    await page.locator('#wi4dq td[data-av="18"]').click(); await page.waitForTimeout(150);
+    const nE = (await evs(page, 'errtoast')).length;
+    await page.locator('.wi4dq-pick [data-reset]').dispatchEvent('click');   // the previous ✓ toast may sit over it
+    await page.waitForTimeout(2500); await settle(page, S, 900);
+    const errs = (await evs(page, 'errtoast')).slice(nE).map(e => e.a[0]);
+    const rp = S.log.filter(x => x.k === 'patch' && x.tid === 'tblDriverAvail').slice(1);
+    ok(scn, '«Επαναφορά» = soft delete: one PATCH Deleted At on the same row, 0 DELETE, the row leaves the read, the computed value is back',
+      rp.length === 1 && rp[0].id === row18.id && !isNaN(Date.parse(rp[0].fields['Deleted At'])) && !S.log.some(x => x.k === 'delete' && x.tid === 'tblDriverAvail')
+      && !errs.length && await page.evaluate(() => !document.querySelector('#wi4dq tbody.red tr[data-dq="18"]') && !!document.querySelector('#wi4dq tr[data-dq="18"]')), { rp, errs });
+
+    // (6) Esc / × / the button close it; the button opens it again without a new read.
+    const rd = reads();
+    await page.keyboard.press('Escape'); await page.waitForTimeout(100);
+    const c1 = await page.evaluate(() => !document.querySelector('#wi4dq.open'));
+    await page.locator('#wi4dq-btn').click(); await page.waitForTimeout(200);
+    const o2 = await page.evaluate(() => !!document.querySelector('#wi4dq.open'));
+    await page.locator('#wi4dq [data-dq-close]').click(); await page.waitForTimeout(100);
+    ok(scn, 'Esc closes, the button reopens without re-reading, × closes', c1 && o2 && await page.evaluate(() => !document.querySelector('#wi4dq.open')) && reads() === rd, { c1, o2, rd, now: reads() });
+    ok(scn, 'no page error', !S.pageErrors.length, S.pageErrors);
+    await page.context().close();
+  }
+
+  // (7) Migration 120 not run: the queue still works on computed values; the editor says saving is not active.
+  {
+    const { page, S } = await openBoard(browser, origin, { viewport: { width: 1440, height: 900 }, mutate: db => dqWorld(db, { noAvail: true }), fail: { davail: 404 } });
+    await dqOpen(page, S);
+    const st = await page.evaluate(() => ({ s: WI4DQ._state(), n: document.querySelectorAll('#wi4dq tr[data-dq]').length, red: document.querySelectorAll('#wi4dq tbody.red tr[data-dq]').length, btn: document.getElementById('wi4dq-btn').textContent }));
+    await page.locator('#wi4dq td[data-av="18"]').click(); await page.waitForTimeout(150);
+    const pk = await page.evaluate(() => { const p = document.querySelector('.wi4dq-pick'); return p ? { off: (p.querySelector('.off') || {}).textContent, dis: [...p.querySelectorAll('[data-day]')].every(b => b.disabled), inp: p.querySelector('[data-txt]').disabled } : null; });
+    await page.locator('.wi4dq-pick [data-day="2026-10-05"]').click({ force: true }).catch(() => {});
+    await page.waitForTimeout(300);
+    const toasts = (await evs(page, 'errtoast')).map(e => e.a[0]);
+    ok(scn, 'no table: the queue loads (computed values), the button counts', st.s.st === 'ok' && !st.s.availOk && st.n === 11 && /· 11 ·/.test(st.btn) && !st.red, st);
+    ok(scn, 'no table: «Η αποθήκευση διαθεσιμότητας δεν είναι ακόμη ενεργή», days and text disabled, nothing sent', pk && pk.off === 'Η αποθήκευση διαθεσιμότητας δεν είναι ακόμη ενεργή' && pk.dis && pk.inp
+      && !S.log.some(x => x.tid === 'tblDriverAvail'), pk);
+    ok(scn, 'no table: no «Τα δεδομένα δεν φορτώθηκαν» over the board', !toasts.some(t => /δεν φορτώθηκαν/.test(t)), toasts);
+    await page.context().close();
+  }
+  // (8) The trips do not load: the button says so, the board stays.
+  {
+    const { page, S } = await openBoard(browser, origin, { viewport: { width: 1440, height: 900 }, mutate: db => dqWorld(db) });
+    S.rtsFail = true;
+    await dqOpen(page, S);
+    const r = await page.evaluate(() => ({ s: WI4DQ._state().st, btn: document.getElementById('wi4dq-btn').textContent, msg: (document.querySelector('#wi4dq .wi4dq-msg.bad') || {}).textContent || '', rows: document.querySelectorAll('#content .wi4 .wi4-row').length }));
+    ok(scn, 'trips not read: «Σειρά οδηγών · δεν φόρτωσε», never an empty list, the board keeps its rows', r.s === 'err' && /Σειρά οδηγών · δεν φόρτωσε/.test(r.btn) && /δεν σημαίνει ότι δεν υπάρχουν/.test(r.msg) && r.rows > 10, r);
+    await shot(page, 'dq-6-failed-1440');
+    ok(scn, 'no page error (failed read)', !S.pageErrors.length, S.pageErrors);
+    await page.context().close();
+  }
+}
+
 async function scnV1(browser, origin) {
   // The fixture on TODAY's board (flag 'off'): proves the week is readable by
   // the real old module before v4 exists — every case paints somewhere.
@@ -4885,7 +5139,7 @@ async function scnVs(browser, origin) {
       date: scnDate, keys: scnKeys, search: scnSearch, savefail: scnSaveFail, presence: scnPresence, conflict: scnConflict, fallback: scnFallback, styles: scnStyles,
       twins: scnTwins, queue: scnQueue, unread: scnUnread,
       print: scnPrint, shift: scnShift, late: scnLate, offline: scnOffline, quiet: scnQuiet, natmissing: scnNatMissing, paper: scnPaper, done: scnDone, twoday: scnTwoDay, w1440: scnW1440, parity: scnParity,
-      vs: scnVs, v5: scnV5, v5err: scnV5Err, vsnote: scnVsNote, vsform: scnVsForm, del428: scnDel428, numbers: scnNumbers, rotaweek: scnRotaWeek, unassigned: scnUnassigned };
+      vs: scnVs, v5: scnV5, v5err: scnV5Err, vsnote: scnVsNote, vsform: scnVsForm, del428: scnDel428, numbers: scnNumbers, rotaweek: scnRotaWeek, unassigned: scnUnassigned, dqueue: scnDqueue };
     // A watchdog per scenario: one missing locator or one write that never
     // settles fails THAT scenario, closes its pages, and the run goes on.
     const WATCHDOG_MS = 360000;

@@ -1334,7 +1334,8 @@ function _expRowHTML(e, today) {
     _idxHTML(pid, e.no, row.id, _whyOf(e.facts, today), !row.hasSplitLegs) +
     `<div class="wi4-c-fl">${fl}</div>` +
     `<div class="wi4-c-exp">${leg}</div>` +
-    `<div class="wi4-c-asg">${_asgHTML(row, rsE)}</div>` +
+    // Driver queue drop target (spec 5/12): own-truck and «ΠΡΟΣ ΑΝΑΘΕΣΗ» exports only, never a partner or a split.
+    `<div class="wi4-c-asg"${window.WI4DQ && !row.hasSplitLegs && !hasPartner ? WI4DQ.dropAttrs(row.id) : ''}>${_asgHTML(row, rsE)}</div>` +
     impCell +
     `<div class="wi4-c-fr">${fr}</div></div>`;
 }
@@ -1865,7 +1866,8 @@ function _colsHTML(m) {
     `<div class="wi4-c-fl">${tog('fl', '◂ ΠΡΟΣ ΒΕΡΟΙΑ', 'Εθνικό σκέλος προς Βέροια — κλικ: άνοιγμα/κλείσιμο στήλης ΠΡΟΣ ΒΕΡΟΙΑ')}</div>` +
     `<div class="wi4-c-exp"><div class="wi4-leg"><span class="wi4-l-span" style="display:flex;justify-content:space-between"><span>ΕΞΑΓΩΓΗ <span class="wi4-n">· ${_esc(lg.plural(met.expN || 0, 'load'))} · ανά ημέρα εκφόρτωσης</span></span><span>ΠΑΛ.</span></span></div></div>` +
     '<div class="wi4-c-asg">ΑΝΑΘΕΣΗ · ΕΝΤΟΛΗ</div>' +
-    `<div class="wi4-c-imp"><div class="wi4-leg"><span class="wi4-l-span" style="display:flex;justify-content:space-between"><span>ΕΙΣΑΓΩΓΗ <span class="wi4-n">· ${_esc(lg.plural(met.impN || 0, 'load'))}</span></span><span>ΠΑΛ.</span></span></div></div>` +
+    // The driver queue's button sits by the ΕΙΣΑΓΩΓΗ title (spec 5/12): its window covers this column only.
+    `<div class="wi4-c-imp"><div class="wi4-leg"><span class="wi4-l-span" style="display:flex;justify-content:space-between"><span>ΕΙΣΑΓΩΓΗ <span class="wi4-n">· ${_esc(lg.plural(met.impN || 0, 'load'))}</span>${window.WI4DQ ? WI4DQ.buttonHTML() : ''}</span><span>ΠΑΛ.</span></span></div></div>` +
     // Aligned by CSS (.wi4-cols .wi4-c-fr: left, on its tiles' edge, Figma
     // 1097:2445), never inline: an inline text-align beat the collapsed rule.
     `<div class="wi4-c-fr">${tog('fr', 'ΑΠΟ ΒΕΡΟΙΑ ▸', 'Εθνική διανομή από Βέροια — κλικ: άνοιγμα/κλείσιμο στήλης ΑΠΟ ΒΕΡΟΙΑ')}</div></div>`;
@@ -2158,6 +2160,8 @@ function _paint() {
   _retryToasts();
   _presStart();
   const a = A(); if (a && typeof a.attach === 'function') a.attach();
+  // The driver queue follows the board (its own module; a failure there never stops this paint).
+  try { if (window.WI4DQ) WI4DQ.onPaint(); } catch (e) { _logErr(e, 'wi4: driver queue onPaint'); }
   // Measured again once the browser has laid the board out (the column can
   // still be settling — the sidebar collapsing after the first paint drew a
   // 3-member groupage as 2 + «+1», 11/10); a width that did not change costs

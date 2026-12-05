@@ -94,6 +94,9 @@ const TABLES = {
   // Airtable id. The Worker reads it from stock_v_lots (remaining, complete…)
   // and writes only «Order» and «Closed Note» — no money label exists on it.
   STOCK_LOTS: 'tblStockLots',
+  // Driver availability (migration 120, owner 4/12/2026): the driver queue's manual value per driver and week
+  // (a day OR a short text). Born in Postgres, so a facade route name, not an Airtable id.
+  DRIVER_AVAIL: 'tblDriverAvail',
 };
 
 // ── Claude model IDs ───────────────────────────────────────────────────

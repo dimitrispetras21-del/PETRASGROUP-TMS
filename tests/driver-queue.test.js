@@ -1,0 +1,147 @@
+// tests/driver-queue.test.js — run: node --test tests/driver-queue.test.js
+// core/driver-queue.js: the order in which our drivers come back (spec
+// docs/superpowers/specs/2026-12-05-driver-queue-design.md, owner 4–5/12).
+'use strict';
+process.env.TZ = 'Europe/Athens';
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const DQ = require('../core/driver-queue.js');
+
+test('loads in node and as window.DriverQueue only', () => {
+  const win = {};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../core/driver-queue.js'), 'utf8'), { window: win });
+  assert.deepStrictEqual(Object.keys(win), ['DriverQueue']);
+});
+
+const bd = (a, d, v) => DQ.backDay({ loadDate: a, deliveryDate: d, vsDate: v });
+
+test('backDay: real cases of 4/12', () => {
+  assert.deepStrictEqual(bd('2026-12-04', '2026-12-05'), { from: '2026-12-05', to: '2026-12-05', warn: null });
+  assert.deepStrictEqual(bd('2026-12-04', '2026-12-06'), { from: '2026-12-06', to: '2026-12-06', warn: null });
+  assert.deepStrictEqual(bd('2026-12-02', '2026-12-06'), { from: '2026-12-04', to: '2026-12-05', warn: null });
+  assert.deepStrictEqual(bd('2026-12-03', '2026-12-08', '2026-12-07'), { from: '2026-12-05', to: '2026-12-06', warn: null });
+  assert.deepStrictEqual(bd('2026-12-04', '2026-12-07', '2026-12-06'), { from: '2026-12-06', to: '2026-12-06', warn: null });
+});
+
+test('backDay: same-day delivery, delivery = Δ without VS, datetimes', () => {
+  assert.strictEqual(bd('2026-12-04', '2026-12-04').from, '2026-12-04');
+  assert.deepStrictEqual(bd('2026-12-01', '2026-12-04'), { from: '2026-12-03', to: '2026-12-04', warn: null });
+  assert.strictEqual(bd('2026-12-04T08:00:00+02:00', '2026-12-05T23:30:00+02:00').from, '2026-12-05');
+});
+
+test('backDay: warnings', () => {
+  assert.deepStrictEqual(bd(null, '2026-12-05'), { from: null, to: null, warn: 'no_dates' });
+  assert.deepStrictEqual(bd('2026-12-04', ''), { from: null, to: null, warn: 'no_dates' });
+  assert.strictEqual(bd('2026-12-01', '2026-12-10', '2026-12-09').warn, 'vs_far');
+});
+
+test('availableFrom: +2 days, range kept', () => {
+  assert.deepStrictEqual(DQ.availableFrom({ from: '2026-12-05', to: '2026-12-05' }), { from: '2026-12-07', to: '2026-12-07' });
+  assert.deepStrictEqual(DQ.availableFrom({ from: '2026-12-04', to: '2026-12-05' }), { from: '2026-12-06', to: '2026-12-07' });
+  assert.deepStrictEqual(DQ.availableFrom({ from: null, to: null }), { from: null, to: null });
+});
+
+test('dayLabel: long, short, range', () => {
+  assert.strictEqual(DQ.dayLabel('2026-12-04'), 'ΠΑΡΑΣΚΕΥΗ');
+  assert.strictEqual(DQ.dayLabel('2026-12-07', { short: true }), 'Δευ');
+  assert.strictEqual(DQ.dayLabel({ from: '2026-12-04', to: '2026-12-05' }), 'ΠΑΡΑΣΚΕΥΗ/ΣΑΒΒΑΤΟ');
+  assert.strictEqual(DQ.dayLabel({ from: '2026-12-06', to: '2026-12-06' }), 'ΚΥΡΙΑΚΗ');
+  assert.strictEqual(DQ.dayLabel(null), '');
+});
+
+// ---- build ----
+const WEEK = '2026-12-05'; // W of Sat 5/12; W−1 starts 28/11, W−2 21/11
+const order = (load, del, vs) => ({ fields: { 'Loading DateTime': load, 'Delivery DateTime': del, ...(vs ? { 'Veroia Switch': true, 'VS CD Date': vs } : {}) } });
+const rt = (id, driver, start, retOrder, extra) => Object.assign({
+  id, scope: 'INTL', status: 'open', driver_id: driver, truck_id: 't' + driver, trailer_id: 'r' + driver,
+  partner_id: null, date_start: start,
+  ct_rt_legs: [{ direction: 'EXPORT', order_id: 'x' + id, seq: 1 }, { direction: 'IMPORT', order_id: retOrder, seq: 2 }],
+}, extra || {});
+const ordersById = {
+  o1: order('2026-12-04', '2026-12-05'),          // back 5 → avail 7
+  o2: order('2026-12-02', '2026-12-06'),          // back 4..5 → avail 6..7
+  o3: order('2026-12-03', '2026-12-08', '2026-12-07'), // back 5..6 → 7..8
+  o4: order('2026-12-01', '2026-12-02'),          // earlier RT of driver 4
+  o5: order('2026-12-04', '2026-12-06'),          // later RT of driver 4 → avail 8
+  o6: order('2026-11-25', '2026-11-26'),          // W−2 driver, back 26/11 → now
+  o7: order('2026-11-28', null),
+};
+const drivers = [1, 2, 3, 4, 6, 7, 8, 9].map((i) => ({ id: i, full_name: 'D' + i }));
+const base = () => ({
+  week: WEEK,
+  rtsPrev: [
+    rt(101, 1, '2026-11-30', 'o1'),
+    rt(102, 2, '2026-11-28', 'o2'),
+    rt(103, 3, '2026-11-29', 'o3'),
+    rt(104, 4, '2026-11-28', 'o4'),
+    rt(105, 4, '2026-12-01', 'o5'),
+    rt(107, 7, '2026-11-29', 'o7'),
+    rt(108, 8, '2026-11-29', 'o1', { partner_id: 'p1' }),
+    rt(109, 9, '2026-11-29', 'o1', { status: 'cancelled' }),
+    rt(110, 1, '2026-11-29', 'o1', { scope: 'NATL', driver_id: 2 }),
+  ],
+  rtsPrev2: [rt(106, 6, '2026-11-23', 'o6'), rt(201, 1, '2026-11-22', 'o6')],
+  ordersById, drivers, trucks: [], trailers: [], assignedThisWeek: {}, overrides: [],
+});
+
+// 3 and 1 are both free from Mon 7/12; 3 loaded its return earlier (3/12) so it is first.
+test('build: filters, one row per driver, order, fromPrev2 on top, warn last', () => {
+  const r = DQ.build(base());
+  assert.deepStrictEqual(r.rows.map((x) => x.driver_id), [6, 2, 3, 1, 4, 7]);
+  const by = Object.fromEntries(r.rows.map((x) => [x.driver_id, x]));
+  assert.strictEqual(by[6].fromPrev2, true);
+  assert.strictEqual(by[6].now, true);
+  assert.deepStrictEqual(by[1].available, { from: '2026-12-07', to: '2026-12-07' });
+  assert.deepStrictEqual(by[2].available, { from: '2026-12-06', to: '2026-12-07' });
+  assert.deepStrictEqual(by[3].back, { from: '2026-12-05', to: '2026-12-06' });
+  assert.strictEqual(by[4].rt_id, 105);
+  assert.deepStrictEqual(by[4].available, { from: '2026-12-08', to: '2026-12-08' });
+  assert.strictEqual(by[7].warn, 'no_dates');
+  assert.ok(!by[8] && !by[9]);
+  assert.deepStrictEqual(r.counts, { total: 6, free: 6 });
+});
+
+test('build: fromPrev2 not "now" when return ends inside the week', () => {
+  const a = base();
+  a.ordersById = Object.assign({}, ordersById, { o6: order('2026-12-02', '2026-12-06') });
+  const r6 = DQ.build(a).rows.find((x) => x.driver_id === 6);
+  assert.strictEqual(r6.fromPrev2, true);
+  assert.strictEqual(r6.now, false);
+});
+
+test('build: overrides (day and text) and assigned', () => {
+  const a = base();
+  a.overrides = [
+    { driver_id: 1, week: WEEK, available_on: '2026-12-05', status_text: null, updated_by: 'sotiris', updated_at: '2026-12-04T10:00:00Z' },
+    { driver_id: 3, week: WEEK, available_on: null, status_text: 'ΣΠΑΣΜΕΝΟ ΧΕΡΙ', updated_by: 'sotiris', updated_at: 'x' },
+    { driver_id: 2, week: '2026-11-28', available_on: '2026-12-20', status_text: null },
+  ];
+  a.assignedThisWeek = { 2: { client: 'ΦΑΓΕ', from: 'Βέροια', to: 'Μόναχο', day: '2026-12-07' } };
+  const r = DQ.build(a);
+  assert.deepStrictEqual(r.rows.map((x) => x.driver_id), [6, 1, 2, 4, 7]);
+  const d1 = r.rows.find((x) => x.driver_id === 1);
+  assert.strictEqual(d1.manual, true);
+  assert.deepStrictEqual(d1.available, { from: '2026-12-05', to: '2026-12-05' });
+  assert.strictEqual(d1.updated_by, 'sotiris');
+  assert.strictEqual(r.statusRows.length, 1);
+  assert.strictEqual(r.statusRows[0].status_text, 'ΣΠΑΣΜΕΝΟ ΧΕΡΙ');
+  assert.strictEqual(r.rows.find((x) => x.driver_id === 2).assigned.client, 'ΦΑΓΕ');
+  assert.deepStrictEqual(r.counts, { total: 6, free: 4 });
+});
+
+// Review 5/12: a vs_far row has its days, so it keeps its availability place.
+test('vs_far keeps its place, no_return goes last', () => {
+  const DQ = require('../core/driver-queue.js');
+  const rt = (id, drv, ord) => ({ id, scope: 'INTL', status: 'planned', driver_id: drv, date_start: '2026-11-30',
+    ct_rt_legs: ord ? [{ direction: 'IMPORT', order_id: ord, seq: 2 }] : [] });
+  const orders = {
+    1: { fields: { 'Loading DateTime': '2026-12-03', 'Delivery DateTime': '2026-12-11', 'Veroia Switch': true, 'VS CD Date': '2026-12-10' } },
+    2: { fields: { 'Loading DateTime': '2026-12-07', 'Delivery DateTime': '2026-12-09' } },
+  };
+  const res = DQ.build({ week: '2026-12-05', rtsPrev: [rt(10, 1, 1), rt(11, 2, 2), rt(12, 3, null)], ordersById: orders });
+  require('node:assert').deepStrictEqual(res.rows.map((r) => r.driver_id), [1, 2, 3]);
+  require('node:assert').strictEqual(res.rows[0].warn, 'vs_far');
+});
