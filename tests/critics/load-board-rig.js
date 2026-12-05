@@ -120,6 +120,16 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
     return { sent: o.sent, alerts: B.ui.alerts.length - a0, calls: window.__calls.slice(n0).filter((c) => c[0] !== 'GET').map((c) => c[0] + (c[2] ? ':' + c[2].sent : '')) }; });
   ok(!inOrder.sent && !inOrder.alerts && JSON.stringify(inOrder.calls) === JSON.stringify(['POST:true', 'END', 'POST:false', 'END']),
     'two writes in a row reach the base one after the other, in his order: ' + JSON.stringify(inOrder));
+  // the sheet closed and opened again while a write waits its turn: the waiting write still goes, and to ITS order. The board
+  // reloads with ids made afresh, and here the new read has another order first, so the old id now names a different order
+  const kept = await page.evaluate(async () => { const B = WN5Loads.board, o = B.S.orders.find((x) => x.full === 'ORD-1006'), n0 = window.__calls.length, r0 = window.__read;
+    window.__read = Object.assign({}, r0, { points: [{ shipment_id: 10, side: 'ANODOS', order_id: 4, nat_order_id: null, reference: 'ORD-1004', client: 'Client D', day: '2026-12-07',
+      place: 'Lamia', n: 3, waiting: 3, not_there: 0, on_loads: 0, sent: true }].concat(r0.points) });
+    window.__slow = 200; B.send(o.id); B.undo(); WN5Loads.close(); await WN5Loads.open(); await new Promise((r) => setTimeout(r, 800)); window.__slow = 0;
+    window.__read = r0; WN5Loads.close(); await WN5Loads.open();
+    return window.__calls.slice(n0).filter((c) => c[0] !== 'GET').map((c) => c[0] + (c[2] ? ':' + c[2].order_id + ':' + c[2].sent : '')); });
+  ok(JSON.stringify(kept) === JSON.stringify(['POST:6:true', 'END', 'POST:6:false', 'END']),
+    'a write waiting its turn is not lost, nor sent for another order, when the sheet is opened again: ' + JSON.stringify(kept));
   const placed = await page.evaluate(async () => { const B = WN5Loads.board, sh = B.byDb(11), n0 = B.ui.alerts.length; B.put([sh.id], { day: '2026-12-08' }); await new Promise((r) => setTimeout(r, 100));
     return { frames: B.S.frames.length, alert: B.ui.alerts.slice(n0).join(' ') }; });
   ok(placed.frames === 1 && /δεν γράφονται ακόμη/.test(placed.alert), 'a placement goes back until wave 2b, and says so');

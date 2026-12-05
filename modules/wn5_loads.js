@@ -321,15 +321,18 @@ let writing = Promise.resolve();
 function writeBase(p, done) {
   const E = ctl && ctl.E, keys = Object.keys(p.a);
   if (!E || !keys.length || keys.some(function (k) { return k.charAt(0) !== 'T'; })) { done(false, NOT_YET); return; }
+  // what goes is fixed now, as he made it: when its turn comes the sheet may have been opened again, and the board's ids are
+  // made afresh at every load, so an id read then could name another order
+  const bodies = [];
+  for (const k of keys) {
+    const o = E.order(k.slice(2));
+    if (!o || !o.db) { done(false, NOT_YET); return; }
+    const body = o.db.order_id != null ? { order_id: o.db.order_id } : { nat_order_id: o.db.nat_order_id };
+    body.sent = p.a[k] === '1'; body.expect = p.b[k] === '1'; bodies.push(body);
+  }
   writing = writing.then(async function () {
     try {
-      for (const k of keys) {
-        const o = E.order(k.slice(2));
-        if (!o || !o.db) { done(false, NOT_YET); return; }
-        const body = o.db.order_id != null ? { order_id: o.db.order_id } : { nat_order_id: o.db.nat_order_id };
-        body.sent = p.a[k] === '1'; body.expect = p.b[k] === '1';
-        await planFetch('POST', '/plan/loads/send', { body: body });
-      }
+      for (const body of bodies) await planFetch('POST', '/plan/loads/send', { body: body });
       done(true);
     } catch (err) {
       // a «no» the Worker meant (board_changed, a role) is said on the sheet, not an app error; planFetch logs the rest
