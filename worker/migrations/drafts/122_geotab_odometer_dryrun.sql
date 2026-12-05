@@ -120,6 +120,7 @@ BEGIN
     v_started timestamptz;
     v_read timestamptz;
     v_decr boolean;
+    v_live int;
   BEGIN
     -- a payload without a devices array is a bug in the Worker, not "zero trucks" (principle 1)
     IF p IS NULL OR jsonb_typeof(p->'devices') IS DISTINCT FROM 'array' THEN
@@ -173,7 +174,10 @@ BEGIN
     END LOOP;
 
     SELECT count(*) INTO v_mapped FROM geotab_devices g JOIN trucks t ON t.id = g.truck_id WHERE t.deleted_at IS NULL;
-    v_status := CASE WHEN v_written = 0 THEN 'failed' WHEN v_written < v_mapped THEN 'partial' ELSE 'ok' END;
+    -- ok means every live mapped truck has its row from THIS run; a sold truck's reading must not cover a missing one
+    SELECT count(*) INTO v_live FROM truck_odometer_readings r JOIN trucks t ON t.id = r.truck_id
+     WHERE r.run_id = v_run AND t.deleted_at IS NULL;
+    v_status := CASE WHEN v_written = 0 THEN 'failed' WHEN v_live < v_mapped THEN 'partial' ELSE 'ok' END;
     UPDATE geotab_sync_runs SET finished_at = clock_timestamp(), status = v_status, devices_seen = v_seen,
       readings_written = v_written, unmapped_devices = v_unmapped, decreases = v_dec
      WHERE id = v_run;

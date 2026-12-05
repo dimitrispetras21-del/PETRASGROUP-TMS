@@ -101,6 +101,24 @@ test('behaviour on PGlite', { skip: !PGLITE && 'PGLITE not set' }, async () => {
   assert.equal(r.status, 'failed');
   assert.equal((await db.query(`SELECT error FROM geotab_sync_runs WHERE id = ${r.run_id}`)).rows[0].error, 'Geotab Authenticate: HTTP 503');
 
+  // malformed fields are skipped, never fatal: the run row survives and the good device is written
+  r = await ingest({ started_at: 'not a date', error: null, devices: [
+    d({ device_id: null, odometer_m: 1000, read_at: '2026-12-08T18:00:00Z' }),
+    d({ device_id: dev[1].device_id, odometer_m: 100000600, read_at: 'garbage' }),
+    d({ device_id: dev[0].device_id, odometer_m: 400001000, read_at: '2026-12-08T18:00:00Z' }) ] });
+  assert.equal(r.devices_seen, 3);
+  assert.equal(r.readings_written, 1);
+  assert.equal(r.status, 'partial');
+  assert.ok((await db.query(`SELECT 1 FROM geotab_sync_runs WHERE id = ${r.run_id}`)).rows.length);
+
+  // a sold truck's reading does not make a run 'ok' while a live truck is missing
+  await db.exec(`DELETE FROM geotab_devices WHERE truck_id NOT IN (${dev[0].truck_id}, ${dev[1].truck_id})`);
+  await db.exec(`UPDATE trucks SET deleted_at = now() WHERE id = ${dev[1].truck_id}`);
+  r = await ingest({ started_at: '2026-12-09T00:30:00Z', error: null, devices: [
+    d({ device_id: dev[1].device_id, odometer_m: 100002000, read_at: '2026-12-09T18:00:00Z' }) ] });
+  assert.equal(r.readings_written, 1);
+  assert.equal(r.status, 'partial'); // the live truck dev[0] has no row from this run
+
   // a malformed payload is refused, not read as zero devices
   await assert.rejects(db.query(`SELECT geotab_odometer_ingest('{"devices": 5}'::jsonb)`), /devices must be an array/);
 
