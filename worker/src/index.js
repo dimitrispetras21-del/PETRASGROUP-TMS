@@ -3667,7 +3667,10 @@ const PLAN_RULE_TEXT = {
   // wait (the detail = point:missing); board_line: a line of the other side, of a point no longer live, or of an order
   // not sent to the board
   board_short: "Δεν περιμένουν τόσες παλέτες για αυτό το σημείο — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε",
-  board_line: "Μια γραμμή δεν ανήκει σε αυτή την κατεύθυνση ή η παραγγελία της δεν είναι πια στον πίνακα — τίποτα δεν γράφτηκε"
+  board_line: "Μια γραμμή δεν ανήκει σε αυτή την κατεύθυνση ή η παραγγελία της δεν είναι πια στον πίνακα — τίποτα δεν γράφτηκε",
+  // 124 — the undo of a join (owner 5/12, E2). The detail = trip:side, «:ran» when a point of it already ran or has a
+  // local loading, «:across» when a piece crosses to the other side: one sentence, the screen re-reads either way
+  board_unjoin: "Το φορτίο δεν βγαίνει πια χωριστά: δεν είναι μαζί με άλλο φορτίο του φορτηγού ή κάτι του έχει ήδη γίνει — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε"
 };
 const PLAN_CHECK_TEXT = {
   // 071 CHECKs on ct_round_trips (+ partner_needs_partner, live before 071:
@@ -6285,8 +6288,8 @@ var PLAN_PERMS = {
   // loads / loads-send (121, the national load board, owner 5/12 E1): every role reads the board; only owner and
   // dispatcher send a point to it (and, from 123, build and change its loads). Asked of the owner, not inferred from
   // decision 41: the board is the dispatcher's tool.
-  owner: { board: ["GET"], loads: ["GET"], "loads-send": ["POST"], "loads-apply": ["POST"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "rt-clear": ["POST"], delete: ["POST"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], "segment-remove": ["POST"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
-  dispatcher: { board: ["GET"], loads: ["GET"], "loads-send": ["POST"], "loads-apply": ["POST"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "rt-clear": ["POST"], delete: ["POST"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], "segment-remove": ["POST"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
+  owner: { board: ["GET"], loads: ["GET"], "loads-send": ["POST"], "loads-apply": ["POST"], "loads-unjoin": ["POST"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "rt-clear": ["POST"], delete: ["POST"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], "segment-remove": ["POST"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
+  dispatcher: { board: ["GET"], loads: ["GET"], "loads-send": ["POST"], "loads-apply": ["POST"], "loads-unjoin": ["POST"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "rt-clear": ["POST"], delete: ["POST"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], "segment-remove": ["POST"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
   management: { board: ["GET"], loads: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
   accountant: { board: ["GET"], loads: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], delete: ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
   warehouse: { board: ["GET"], loads: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] }
@@ -6475,7 +6478,11 @@ var PLAN_ROUTES = [
   // 123 — one act of the board's sheet (owner 5/12, wave 2b): {request_id, expect, set} per load and per «δεν
   // υπάρχουν»; a stale screen is refused (board_changed) and nothing is written. Owner + dispatcher only (E1).
   // Deploy guard marker (worker-guard --lapply).
-  { method: "POST", re: /^\/plan\/loads\/apply$/, resource: "loads-apply", rpc: "plan_board_apply", migration: "123" }
+  { method: "POST", re: /^\/plan\/loads\/apply$/, resource: "loads-apply", rpc: "plan_board_apply", migration: "123" },
+  // 124 — the undo of a join (owner 5/12, E2): when the Weekly gives a board load the truck of that day's other side,
+  // PATCH /plan/rt puts it in that trip (answer.joined); this takes it out again, {rt_id, side}, to a trip of its own
+  // with the same vehicle. Owner + dispatcher only (E1). Deploy guard marker (worker-guard --ljoin).
+  { method: "POST", re: /^\/plan\/loads\/unjoin$/, resource: "loads-unjoin", rpc: "plan_board_unjoin", migration: "124" }
 ];
 // Reads: the query string → RPC args, or a 400 before any DB call.
 // The week is a TMS week: Saturday to Friday (TmsWeek), named by its Saturday.
