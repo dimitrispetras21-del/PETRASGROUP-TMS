@@ -1,4 +1,4 @@
--- 121 ROLLBACK. One DO block, ASCII. Step 1 (always): the role cannot log in any more, the checks go off, maint_plan
+-- 122 ROLLBACK. One DO block, ASCII. Step 1 (always): the role cannot log in any more, the checks go off, maint_plan
 -- gets its two columns and its old status view back. Step 2 (ONLY with the flag): the history is dropped - past days
 -- cannot be fetched from Geotab again, so it needs an explicit decision of the owner, in the same session first:
 --   SELECT set_config('geotab.drop_history', 'yes', false);
@@ -7,7 +7,7 @@ BEGIN
   PERFORM set_config('lock_timeout', '5s', true);
   PERFORM set_config('search_path', 'public, pg_temp', true);
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'geotab_sync') THEN ALTER ROLE geotab_sync NOLOGIN; END IF;
-  UPDATE monitoring.checks SET enabled = false, disabled_reason = '121 rolled back' WHERE id IN ('B-102','B-103');
+  UPDATE monitoring.checks SET enabled = false, disabled_reason = '122 rolled back' WHERE id IN ('B-102','B-103');
 
   DROP VIEW IF EXISTS public.maint_plan_status;
   ALTER TABLE public.maint_plan ADD COLUMN IF NOT EXISTS current_odometer_km integer, ADD COLUMN IF NOT EXISTS odometer_reading_date date;
@@ -32,9 +32,9 @@ BEGIN
       REVOKE USAGE ON SCHEMA public FROM geotab_sync;
       DROP ROLE geotab_sync;
     END IF;
-    RAISE NOTICE '121 rolled back, history dropped';
+    RAISE NOTICE '122 rolled back, history dropped';
   ELSE
-    RAISE NOTICE '121 rolled back: geotab_sync NOLOGIN, maint_plan restored; history KEPT (no geotab.drop_history flag)';
+    RAISE NOTICE '122 rolled back: geotab_sync NOLOGIN, maint_plan restored; history KEPT (no geotab.drop_history flag)';
   END IF;
   PERFORM pg_notify('pgrst', 'reload schema');
 END

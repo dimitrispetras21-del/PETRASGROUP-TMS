@@ -1,4 +1,4 @@
-// Builds the VALUES rows of migration 121's device mapping from measure.json (Task 1) and trucks.json (a SELECT of
+// Builds the VALUES rows of migration 122's device mapping from measure.json (Task 1) and trucks.json (a SELECT of
 // trucks). Matching by normalized plate, then by normalized device name; a device that matches no truck or two
 // trucks is printed and the tool exits 1 (no guessing — the mapping is written once, by a person who read it).
 // Run: node geotab-sync/tools/seed-sql.mjs geotab-sync/measure.json geotab-sync/trucks.json 'CB2998EE'

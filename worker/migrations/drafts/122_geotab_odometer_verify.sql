@@ -1,8 +1,8 @@
--- 121 VERIFY - read-only, ONE row. Run after 121 (and any time after). ASCII.
--- EXPECTED after 121: applied '121 in place', mapped 25, ignored 1, exec_only_sync true, role_login true,
+-- 122 VERIFY - read-only, ONE row. Run after 122 (and any time after). ASCII.
+-- EXPECTED after 122: applied '122 in place', mapped 25, ignored 1, exec_only_sync true, role_login true,
 --   maint_plan_cols 0, checks_off 2, b54_equals_triggers true. readings_today / last_run_status move from the first night.
 -- The proof of a night is readings_today = 25 and last_run_status = 'ok', never the Worker log.
-SELECT CASE WHEN to_regclass('public.truck_odometer_readings') IS NOT NULL THEN '121 in place' ELSE 'before 121' END AS applied,
+SELECT CASE WHEN to_regclass('public.truck_odometer_readings') IS NOT NULL THEN '122 in place' ELSE 'before 122' END AS applied,
        CASE WHEN to_regclass('public.geotab_devices') IS NULL THEN 0 ELSE (xpath('/row/c/text()', query_to_xml('SELECT count(*) AS c FROM public.geotab_devices WHERE truck_id IS NOT NULL', false, true, '')))[1]::text::int END AS mapped,
        CASE WHEN to_regclass('public.geotab_devices') IS NULL THEN 0 ELSE (xpath('/row/c/text()', query_to_xml('SELECT count(*) AS c FROM public.geotab_devices WHERE ignored_reason IS NOT NULL', false, true, '')))[1]::text::int END AS ignored,
        coalesce((SELECT has_function_privilege('geotab_sync', p.oid, 'EXECUTE') AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')

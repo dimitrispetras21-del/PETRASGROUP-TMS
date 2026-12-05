@@ -1,4 +1,4 @@
--- 121 MyGeotab phase 1: truck odometers (owner 5/12/2026). Spec: docs/superpowers/specs/2026-12-05-geotab-odometer-design.md
+-- 122 MyGeotab phase 1: truck odometers (owner 5/12/2026). Spec: docs/superpowers/specs/2026-12-05-geotab-odometer-design.md
 -- One DO block (the Supabase SQL editor is not atomic across statements). Run after 15:00, only after the dry run and
 -- the owner's go in the chat. ASCII only.
 -- After it, the owner sets the password in the SQL editor, OUTSIDE this file (the repo is public):
@@ -13,15 +13,15 @@ BEGIN
   PERFORM set_config('search_path', 'public, pg_temp', true);
 
   -- ===== PART 0: guards
-  IF to_regclass('public.truck_odometer_readings') IS NOT NULL THEN RAISE EXCEPTION '121 already applied'; END IF;
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'geotab_sync') THEN RAISE EXCEPTION '121: role geotab_sync exists already'; END IF;
+  IF to_regclass('public.truck_odometer_readings') IS NOT NULL THEN RAISE EXCEPTION '122 already applied'; END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'geotab_sync') THEN RAISE EXCEPTION '122: role geotab_sync exists already'; END IF;
   IF (SELECT count(*) FROM public.maint_plan) > 0 THEN
-    RAISE EXCEPTION '121: maint_plan has rows; its odometer columns would be dropped with data in them - stop and ask the owner';
+    RAISE EXCEPTION '122: maint_plan has rows; its odometer columns would be dropped with data in them - stop and ask the owner';
   END IF;
   IF (SELECT count(*) FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role','tms_reader','tms_check_runner')) <> 5 THEN
-    RAISE EXCEPTION '121: an expected role is missing';
+    RAISE EXCEPTION '122: an expected role is missing';
   END IF;
-  IF EXISTS (SELECT 1 FROM monitoring.checks WHERE id IN ('B-102','B-103')) THEN RAISE EXCEPTION '121: check id B-102 or B-103 taken'; END IF;
+  IF EXISTS (SELECT 1 FROM monitoring.checks WHERE id IN ('B-102','B-103')) THEN RAISE EXCEPTION '122: check id B-102 or B-103 taken'; END IF;
   SELECT count(*) INTO v_b54_before FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace ns ON ns.oid = c.relnamespace
    WHERE NOT t.tgisinternal AND t.tgenabled <> 'D' AND ns.nspname = 'public';
 
@@ -101,7 +101,7 @@ BEGIN
   -- seed:end
   SELECT count(*) FILTER (WHERE truck_id IS NOT NULL), count(*) FILTER (WHERE ignored_reason IS NOT NULL)
     INTO v_mapped, v_ignored FROM public.geotab_devices;
-  IF v_mapped <> 25 OR v_ignored <> 1 THEN RAISE EXCEPTION '121: seed gives % trucks and % ignored, expected 25 and 1', v_mapped, v_ignored; END IF;
+  IF v_mapped <> 25 OR v_ignored <> 1 THEN RAISE EXCEPTION '122: seed gives % trucks and % ignored, expected 25 and 1', v_mapped, v_ignored; END IF;
 
   -- ===== PART 2: the one door for writes
   CREATE FUNCTION public.geotab_odometer_ingest(p jsonb) RETURNS jsonb
@@ -224,39 +224,39 @@ BEGIN
    $q$SELECT coalesce(array_agg(t.legacy_id ORDER BY t.license_plate), '{}') FROM geotab_devices g JOIN trucks t ON t.id = g.truck_id
      WHERE NOT EXISTS (SELECT 1 FROM truck_odometer_readings r WHERE r.truck_id = g.truck_id AND r.checked_at > now() - interval '48 hours')$q$,
    'trucks', '>', 0, 'P2', 'daily', false, 'fixed SQL check', 'A parked truck does not count (freshness is checked_at).',
-   '{geotab-sync/src/index.js,worker/migrations/121_geotab_odometer.sql}', false, 'off until the first good live night (spec 121, step 4)'),
+   '{geotab-sync/src/index.js,worker/migrations/122_geotab_odometer.sql}', false, 'off until the first good live night (spec 122, step 4)'),
   ('B-103', U&'\0386\03b3\03bd\03c9\03c3\03c4\03b7 \03c3\03c5\03c3\03ba\03b5\03c5\03ae Geotab \03ae \03c7\03b9\03bb\03b9\03bf\03bc\03b5\03c4\03c1\03b7\03c4\03ae\03c2 \03c0\03bf\03c5 \03ad\03c0\03b5\03c3\03b5', '{}',
    $q$SELECT (SELECT count(*) FROM geotab_devices WHERE truck_id IS NULL AND ignored_reason IS NULL)
      + (SELECT count(*) FROM truck_odometer_readings WHERE decreased AND checked_at > now() - interval '48 hours')$q$,
    $q$SELECT coalesce(array_agg(DISTINCT t.legacy_id), '{}') FROM truck_odometer_readings r JOIN trucks t ON t.id = r.truck_id
      WHERE r.decreased AND r.checked_at > now() - interval '48 hours'$q$,
    'trucks', '>', 0, 'P3', 'daily', false, 'fixed SQL check', 'The reefer (ignored_reason) does not count.',
-   '{worker/migrations/121_geotab_odometer.sql}', false, 'off until the first good live night (spec 121, step 4)');
+   '{worker/migrations/122_geotab_odometer.sql}', false, 'off until the first good live night (spec 122, step 4)');
 
   -- ===== PART 7: proofs
   IF has_function_privilege('anon', 'public.geotab_odometer_ingest(jsonb)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.geotab_odometer_ingest(jsonb)', 'EXECUTE')
      OR has_function_privilege('service_role', 'public.geotab_odometer_ingest(jsonb)', 'EXECUTE')
      OR NOT has_function_privilege('geotab_sync', 'public.geotab_odometer_ingest(jsonb)', 'EXECUTE') THEN
-    RAISE EXCEPTION '121 proof: EXECUTE is not geotab_sync only';
+    RAISE EXCEPTION '122 proof: EXECUTE is not geotab_sync only';
   END IF;
   IF has_table_privilege('geotab_sync', 'public.truck_odometer_readings', 'SELECT,INSERT,UPDATE,DELETE')
      OR has_table_privilege('anon', 'public.v_truck_odometer', 'SELECT')
      OR has_table_privilege('service_role', 'public.truck_odometer_readings', 'INSERT,UPDATE,DELETE,TRUNCATE') THEN
-    RAISE EXCEPTION '121 proof: a table is open beyond the plan';
+    RAISE EXCEPTION '122 proof: a table is open beyond the plan';
   END IF;
   BEGIN
     INSERT INTO public.truck_odometer_readings (truck_id, reading_date, odometer_km, read_at, checked_at, source)
     SELECT truck_id, current_date, -1, now(), now(), 'geotab' FROM public.geotab_devices WHERE truck_id IS NOT NULL LIMIT 1;
-    RAISE EXCEPTION '121 proof: a negative odometer was accepted';
+    RAISE EXCEPTION '122 proof: a negative odometer was accepted';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
   -- no trigger added: B-54 (count of enabled public triggers) must not move
   IF (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace ns ON ns.oid = c.relnamespace
        WHERE NOT t.tgisinternal AND t.tgenabled <> 'D' AND ns.nspname = 'public') <> v_b54_before THEN
-    RAISE EXCEPTION '121 proof: trigger count moved';
+    RAISE EXCEPTION '122 proof: trigger count moved';
   END IF;
   PERFORM pg_notify('pgrst', 'reload schema');
-  RAISE NOTICE '121 applied: % trucks mapped, % ignored; set the geotab_sync password next (outside the repo)', v_mapped, v_ignored;
+  RAISE NOTICE '122 applied: % trucks mapped, % ignored; set the geotab_sync password next (outside the repo)', v_mapped, v_ignored;
 END
 $do$;

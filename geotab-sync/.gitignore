@@ -1,6 +1,6 @@
 # credentials (owner fills them; never committed, never read by an agent)
-.dev.vars
-probe/.dev.vars
+.dev.vars*
+probe/.dev.vars*
 # measurement output: device ids and odometers, kept out of the public repo
 measure.json
 trucks.json

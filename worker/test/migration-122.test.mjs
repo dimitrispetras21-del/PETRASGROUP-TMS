@@ -1,4 +1,4 @@
-// 121 (owner 5/12/2026, MyGeotab phase 1: truck odometers): the four files are ASCII, the dry run carries the apply
+// 122 (owner 5/12/2026, MyGeotab phase 1: truck odometers): the four files are ASCII, the dry run carries the apply
 // block word for word, the seed was generated (no marker left), and, where PGlite is installed (PGLITE=<path to
 // @electric-sql/pglite/dist/index.js>), on a small copy of trucks / maint_plan / monitoring.checks: one reading per
 // truck per day, a re-run the same day adds nothing, a lower value is kept with decreased = true, an unknown device
@@ -10,23 +10,23 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const M = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../migrations');
-const FILES = ['121_geotab_odometer.sql', '121_geotab_odometer_dryrun.sql', '121_geotab_odometer_rollback.sql', '121_geotab_odometer_verify.sql'];
+const FILES = ['122_geotab_odometer.sql', '122_geotab_odometer_dryrun.sql', '122_geotab_odometer_rollback.sql', '122_geotab_odometer_verify.sql'];
 const read = (f) => fs.readFileSync([path.join(M, 'drafts', f), path.join(M, f)].find((p) => fs.existsSync(p)) || path.join(M, f), 'utf8');
 
-test('121 files are ASCII', () => {
+test('122 files are ASCII', () => {
   for (const f of FILES) assert.ok(!/[^\x00-\x7F]/.test(read(f)), f);
 });
 
 test('the dry run is the apply block plus proofs, and ends in a deliberate error', () => {
-  const apply = read('121_geotab_odometer.sql');
-  const dry = read('121_geotab_odometer_dryrun.sql');
+  const apply = read('122_geotab_odometer.sql');
+  const dry = read('122_geotab_odometer_dryrun.sql');
   const part = (s, a, b) => s.slice(s.indexOf(a), s.indexOf(b));
   assert.equal(part(dry, '\nBEGIN\n', '-- ===== DRY RUN ONLY').trimEnd(), part(apply, '\nBEGIN\n', 'END\n$do$;').trimEnd());
-  assert.match(dry, /RAISE EXCEPTION 'DRY RUN 121 finished: [^']*nothing kept \(deliberate error\)'/);
+  assert.match(dry, /RAISE EXCEPTION 'DRY RUN 122 finished: [^']*nothing kept \(deliberate error\)'/);
 });
 
 test('the device seed was generated: no marker left, 26 rows of which 1 ignored', () => {
-  const apply = read('121_geotab_odometer.sql');
+  const apply = read('122_geotab_odometer.sql');
   assert.doesNotMatch(apply, /@@SEED@@/);
   const seed = apply.slice(apply.indexOf('-- seed:begin'), apply.indexOf('-- seed:end'));
   assert.equal((seed.match(/^\s+\('/gm) || []).length, 26);
@@ -34,7 +34,7 @@ test('the device seed was generated: no marker left, 26 rows of which 1 ignored'
 });
 
 test('born closed: EXECUTE only to geotab_sync, nothing to PUBLIC/anon/authenticated, no password in the file', () => {
-  const apply = read('121_geotab_odometer.sql');
+  const apply = read('122_geotab_odometer.sql');
   assert.match(apply, /REVOKE ALL ON FUNCTION public\.geotab_odometer_ingest\(jsonb\) FROM PUBLIC, anon, authenticated, service_role;/);
   assert.match(apply, /GRANT EXECUTE ON FUNCTION public\.geotab_odometer_ingest\(jsonb\) TO geotab_sync;/);
   // the only mention allowed is the comment telling the owner to set it outside the repo
@@ -64,7 +64,7 @@ test('behaviour on PGlite', { skip: !PGLITE && 'PGLITE not set' }, async () => {
     INSERT INTO monitoring.checks (id, red_value) VALUES ('B-54', 0);
   `);
   // the seed of the real file names real truck ids; the PGlite copy gets exactly those trucks
-  const apply = read('121_geotab_odometer.sql');
+  const apply = read('122_geotab_odometer.sql');
   const ids = [...apply.matchAll(/^\s+\('[^']*', (\d+),/gm)].map((m) => m[1]);
   await db.exec(ids.map((id) => `INSERT INTO trucks VALUES (${id}, 'rec${id}', 'P${id}', 'b', 'm', NULL);`).join('\n'));
   await db.exec(apply);
@@ -109,5 +109,5 @@ test('behaviour on PGlite', { skip: !PGLITE && 'PGLITE not set' }, async () => {
   assert.equal(cols.length, 0);
 
   // the second apply stops
-  await assert.rejects(db.exec(apply), /121 already applied/);
+  await assert.rejects(db.exec(apply), /122 already applied/);
 });
