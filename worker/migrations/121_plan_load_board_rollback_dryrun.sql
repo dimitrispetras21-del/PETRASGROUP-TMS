@@ -22,7 +22,7 @@ BEGIN
     RAISE EXCEPTION '121 rollback: 121 has not run, nothing to reverse';
   END IF;
   IF to_regprocedure('public.plan_board_apply(jsonb,text,text)') IS NOT NULL THEN
-    RAISE EXCEPTION '121 rollback: 122 (plan_board_apply) is in place - run its rollback first';
+    RAISE EXCEPTION '121 rollback: 123 (plan_board_apply) is in place - run its rollback first';
   END IF;
   SELECT (SELECT count(*) FROM public.shipments WHERE board_at IS NOT NULL)
        + (SELECT count(*) FROM public.shipment_pieces WHERE not_there_at IS NOT NULL)
