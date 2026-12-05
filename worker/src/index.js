@@ -3656,7 +3656,12 @@ const PLAN_RULE_TEXT = {
   draft_pieces: "Τα φορτία του αιτήματος δεν είναι ακριβώς αυτά του πρόχειρου — ανανέωσε τη σελίδα",
   draft_not_ready: "Ένα φορτίο του πρόχειρου σβήστηκε, έσπασε, ανατέθηκε ή μετακινήθηκε — βγάλ' το πρώτα από το πρόχειρο",
   draft_piece_missing: "Το φορτίο δεν είναι πια σε αυτό το πρόχειρο — ανανέωσε τη σελίδα",
-  piece_in_draft: "Το φορτίο είναι ήδη σε πρόχειρο — ανανέωσε τη σελίδα"
+  piece_in_draft: "Το φορτίο είναι ήδη σε πρόχειρο — ανανέωσε τη σελίδα",
+  // 121 — the national load board (owner 5/12). board_changed's detail = the point and when it was sent («out» = taken
+  // back): the screen names who changed it from its own re-read, never from a code
+  board_changed: "Η παραγγελία άλλαξε στον πίνακα από άλλον — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε",
+  board_in_use: "Η παραγγελία έχει ήδη φορτία ή σημάδια στον πίνακα — βγάλ' τα πρώτα και μετά πάρ' την πίσω",
+  board_no_points: "Η παραγγελία δεν έχει σημεία για τα εθνικά — δεν μπαίνει στον πίνακα"
 };
 const PLAN_CHECK_TEXT = {
   // 071 CHECKs on ct_round_trips (+ partner_needs_partner, live before 071:
@@ -6271,11 +6276,14 @@ var PLAN_PERMS = {
   // delete a draft - every role that writes on the board; a draft is not a
   // trip, and its delete is soft with a trace. Its realize is the act of
   // POST /plan/legs on the draft's pieces: resource legs, as /plan/legs.
-  owner: { board: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "rt-clear": ["POST"], delete: ["POST"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], "segment-remove": ["POST"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
-  dispatcher: { board: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "rt-clear": ["POST"], delete: ["POST"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], "segment-remove": ["POST"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
-  management: { board: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
-  accountant: { board: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], delete: ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
-  warehouse: { board: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] }
+  // loads / loads-send (121, the national load board, owner 5/12 E1): every role reads the board; only owner and
+  // dispatcher send a point to it (and, from 122, build and change its loads). Asked of the owner, not inferred from
+  // decision 41: the board is the dispatcher's tool.
+  owner: { board: ["GET"], loads: ["GET"], "loads-send": ["POST"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "rt-clear": ["POST"], delete: ["POST"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], "segment-remove": ["POST"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
+  dispatcher: { board: ["GET"], loads: ["GET"], "loads-send": ["POST"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "rt-clear": ["POST"], delete: ["POST"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], "segment-remove": ["POST"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
+  management: { board: ["GET"], loads: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
+  accountant: { board: ["GET"], loads: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], delete: ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
+  warehouse: { board: ["GET"], loads: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] }
 };
 function planCan(role, resource, method) {
   const r = PLAN_PERMS[role];
@@ -6452,7 +6460,12 @@ var PLAN_ROUTES = [
   { method: "PATCH", re: /^\/plan\/drafts\/(\d+)$/, resource: "drafts", rpc: "plan_draft_update", idKey: "draft_id", migration: "102" },
   { method: "POST", re: /^\/plan\/drafts\/(\d+)\/pieces$/, resource: "drafts", rpc: "plan_draft_pieces", idKey: "draft_id", migration: "102" },
   { method: "POST", re: /^\/plan\/drafts\/(\d+)\/delete$/, resource: "drafts", rpc: "plan_draft_delete", idKey: "draft_id", migration: "102" },
-  { method: "POST", re: /^\/plan\/drafts\/(\d+)\/realize$/, resource: "legs", rpc: "plan_draft_realize", idKey: "draft_id", migration: "102" }
+  { method: "POST", re: /^\/plan\/drafts\/(\d+)\/realize$/, resource: "legs", rpc: "plan_draft_realize", idKey: "draft_id", migration: "102" },
+  // 121 — the national load board (owner 5/12, wave 2a). The read is every point waiting from ?from= (E9: the day the
+  // board opens) and every board load; the send marks a whole order sent to the board, carrying what the sender saw
+  // (expect: board_changed otherwise). No dry run: a send moves nothing. Deploy guard markers (worker-guard --lboard).
+  { method: "GET", re: /^\/plan\/loads$/, resource: "loads", rpc: "plan_loads_read", read: planLoadsArgs, migration: "121" },
+  { method: "POST", re: /^\/plan\/loads\/send$/, resource: "loads-send", rpc: "plan_board_send", migration: "121" }
 ];
 // Reads: the query string → RPC args, or a 400 before any DB call.
 // The week is a TMS week: Saturday to Friday (TmsWeek), named by its Saturday.
@@ -6538,6 +6551,18 @@ function planDraftHistoryArgs(url, caller, match) {
   return { args: { p_draft: Number(id), p_role: caller.role } };
 }
 __name(planDraftHistoryArgs, "planDraftHistoryArgs");
+// GET /plan/loads?from=YYYY-MM-DD: the one key, a real calendar day. Required: without it the DB would have to guess
+// the day the board opened (E9), and a wrong guess hides or shows a week in silence (αρχή 1).
+function planLoadsArgs(url, caller) {
+  const from = url.searchParams.get("from") || "";
+  const keys = [...url.searchParams.keys()];
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(from) ? new Date(`${from}T00:00:00Z`) : null;
+  if (keys.some((k) => k !== "from") || keys.length !== 1 || !d || isNaN(d) || d.toISOString().slice(0, 10) !== from) {
+    return { error: "from: η ημέρα από την οποία δείχνει ο πίνακας (ΕΕΕΕ-ΜΜ-ΗΗ)", code: "bad_from" };
+  }
+  return { args: { p_from: from, p_role: caller.role } };
+}
+__name(planLoadsArgs, "planLoadsArgs");
 // GET /plan/config: FE-1 changes behaviour only when this says day L has come, so an answer it cannot read is
 // a loud 500 (plan_failed), never a {cutover_day: null} that would read as «not yet» (αρχή 1). writes_open is the
 // switch of THIS deployed Worker, not a DB value: deploy 2 flips it, and the screen sees which Worker answers.

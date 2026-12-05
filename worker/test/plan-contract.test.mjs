@@ -90,6 +90,7 @@ const f098 = () => readOne(['drafts/098_plan_transfer_point.sql', '098_plan_tran
 const f099 = () => readOne(['drafts/099_plan_transfer.sql', '099_plan_transfer.sql'],
   'copy it from the SQL branch: git checkout origin/feat/transfer-099-act -- worker/migrations/drafts/099_plan_transfer.sql');
 const f102 = () => readOne(['drafts/102_plan_drafts.sql', '102_plan_drafts.sql'], 'it is on main since #238');
+const f121 = () => readOne(['drafts/121_plan_load_board.sql', '121_plan_load_board.sql'], 'it travels with this Worker change (owner 5/12)');
 const f111 = () => readOne(['111_intl_form_stops.sql', 'drafts/111_intl_form_stops.sql'], 'it ran 8/11 and is on main');
 const f113 = () => readOne(['drafts/113_stop_load_seq.sql', '113_stop_load_seq.sql'], 'it travels with this Worker change (owner 15/11)');
 // 074 may still be in review when deploy 1 goes (it runs on day L): null when no copy is on this branch
@@ -132,6 +133,8 @@ const CODES_099 = ['transfer_at_hub', 'transfer_next_leg', 'transfer_not_on_boar
 // 102 (shared drafts): the codes its PR names (header «NEW REFUSAL CODES»), minus 072's it reuses
 const CODES_102 = ['draft_empty', 'draft_gone', 'draft_not_ready', 'draft_piece_missing', 'draft_pieces', 'draft_side', 'draft_stale',
   'piece_in_draft'];
+// 121 (the national load board, owner 5/12): its own raises, minus 072's bad_input it reuses
+const CODES_121 = ['board_changed', 'board_in_use', 'board_no_points'];
 // Retired by the spec §7 — must appear nowhere (plan Interfaces).
 const RETIRED = ['hub_endpoint', 'piece_planned', 'bridge_moved', 'bridge_split', 'legacy_nl', 'frozen',
   'restore_expired', 'restore_conflict', 'partner_rate_on_owned', 'window_order'];
@@ -284,7 +287,8 @@ test('every plan: code has its own Greek text, the DB detail apart (owner 8/11: 
   assert.match(f095().sql, /return 'seg_place_text:'/, '095 raises seg_place_text');
   // 110 plan_rt_expect_change: another person's change since the board was read (its text came with this Worker)
   assert.match(f110().sql, /plan_h_raise\('rt_changed'/, '110 raises rt_changed');
-  const all = [...EARLIER(), 'seg_place_text', 'rt_changed', ...CODES_098, ...CODES_099, ...CODES_102];
+  assert.deepEqual(codesLater(f121().sql, EARLIER()), CODES_121, '121 codes');
+  const all = [...EARLIER(), 'seg_place_text', 'rt_changed', ...CODES_098, ...CODES_099, ...CODES_102, ...CODES_121];
   for (const code of all) {
     assert.ok(Object.prototype.hasOwnProperty.call(W.PLAN_RULE_TEXT, code), `«${code}» has no Greek text in PLAN_RULE_TEXT`);
     const r = W.stockRuleError({ pg: { code: '23514', hint: 'plan:' + code, message: `plan rule broken: ${code}:RT-1280` } });
@@ -466,7 +470,7 @@ test('every PLAN_ROUTES rpc exists in 072 / 072b with the argument names the Wor
   assert.ok(routes, 'PLAN_ROUTES not found in worker/src/index.js');
   // the 074a and 077 reads have their own tests below
   const routed = new Set([...routes[0].matchAll(/"(plan_[a-z_]+)"/g)].map((m) => m[1])
-    .filter((fn) => !Object.hasOwn(READS_074A, fn) && !Object.hasOwn(READS_077, fn) && !Object.hasOwn(ROAD_RPCS, fn)));
+    .filter((fn) => !Object.hasOwn(READS_074A, fn) && !Object.hasOwn(READS_077, fn) && !Object.hasOwn(ROAD_RPCS, fn) && !Object.hasOwn(LOADS_121, fn)));
   for (const fn of routed) assert.deepEqual(sigs[fn], want[fn] || WRITE, `${fn}: 072 signature vs the Worker's args`);
   assert.deepEqual([...routed].sort(), Object.keys(sigs).filter((x) => x !== 'plan_rt_create').sort(),
     'every public plan_* routed once; plan_rt_create internal (decision 3)');
@@ -517,6 +521,27 @@ test('077 creates GET /plan/orders/:id\'s read with the argument names the Worke
 // migration with exactly the argument names the Worker sends, SECURITY DEFINER, born closed (REVOKE from every API
 // role, EXECUTE for the service role only), routed exactly once. Read from the files, so a rename fails here, not on
 // the first transfer of a dispatcher (αρχή 6).
+// 121 (owner 5/12): the board's read and send, created with exactly the argument names the Worker sends, definer,
+// EXECUTE for the service role only (one c_acts list, revoked and granted in one loop), each routed once
+const LOADS_121 = { plan_loads_read: ['p_from', 'p_role'], plan_board_send: ['p', 'p_actor', 'p_role'] };
+test('121 creates the two RPCs of /plan/loads with the argument names the Worker sends, service role only', () => {
+  const t = f121().sql;
+  const sigs = Object.fromEntries([...t.matchAll(/CREATE FUNCTION public\.(plan_[a-z_]+)\(([^)]*)\)/g)]
+    .map((m) => [m[1], m[2].split(',').map((a) => a.trim().split(/\s+/)[0]).filter(Boolean)]));
+  assert.deepEqual(Object.keys(sigs).sort(), Object.keys(LOADS_121).sort());
+  for (const [fn, args] of Object.entries(LOADS_121)) {
+    assert.deepEqual(sigs[fn], args, `${fn}: 121 signature vs the Worker's args`);
+    assert.equal(src.split(`rpc: "${fn}"`).length - 1, 1, `${fn} is routed once in PLAN_ROUTES`);
+    assert.match(t, new RegExp(`FUNCTION public\\.${fn}\\([^)]*\\) RETURNS jsonb\\s+LANGUAGE plpgsql (?:STABLE )?SECURITY DEFINER`), `${fn}: SECURITY DEFINER`);
+  }
+  const acts = /c_acts CONSTANT text\[\] := ARRAY\[([\s\S]*?)\];/.exec(t);
+  assert.ok(acts, '121 c_acts not found');
+  assert.deepEqual([...acts[1].matchAll(/public\.([a-z_]+)\(/g)].map((m) => m[1]).sort(), Object.keys(LOADS_121).sort());
+  assert.match(t, /FOREACH v_sig IN ARRAY c_acts LOOP\s+EXECUTE format\('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', v_sig\);\s+EXECUTE format\('GRANT EXECUTE ON FUNCTION %s TO service_role', v_sig\);/);
+  const body = /function planLoadsArgs\(url, caller\) \{[\s\S]*?\n\}/.exec(src);
+  assert.ok(body, 'planLoadsArgs not found');
+  assert.deepEqual([...body[0].matchAll(/(p_[a-z_]+):/g)].map((m) => m[1]), LOADS_121.plan_loads_read, 'planLoadsArgs');
+});
 const ROAD_RPCS = {
   plan_transfer: ['p', 'p_actor', 'p_role'],
   plan_drafts_read: ['p_point', 'p_role'], plan_draft_history: ['p_draft', 'p_role'],

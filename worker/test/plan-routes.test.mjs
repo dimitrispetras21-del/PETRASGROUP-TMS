@@ -736,8 +736,8 @@ test('schema_behind names 072b on the three handover routes and 072 elsewhere; s
       ['plan_order_read', '077'], ['plan_seg_change', '072b'], ['plan_seg_fix', '072b'], ['plan_seg_remove', '072b'],
       ['plan_transfer', '099'], ['plan_drafts_read', '102'], ['plan_draft_history', '102'], ['plan_draft_create', '102'],
       ['plan_draft_move', '102'], ['plan_draft_update', '102'], ['plan_draft_pieces', '102'], ['plan_draft_delete', '102'],
-      ['plan_draft_realize', '102']],
-    'only the four 074a reads (F5), the 077 order read, the three handover routes, the transfer (099) and the eight draft routes (102) name another migration');
+      ['plan_draft_realize', '102'], ['plan_loads_read', '121'], ['plan_board_send', '121']],
+    'only the four 074a reads (F5), the 077 order read, the three handover routes, the transfer (099) and the eight draft routes (102) and the load board two (121) name another migration');
   // the Move that would narrow a cycle past a handover with the list bypassed: 422, the RT and the time in brackets
   routes.length = 0;
   on('POST', 'rpc/plan_move_pieces', () => planReject('seg_outside', 'RT-1290 26/10 09:00'));
@@ -1229,6 +1229,47 @@ test('102 reads: a point that is not a positive id, another key, or a repeated p
   assert.equal(r.status, 400, r.text);
   assert.equal(r.json.error.code, 'bad_draft_id');
   assert.equal(calls.length, 0);
+});
+
+test('121: GET /plan/loads?from= → plan_loads_read(p_from, p_role) for every role; a bad or missing from, another key → 400 bad_from, zero DB calls', async () => {
+  const body = { from: '2026-12-07', today: '2026-12-05', points: [], loads: [] };
+  on('POST', 'rpc/plan_loads_read', () => json(body));
+  for (const role of ALL_ROLES) {
+    calls.length = 0;
+    const r = await call(role, 'GET', '/plan/loads?from=2026-12-07');
+    assert.equal(r.status, 200, `${role}: ${r.text}`);
+    assert.deepEqual(r.json, body);
+    assert.deepEqual(rpcCalls().map((c) => [c.table, c.body]), [['rpc/plan_loads_read', { p_from: '2026-12-07', p_role: role }]]);
+  }
+  for (const q of ['', '?from=', '?from=2026-02-30', '?from=7/12/2026', '?from=2026-12-07&week=2026-12-05', '?form=2026-12-07', '?from=2026-12-07&from=2026-12-08']) {
+    calls.length = 0;
+    const r = await call('dispatcher', 'GET', `/plan/loads${q}`);
+    assert.equal(r.status, 400, `${q}: ${r.text}`);
+    assert.equal(r.json.error.code, 'bad_from', q);
+    assert.equal(calls.length, 0, q);
+  }
+});
+
+test('121: POST /plan/loads/send → one plan_board_send {p, p_actor, p_role} for owner / dispatcher; board_changed → 422 in Greek with its detail', async () => {
+  const ok = { ok: true, op: 'plan_board_send', dry_run: false, already: false, sent: true, ids: { shipment_ids: [41] }, warnings: [], notice_ids: [] };
+  on('POST', 'rpc/plan_board_send', () => json(ok));
+  const send = { order_id: 5, sent: true, expect: false };
+  for (const role of ['owner', 'dispatcher']) {
+    calls.length = 0;
+    const r = await callOpen(role, 'POST', '/plan/loads/send', send);
+    assert.equal(r.status, 200, `${role}: ${r.text}`);
+    assert.deepEqual(r.json, ok);
+    assert.deepEqual(rpcCalls().map((c) => c.table), ['rpc/plan_board_send']);
+    assert.deepEqual(rpcCalls()[0].body.p, send);
+    assert.equal(rpcCalls()[0].body.p_role, role);
+  }
+  routes.length = 0;
+  on('POST', 'rpc/plan_board_send', () => planReject('board_changed', '41:2026-12-05T09:10'));
+  const r = await callOpen('dispatcher', 'POST', '/plan/loads/send', send);
+  assert.equal(r.status, 422, r.text);
+  assert.equal(r.json.error.code, 'board_changed');
+  assert.equal(r.json.error.detail, '41:2026-12-05T09:10');
+  assert.match(r.json.error.message, /άλλαξε στον πίνακα/);
 });
 
 test('099 dry run: the preview is served as is (trucks, vs_day, waiting, whole_vehicle) to every role; its conflict gets the Greek text', async () => {

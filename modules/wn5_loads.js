@@ -8,9 +8,10 @@
 //     owner signed off on is what runs. Lines that differ from it differ only for the reasons named where they stand.
 // Why a Shadow DOM: the prototype's CSS uses short class names (.row, .day, .frame, .tot …) that the app also uses. In
 // a shadow root its CSS ports verbatim and neither side can break the other, now or when either changes (principle 3).
-// Where the data comes from: an adapter { load(): Promise<data>, write(p, done) }. Wave 2 gives the real one (/plan/*).
-// Until then only a test rig sets window.__LB_ADAPTER; without it the sheet says it is not connected and every act is
-// refused by «the base» and goes back, said (principle 1: nothing looks written that is not).
+// Where the data comes from: an adapter { load(): Promise<data>, write(p, done) }. Wave 2a gives the real one: it reads
+// GET /plan/loads (121) and writes «στον πίνακα» / «εκτός πίνακα» through POST /plan/loads/send. Every other act is
+// refused by it and goes back, said, until wave 2b writes the loads (principle 1: nothing looks written that is not).
+// A test rig may still set window.__LB_ADAPTER, which wins.
 // ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 (function () {
 'use strict';
@@ -251,7 +252,11 @@ const HTML = '<div class="lbw"><div class="ov" id="ov"><div class="panel"><div c
   + '<div class="pbw"><div class="pb"><div class="left" id="left"></div><div class="right" id="right"></div></div></div></div></div></div>';
 // Manrope inside the sheet only, as the approved prototype has it (owner 5/12, E3); the Weekly underneath keeps Syne + DM Sans
 const FONT = 'https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap';
-const NOT_CONNECTED = 'Ο πίνακας δεν είναι ακόμη συνδεδεμένος με τη βάση: ό,τι κάνεις εδώ δεν γράφεται και παίρνει πίσω.';
+const NO_FROM = 'Δεν έχει οριστεί από ποια ημέρα ξεκινά ο πίνακας. Πες το στον Δημήτρη.';
+const NOT_YET = 'Τα φορτία δεν γράφονται ακόμη στη βάση: προς το παρόν γράφεται μόνο το «στον πίνακα».';
+const LOAD_FAILED = 'Τα φορτία δεν φόρτωσαν. Δοκίμασε ξανά σε λίγο.';
+const UNSURE = 'Δεν ήρθε απάντηση από τη βάση για μια κίνηση: ο πίνακας την ξαναδιαβάζει και δείχνει ό,τι κράτησε.';
+const STALE = 'Ο πίνακας δεν ανανεώνεται από τη βάση αυτή τη στιγμή: ό,τι βλέπεις μπορεί να έχει αλλάξει. Δοκιμάζει ξανά μόνος του.';
 
 const PAL = LoadBoard.PAL, dShort = LoadBoard.dShort, dLong = LoadBoard.dLong, dAdd = LoadBoard.dAdd, pals = LoadBoard.pals, hourOf = LoadBoard.hourOf;
 function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -263,9 +268,116 @@ const cfg = { sayAfter: 600 };
 
 let host = null, ctl = null;
 function on() { return typeof featureOn === 'function' && featureOn('WN_LOADS'); }
-function adapter() { return (typeof window !== 'undefined' && window.__LB_ADAPTER) || null; }
+function adapter() { return (typeof window !== 'undefined' && window.__LB_ADAPTER) || REAL; }
 // days are the Athens calendar, as everywhere in the v5 board
 function todayIso() { return new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Athens' }); }
+
+/* ================= the base (wave 2a) ================= */
+// E9 (owner 5/12): the board offers what waits from the day it opens, set once with the switch (config.js WN_LOADS_FROM)
+function fromDay() { return typeof WN_LOADS_FROM === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(WN_LOADS_FROM) ? WN_LOADS_FROM : ''; }
+const SIDE = { ANODOS: 'A', KATHODOS: 'K' };
+// the read (121 plan_loads_read) → the engine's data. One engine order per order AND side: the sheet has a tab per side,
+// and one order can have points on both. Its day is its earliest point's; it is on the board when a point of it is
+// (the base sends all of an order's points together). A point's count is all of it that is not on a real trip yet:
+// what waits, what he struck out (gone) and what sits on board loads.
+function toData(ans) {
+  const by = {}, rows = [];
+  (ans.points || []).forEach(function (p) {
+    const kind = SIDE[p.side]; if (!kind || !(p.n >= 1)) return;
+    const key = kind + ':' + (p.order_id != null ? 'o' + p.order_id : 'n' + p.nat_order_id);
+    let r = by[key];
+    // name: the order in plain words for what the board says about it (CLAUDE.md, messages without codes), never its reference
+    if (!r) { r = by[key] = [kind, p.reference || p.client || '', p.day || ans.from, [], true, { key: key, order_id: p.order_id, nat_order_id: p.nat_order_id, client: p.client || '', places: [] }]; rows.push(r); }
+    if (p.day && p.day < r[2]) r[2] = p.day;
+    if (p.sent) r[4] = false;
+    if (p.place && r[5].places.indexOf(p.place) < 0) r[5].places.push(p.place);
+    // tot = the point's own pallets: when only n moves (pallets went on a Weekly truck) the order did not change
+    r[3].push([p.place || '', p.n, '', '', { db: p.shipment_id, gone: p.not_there || 0, tot: p.pallets }]);
+  });
+  rows.forEach(function (r) { const m = r[5], pr = typeof PlainRef !== 'undefined' ? PlainRef : null, pl = m.places.join(', ');
+    m.name = pr ? pr.order(r[0] === 'A' ? { client: m.client, from: pl, day: r[2] } : { client: m.client, to: pl, day: r[2] }) : (m.client || pl); delete m.places; });
+  // what a board load carries of the other side is not drawn (a line of one side cannot sit in a load of the other); never hidden in silence
+  const other = (ans.loads || []).reduce(function (t, l) { return t + (l.other || 0); }, 0),
+        otherLoads = (ans.loads || []).filter(function (l) { return l.other > 0; }).length;
+  const frames = (ans.loads || []).filter(function (l) { return SIDE[l.side]; }).map(function (l) {
+    // the truck the Weekly gave it, as the sheet names a truck: plate first. A partner by its plates, else its name
+    const truck = l.truck ? [l.truck, l.driver || ''] : l.partner ? [l.partner_plates || l.partner, l.partner_driver || ''] : null;
+    return { key: l.rt_id + ':' + l.side, kind: SIDE[l.side], day: l.day, local: !!l.local, truck: truck,
+      items: (l.lines || []).map(function (x) { return [x.shipment_id, x.pallets, x.hour || '']; }) };
+  });
+  return { kind: 'A', today: ans.today || todayIso(), orders: rows, frames: frames, other: other, otherLoads: otherLoads };
+}
+async function readBase() {
+  const from = fromDay();
+  if (!from) { const e = new Error('WN_LOADS_FROM is not set'); e.lbSay = NO_FROM; throw e; }
+  return toData(await planFetch('GET', '/plan/loads?from=' + from));
+}
+// one act = one write. Only «στον πίνακα» / «εκτός πίνακα» reach the base in 2a: the act's facts are T:<order> alone.
+// It carries what he saw (expect), so a change by someone else in the meantime is refused (board_changed), never
+// overwritten. Whatever the answer, the board is read again at once: the base, not the screen, is the truth.
+// writes reach the base one after another, in the order he made them: an undo made before its act was answered must not
+// arrive first (the base would refuse it as «changed by another» for his own work, and the act would then land after it)
+let writing = Promise.resolve();
+function writeBase(p, done) {
+  const E = ctl && ctl.E, keys = Object.keys(p.a);
+  if (!E || !keys.length || keys.some(function (k) { return k.charAt(0) !== 'T'; })) { done(false, NOT_YET); return; }
+  // what goes is fixed now, as he made it: when its turn comes the sheet may have been opened again, and the board's ids are
+  // made afresh at every load, so an id read then could name another order
+  const bodies = [];
+  for (const k of keys) {
+    const o = E.order(k.slice(2));
+    if (!o || !o.db) { done(false, NOT_YET); return; }
+    const body = o.db.order_id != null ? { order_id: o.db.order_id } : { nat_order_id: o.db.nat_order_id };
+    body.sent = p.a[k] === '1'; body.expect = p.b[k] === '1'; bodies.push(body);
+  }
+  writing = writing.then(async function () {
+    try {
+      for (const body of bodies) await planFetch('POST', '/plan/loads/send', { body: body });
+      done(true);
+    } catch (err) {
+      // a «no» the Worker meant (board_changed, a role) is said on the sheet, not an app error; planFetch logs the rest
+      if (!(typeof PlanApi !== 'undefined' && PlanApi.isDesigned(err))) console.error('[WN5Loads] write', err);
+      // no answer, or one that may follow a COMMIT: «not written» could be false. The act stays as he made it, the board says it is
+      // checking, and the read that follows (wrote) shows what the base kept
+      if (err && err.maybeSaved) { done(true); E.external(function () { E.ui.alerts.push(UNSURE); }); return; }
+      done(false, err && err.message ? String(err.message) : '');
+    } finally { wrote(); }
+  }).catch(function (err) { console.error('[WN5Loads] write', err); });      // a chain that rejected would drop every later write in silence
+}
+const REAL = { load: readBase, write: writeBase };
+
+// E11 (owner 5/12): read again every 30″ and after each of his own writes. What comes is laid over the sheet by the
+// engine, which waits while he carries or types. A read that started before a write answered is thrown away (it may
+// not have the write yet) and made again.
+let timer = null, reading = false, again = false, gen = 0, stale = false;
+function reread() {
+  if (!ctl || !ctl.E.S.open) return;
+  if (reading) { again = true; return; }
+  const g = gen; reading = true;
+  adapter().load().then(function (d) {
+    if (!ctl || !ctl.E.S.open) return;
+    if (g !== gen) { again = true; return; }
+    const E = ctl.E;
+    // the notice that the board was not refreshing goes as soon as a read works again: left there it would be the stale thing
+    if (stale) { stale = false; E.external(function () { const i = E.ui.alerts.indexOf(STALE); if (i >= 0) E.ui.alerts.splice(i, 1); }); }
+    E.sync(d); otherSay(d);
+  }).catch(function (err) {
+    console.error('[WN5Loads] reread', err);
+    // said once, not every 30″, and said again only after a read that worked (principle 1, without a flood); through external, like any
+    // change from outside, so it never redraws under his hand (E11)
+    if (!stale && ctl) { stale = true; const E = ctl.E; E.external(function () { E.ui.alerts.push(STALE); }); }
+  }).finally(function () { reading = false; if (again) { again = false; reread(); } });
+}
+function wrote() { gen++; reread(); }
+let otherSaid = false;
+function otherSay(d) {
+  if (!d || !(d.other > 0) || otherSaid || !ctl) return; otherSaid = true; const E = ctl.E;
+  const many = d.otherLoads > 1;
+  E.external(function () { E.ui.alerts.push((many ? d.otherLoads + ' φορτία του πίνακα έχουν' : 'Ένα φορτίο του πίνακα έχει') + ' και ' + LoadBoard.pals(d.other)
+    + ' της άλλης πλευράς, που ο πίνακας δεν δείχνει. Δες ' + (many ? 'τα' : 'το') + ' στο Εβδομαδιαίο.'); });
+}
+function startPoll() { stopPoll(); timer = setInterval(function () { if (!ctl || !ctl.E.S.open) { stopPoll(); return; } if (!document.hidden) reread(); }, 30000); }
+function stopPoll() { if (timer) clearInterval(timer); timer = null; }
 
 function mount() {
   host = document.createElement('div'); host.id = 'wn5-loads'; host.hidden = true;
@@ -279,8 +391,8 @@ function mount() {
   const E = LoadBoard.create({
     cap: typeof WN5L !== 'undefined' && WN5L.CAP ? WN5L.CAP : 33,
     render: function () { render(); }, redraw: function () { redraw(); }, busy: function () { return busy(); }, status: function () { status(); },
-    write: function (p, done) { setTimeout(status, cfg.sayAfter + 10); const ad = adapter(); if (!ad) { done(false); return; }
-      try { ad.write(p, done); } catch (err) { console.error('[WN5Loads] write', err); done(false); } },
+    write: function (p, done) { setTimeout(status, cfg.sayAfter + 10);
+      try { adapter().write(p, done); } catch (err) { console.error('[WN5Loads] write', err); done(false); } },
     // an act that threw is a bug: it went back, and it is said, never swallowed (principle 1)
     error: function (err) { console.error('[WN5Loads] act', err); E.say('Κάτι δεν πήγε καλά και η κίνηση πήρε πίσω. Πες το στον Δημήτρη.'); }
   });
@@ -609,13 +721,15 @@ async function open() {
   try {
     if (!document.querySelector('link[data-wn5-loads-font]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = FONT; l.setAttribute('data-wn5-loads-font', '1'); document.head.appendChild(l); }
     if (!ctl) ctl = mount();
-    const E = ctl.E, ad = adapter();
+    const E = ctl.E;
     let data = null, why = '';
-    if (!ad) why = NOT_CONNECTED;
-    else { try { data = await ad.load(); } catch (err) { console.error('[WN5Loads] load', err); why = 'Τα φορτία δεν φόρτωσαν. Δοκίμασε ξανά σε λίγο.'; } }
+    // a day not set is a setting, said on the sheet; any other failure is also a fault, logged
+    try { data = await adapter().load(); } catch (err) { if (!(err && err.lbSay)) console.error('[WN5Loads] load', err); why = (err && err.lbSay) || LOAD_FAILED; }
+    gen++; reading = false; again = false; stale = false; otherSaid = false;
     E.load(data || { kind: 'A', today: todayIso(), orders: [] });
     if (why) E.say(why);
     E.S.open = true; ctl.render();
+    if (data) { otherSay(data); startPoll(); }
   } catch (err) {
     // the door is an inline onclick: a throw here would be an unhandled rejection, seen by nobody (principle 1)
     console.error('[WN5Loads] open', err);
@@ -624,7 +738,7 @@ async function open() {
   }
   return true;
 }
-function close() { if (ctl) ctl.close(); }
+function close() { stopPoll(); if (ctl) ctl.close(); }
 // the door on the Weekly: one line under the band, only while the flag is open
 function doorHTML() {
   return '<div class="wn5-loads-door"><button type="button" class="btn-scan" onclick="WN5Loads.open()" title="Φορτία χωρίς φορτηγό, ανά ημέρα">Φορτία</button></div>';
