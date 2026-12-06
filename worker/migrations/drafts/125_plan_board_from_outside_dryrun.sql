@@ -19,7 +19,7 @@ DECLARE
   m_retire_live CONSTANT text := 'af362bc81559d49e570fdca5f7c86f2c';
   m_retire_new CONSTANT text := 'a53c8fc0ce990a96fed0358329b8b02c';
   m_apply_live CONSTANT text := '02a08263138d3246b5c8bee3504de355';
-  m_apply_new CONSTANT text := '91e4d911495f826fd1424252e71a32a9';
+  m_apply_new CONSTANT text := '1f186d1d980484d1dc90987d22dcb6e9';
   m_read_live CONSTANT text := 'f203ca03fb83b959091e587ad84cbc5b';
   m_read_new CONSTANT text := 'd0a1749849d42ca43bf1514147949fed';
   m_notice_live CONSTANT text := '879f3396df6c4c730edb27550ff08c6b';
@@ -182,18 +182,19 @@ $h$;
         jsonb_build_object('shipment_id', (L->>'ship')::bigint, 'pallets', v_x.pallets,
                            'not_there', (L->>'set')::numeric, 'was', (L->>'exp')::numeric), p_actor, p_role);
       v_notices := v_notices || to_jsonb(v_pid);
-      v_told := v_told || to_jsonb(v_pid);
+      v_told := v_told || jsonb_build_object('id', v_pid, 'gone', (L->>'set')::numeric > 0);
     end loop;
   end loop;
 
   -- told_intl: the E7 notices apart from the others in notice_ids (a load's new day writes its own, plan_h_vs_follow),
-  -- so the board says "the international dispatcher was told" only when he was
+  -- so the board says "the international dispatcher was told" only when he was, and what: {id, gone} - gone false is
+  -- the notice that cancels ("found after all")
   v_ans := plan_h_ok('plan_board_apply', jsonb_build_object('loads', v_loads, 'new', v_newmap, 'told_intl', v_told), v_warn, v_notices);
 $h$;
   a_2a CONSTANT text := $h$  v_specs jsonb; v_t jsonb; v_put jsonb; v_warn jsonb := '[]'; v_notices jsonb := '[]'; v_loads jsonb := '{}';
 $h$;
   a_2b CONSTANT text := $h$  v_specs jsonb; v_t jsonb; v_put jsonb; v_warn jsonb := '[]'; v_notices jsonb := '[]'; v_loads jsonb := '{}';
-  v_told jsonb := '[]';  -- 125 (E7): the notices to the international desk this act wrote
+  v_told jsonb := '[]';  -- 125 (E7): the notices to the international desk this act wrote, [{id, gone}]
 $h$;
   -- plan_loads_read
   l_1a CONSTANT text := $h$                 'board_at', pc.board_at, 'board_by', pc.board_by)
@@ -341,7 +342,7 @@ END;
     CASE WHEN to_regprocedure('public.plan_h_notice_with(text,text,text,text[],bigint,bigint,bigint,jsonb,text,text)') IS NOT NULL THEN 'yes' ELSE 'no' END,
     CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_h_bridge_recut(bigint,text,text,text)'::regprocedure) WHEN '3dbf1da7ec37babc056ffe2047e73ef9' THEN '125' WHEN '53a6022f8f851641de134cdcf1462d55' THEN 'as before' ELSE 'OTHER' END,
     CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_h_bridge_retire(bigint,text,text,text)'::regprocedure) WHEN 'a53c8fc0ce990a96fed0358329b8b02c' THEN '125' WHEN 'af362bc81559d49e570fdca5f7c86f2c' THEN 'as before' ELSE 'OTHER' END,
-    CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_board_apply(jsonb,text,text)'::regprocedure) WHEN '91e4d911495f826fd1424252e71a32a9' THEN '125' WHEN '02a08263138d3246b5c8bee3504de355' THEN 'as before' ELSE 'OTHER' END,
+    CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_board_apply(jsonb,text,text)'::regprocedure) WHEN '1f186d1d980484d1dc90987d22dcb6e9' THEN '125' WHEN '02a08263138d3246b5c8bee3504de355' THEN 'as before' ELSE 'OTHER' END,
     CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_loads_read(date,text)'::regprocedure) WHEN 'd0a1749849d42ca43bf1514147949fed' THEN '125' WHEN 'f203ca03fb83b959091e587ad84cbc5b' THEN 'as before' ELSE 'OTHER' END,
     (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
    WHERE NOT t.tgisinternal AND t.tgenabled <> 'D' AND n.nspname = 'public'));

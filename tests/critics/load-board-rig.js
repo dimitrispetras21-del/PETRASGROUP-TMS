@@ -43,7 +43,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
     + "     if (i >= 0) L[i] = l; else L.push(l); }); window.__calls.push(['END', p]);"
     // an answer lost after the base kept the act (net_unknown: it may have been saved)
     + "   if (window.__lostApply) { window.__lostApply = false; const e = new Error('Χάθηκε η απάντηση'); e.kind = 'unknown'; e.maybeSaved = true; throw e; }"
-    + "   return { ok: true, ids: { new: nw, told_intl: window.__toldIntl || [] }, notice_ids: (window.__noticeIds || []).concat(window.__toldIntl || []) }; }"
+    + "   return { ok: true, ids: { new: nw, told_intl: window.__toldIntl || [] }, notice_ids: (window.__noticeIds || []).concat((window.__toldIntl || []).map((x) => x.id)) }; }"
     + " window.__calls.push(['END', p]); return { ok: true }; }"
     + " var PlanApi = { isDesigned: (e) => !!e && e.kind === 'refusal', slot: () => ({ id: 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16)) }) };"
     + " window.__nextRt = 777;" });
@@ -237,11 +237,16 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
       const other = B.ui.alerts.slice(a0).join(' '), a1 = B.ui.alerts.length;
       // the fake base keeps no strike, so the read after the write gives the line its pallets back: struck again, now with an E7 notice
       const sh2 = B.S.orders.flatMap((o) => o.ships).find((x) => B.rest(x.id) > 0);
-      window.__toldIntl = [77]; const did2 = sh2 && B.strike(sh2.id); await new Promise((r) => setTimeout(r, 600)); window.__toldIntl = null;
-      return { other: did ? other : 'nothing to strike', told: did2 ? B.ui.alerts.slice(a1).join(' ') : 'nothing to strike' };
+      window.__toldIntl = [{ id: 77, gone: true }]; const did2 = sh2 && B.strike(sh2.id); await new Promise((r) => setTimeout(r, 600)); window.__toldIntl = null;
+      const toldS = B.ui.alerts.slice(a1).join(' '), a2 = B.ui.alerts.length;
+      // «υπάρχουν τελικά»: the notice that cancels is said as what it is
+      const sh3 = B.S.orders.flatMap((o) => o.ships).find((x) => B.rest(x.id) > 0);
+      window.__toldIntl = [{ id: 78, gone: false }]; const did3 = sh3 && B.strike(sh3.id); await new Promise((r) => setTimeout(r, 600)); window.__toldIntl = null;
+      return { other: did ? other : 'nothing to strike', told: did2 ? toldS : 'nothing to strike', found: did3 ? B.ui.alerts.slice(a2).join(' ') : 'nothing to strike' };
     });
     ok(!/Ενημερώθηκε ο υπεύθυνος διεθνών/.test(told.other) && told.other !== 'nothing to strike', 'E7: a notice that is not E7 does not say the international dispatcher was told: ' + told.other);
-    ok(/Ενημερώθηκε ο υπεύθυνος διεθνών/.test(told.told), 'E7: «δεν υπάρχουν» on an international order says that its dispatcher was told: ' + told.told);
+    ok(/Ενημερώθηκε ο υπεύθυνος διεθνών για όσες δεν υπάρχουν/.test(told.told), 'E7: «δεν υπάρχουν» on an international order says that its dispatcher was told: ' + told.told);
+    ok(/Ενημερώθηκε ο υπεύθυνος διεθνών ότι βρέθηκαν τελικά/.test(told.found) && !/δεν υπάρχουν/.test(told.found), 'E7: the notice that cancels is said as «βρέθηκαν τελικά»: ' + told.found);
   }
   // the flag closed: no door, open() does nothing
   ok(await page.evaluate(async () => { FEATURES.WN_LOADS = false; WN5Loads.close(); return !WN5Loads.on() && (await WN5Loads.open()) === false; }), 'flag closed: WN5Loads.on() is false and open() does nothing');

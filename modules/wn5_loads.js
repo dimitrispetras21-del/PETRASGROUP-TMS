@@ -333,6 +333,7 @@ let writing = Promise.resolve();
 const SIDE_OF = { A: 'ANODOS', K: 'KATHODOS' };
 const NOT_FIRST = 'Το φορτίο δεν γράφτηκε πρώτο, άρα ούτε αυτή η αλλαγή του.';
 const INTL_TOLD = 'Ενημερώθηκε ο υπεύθυνος διεθνών για όσες δεν υπάρχουν. Την παραγγελία τη διορθώνει εκείνος.';
+const INTL_FOUND = 'Ενημερώθηκε ο υπεύθυνος διεθνών ότι βρέθηκαν τελικά.';
 // an act the sheet cannot send at all (a bug, not a rule): never the free-line words, which would name the wrong cause
 const NOT_HERE = 'Αυτή η κίνηση δεν γράφεται από τον πίνακα. Πες το στον Δημήτρη.';
 // a new load whose answer was lost: it goes back on the screen (with every act built on it) and the read that follows
@@ -409,8 +410,10 @@ function writeBase(p, done) {
       // one id per act (PlanApi.slot: crypto.randomUUID, or a loud client_no_uuid), the same on a re-send after login (F36)
       const ans = await planFetch('POST', '/plan/loads/apply', { body: body, requestId: PlanApi.slot().id });
       // E7 (owner 5/12): «δεν υπάρχουν» on a point of an international order went to its dispatcher as a notice; he corrects the order.
-      // ids.told_intl (125) holds only those: notice_ids also carries the act's other notices (a load's new day)
-      if (ans && ans.ids && Array.isArray(ans.ids.told_intl) && ans.ids.told_intl.length) E.external(function () { E.ui.alerts.push(INTL_TOLD); });
+      // ids.told_intl (125, [{id, gone}]) holds only those: notice_ids also carries the act's other notices (a load's new day). gone false =
+      // the notice that cancels («υπάρχουν τελικά», or a step back of a strike), said as what it is
+      const told = (ans && ans.ids && Array.isArray(ans.ids.told_intl)) ? ans.ids.told_intl : [];
+      if (told.length) { const still = told.some(function (x) { return x && x.gone; }); E.external(function () { E.ui.alerts.push(still ? INTL_TOLD : INTL_FOUND); }); }
       const nw = (ans && ans.ids && ans.ids.new) || {};
       Object.keys(made).forEach(function (key) {
         if (nw[key] == null || seen.ui !== my) return;

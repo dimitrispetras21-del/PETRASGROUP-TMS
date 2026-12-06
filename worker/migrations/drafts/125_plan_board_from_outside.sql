@@ -41,7 +41,7 @@
 --   PART 5  plan_board_apply (2 hunks): E7 - a "gone:" key that changes on a point of an international order writes a
 --           notice to the international desk (its Weekly shows it at the order, 092's pencil), with the place and the
 --           counts and no code; "these exist after all" (back to 0) writes the notice that cancels it. Its id is in the
---           answer's notice_ids and, apart, in ids.told_intl (notice_ids also holds other notices of the act).
+--           answer's notice_ids and, apart, in ids.told_intl as {id, gone} (notice_ids also holds other notices of the act).
 --   PART 6  plan_loads_read (2 hunks): every point carries "notes" - the unread national notices about it (by its
 --           shipment_id when the notice has data, else by its order for the five kinds a pre-125 notice about an order
 --           has); the answer carries "notices" - the unread vs_withdrawn notices of points that were on a board load,
@@ -62,7 +62,7 @@ DECLARE
   m_retire_live CONSTANT text := 'af362bc81559d49e570fdca5f7c86f2c';
   m_retire_new CONSTANT text := 'a53c8fc0ce990a96fed0358329b8b02c';
   m_apply_live CONSTANT text := '02a08263138d3246b5c8bee3504de355';
-  m_apply_new CONSTANT text := '91e4d911495f826fd1424252e71a32a9';
+  m_apply_new CONSTANT text := '1f186d1d980484d1dc90987d22dcb6e9';
   m_read_live CONSTANT text := 'f203ca03fb83b959091e587ad84cbc5b';
   m_read_new CONSTANT text := 'd0a1749849d42ca43bf1514147949fed';
   m_notice_live CONSTANT text := '879f3396df6c4c730edb27550ff08c6b';
@@ -225,18 +225,19 @@ $h$;
         jsonb_build_object('shipment_id', (L->>'ship')::bigint, 'pallets', v_x.pallets,
                            'not_there', (L->>'set')::numeric, 'was', (L->>'exp')::numeric), p_actor, p_role);
       v_notices := v_notices || to_jsonb(v_pid);
-      v_told := v_told || to_jsonb(v_pid);
+      v_told := v_told || jsonb_build_object('id', v_pid, 'gone', (L->>'set')::numeric > 0);
     end loop;
   end loop;
 
   -- told_intl: the E7 notices apart from the others in notice_ids (a load's new day writes its own, plan_h_vs_follow),
-  -- so the board says "the international dispatcher was told" only when he was
+  -- so the board says "the international dispatcher was told" only when he was, and what: {id, gone} - gone false is
+  -- the notice that cancels ("found after all")
   v_ans := plan_h_ok('plan_board_apply', jsonb_build_object('loads', v_loads, 'new', v_newmap, 'told_intl', v_told), v_warn, v_notices);
 $h$;
   a_2a CONSTANT text := $h$  v_specs jsonb; v_t jsonb; v_put jsonb; v_warn jsonb := '[]'; v_notices jsonb := '[]'; v_loads jsonb := '{}';
 $h$;
   a_2b CONSTANT text := $h$  v_specs jsonb; v_t jsonb; v_put jsonb; v_warn jsonb := '[]'; v_notices jsonb := '[]'; v_loads jsonb := '{}';
-  v_told jsonb := '[]';  -- 125 (E7): the notices to the international desk this act wrote
+  v_told jsonb := '[]';  -- 125 (E7): the notices to the international desk this act wrote, [{id, gone}]
 $h$;
   -- plan_loads_read
   l_1a CONSTANT text := $h$                 'board_at', pc.board_at, 'board_by', pc.board_by)

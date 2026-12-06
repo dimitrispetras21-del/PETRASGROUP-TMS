@@ -150,7 +150,7 @@ test('125 on the production-shaped copy (6/12): dry run, GO, E6, E7, E8, the boa
     assert.strictEqual(ns.length, 1);
     assert.deepStrictEqual(a1.notice_ids.map(N), [N(ns[0].id)]);
     // apart from the act's other notices, so the board says "told" only for these
-    assert.deepStrictEqual(a1.ids.told_intl.map(N), [N(ns[0].id)]);
+    assert.deepStrictEqual(a1.ids.told_intl.map((x) => [N(x.id), x.gone]), [[N(ns[0].id), true]]);
     assert.deepStrictEqual({ ...ns[0].data, shipment_id: N(ns[0].data.shipment_id) },
       { shipment_id: s, pallets: 10, not_there: 2, was: 0 });
     assert.match(ns[0].message, /TEST 125 GR/);
@@ -158,11 +158,12 @@ test('125 on the production-shaped copy (6/12): dry run, GO, E6, E7, E8, the boa
     assert.ok(!/T125-|#/.test(ns[0].message), 'no code in the words');
     // the order itself does not change: the international dispatcher corrects it
     assert.strictEqual(N((await one(db, 'SELECT pallets FROM order_stops WHERE id = t125_stop($1)', [s])).pallets), 10);
-    // back to none: the notice that cancels
-    await apply(db, { [k]: 2 }, { [k]: null });
+    // back to none: the notice that cancels, said apart (gone false) so the board words it as "found"
+    const a2 = await apply(db, { [k]: 2 }, { [k]: null });
     ns = await notices(db, 'intl', 'board_not_there', o);
     assert.strictEqual(ns.length, 2);
     assert.deepStrictEqual([N(ns[1].data.not_there), N(ns[1].data.was)], [0, 2]);
+    assert.deepStrictEqual(a2.ids.told_intl.map((x) => [N(x.id), x.gone]), [[N(ns[1].id), false]]);
     assert.ok(ns[1].message.includes(' 10 '), ns[1].message);
   }));
 
