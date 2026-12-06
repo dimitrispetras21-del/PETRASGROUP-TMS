@@ -677,6 +677,30 @@
     // the rec decides the place; the label is only what the picker shows
     if (hub && row && typeof fhPickLinked === 'function') fhPickLinked(row.dataset.pid, hub, name || 'Βέροια');
   }
+  // Load board, wave 4 (owner 29/11, «πρώτα φορτίο, μετά παραγγελία»): the order of a line he wrote with no order behind
+  // it opens filled with that line - its side, its day, its place and its pallets, Veroia on the other end - and he adds
+  // the client and the money. What it fills is marked data-auto like every other fill of this form, so the Veroia day
+  // still moves the point's day (F57) until he types one himself.
+  function _prefillLine(f, p) {
+    const b = f.el.querySelector('.wn5f-ord'), dir = f.el.querySelector('#wn5f-dir').value;
+    const placeRow = b && b.querySelector(`.wn5f-rows[data-k="${dir === 'ANODOS' ? 'load' : 'drop'}"] .wn5f-row`);
+    const hubRow = b && b.querySelector(`.wn5f-rows[data-k="${dir === 'ANODOS' ? 'drop' : 'load'}"] .wn5f-row`);
+    let pl = null;
+    try { pl = PlanIds.place(p.place.location_id); } catch (_) { pl = null; }
+    // a place the catalogue does not name is said, never guessed: the field stays empty for him to pick (principle 1)
+    if (!pl || !pl.legacy_id || !placeRow) { _lines(f, ['Η τοποθεσία της γραμμής δεν βρέθηκε στον κατάλογο: διάλεξέ τη στο σημείο.']); return; }
+    if (typeof fhPickLinked === 'function') fhPickLinked(placeRow.dataset.pid, pl.legacy_id, pl.name);
+    const pal = placeRow.querySelector('[data-f="pal"]');
+    if (pal && Number.isFinite(p.pallets) && p.pallets > 0) pal.value = String(p.pallets);
+    const hub = _hubRec();
+    if (hub && hubRow && typeof fhPickLinked === 'function') {
+      let name = null;
+      try { name = (PlanIds.place(PlanIds.id('location', hub)) || {}).name || null; } catch (_) { name = null; }
+      fhPickLinked(hubRow.dataset.pid, hub, name || 'Βέροια');
+    }
+    const vEl = f.el.querySelector('#wn5f-vday');
+    if (vEl && p.day && !vEl.value) { vEl.value = p.day; vEl.dataset.auto = '1'; f.vPrev = p.day; }
+  }
   function _renumber(f) { f.el.querySelectorAll('.wn5f-ord').forEach((b, i) => { b.querySelector('[data-ordn]').textContent = 'Παραγγελία ' + (i + 1); }); }
   function _setMode(f, mode) {
     f.mode = mode;
@@ -985,6 +1009,8 @@
     const ids = ans ? ((ans.ids && (ans.ids.nat_order_ids || (ans.ids.nat_order_id != null ? [ans.ids.nat_order_id] : []))) || [])
                     : found.map((x) => x.nat_order_id);
     const n = ids.length || 1;
+    // the load board's line waits for its order (wave 4): told the ids, it sends the order to the board and ties the line
+    if (typeof f.p.onSaved === 'function' && ids.length) { try { f.p.onSaved(ids.slice()); } catch (e) { _log(e, 'WN5Form onSaved'); } }
     const why = ans && ans.replayed ? ' · το πρώτο πάτημα είχε ήδη αποθηκευτεί' : found ? ' · βρέθηκε στο Εβδομαδιαίο' : '';
     const d = f.el.querySelector('[data-done]');
     d.hidden = false;
@@ -1491,6 +1517,9 @@
     }
     _setMode(f, 'normal');
     if (p.preset === 'empties') _addEmpties(f);   // the ΠΡΟΡΥΘΜΙΣΗ «Άνοιγμα» of the «+» (T13, Figma 10022)
+    if (p.rtId == null && p.place && p.place.location_id != null) _prefillLine(f, p);
+    // the load board (wave 4) learns which order was made, and when the form is gone; the form itself never ties anything
+    if (typeof p.onClose === 'function') f.onClose = () => p.onClose();
     if (!ids.ok) { WN5Act.strip(_strip(f), ids.err); f.noIds = true; }   // Ε-2: no numbers for the pickers yet
     if (_closedNow()) { WN5Act.strip(_strip(f), _closedNow()); f.locked = true; }
     _refresh(f);

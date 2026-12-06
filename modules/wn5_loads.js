@@ -145,6 +145,14 @@ h1,h2,h3{margin:0}
 .lkin:first-child{margin-top:0}
 .lkin:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-bg)}
 .lkin.bad{border-color:var(--red);box-shadow:0 0 0 3px #FCEBEC}
+/* wave 4: the order of a line is made in the national order form; the button comes after the orders that wait (most lines have one) */
+.lkbtn{display:block;width:100%;height:30px;margin-top:4px;border:1px solid #D9DBE0;border-radius:8px;color:var(--accent);font-weight:600;background:#fff}
+.lkbtn:first-child{margin-top:0}
+.lkbtn:hover,.lkbtn:focus-visible{background:var(--accent-bg);outline:0}
+.lkrow:focus-visible,.lkbtn:focus-visible{box-shadow:0 0 0 3px var(--accent-bg)}
+.lkrow+.lkbtn{margin-top:6px;box-shadow:0 -7px 0 -6px #E6E8EC}
+/* the line whose order is being written in the form: it is the one the form will tie */
+.row.free.pending{box-shadow:inset 3px 0 0 var(--accent)}
 .row.lost .rf{color:var(--help);font-weight:500;text-decoration:line-through}      /* its order was deleted outside: the reference is still there to read (5.6:1), struck */
 /* the small round controls: quiet until the pointer is on their line */
 .x,.back,.cp{position:absolute;right:3px;top:50%;width:20px;height:20px;margin-top:-10px;border-radius:50%;display:grid;place-items:center;color:var(--help);font-size:15px;line-height:1;cursor:pointer;opacity:0;transition:opacity 120ms,background 120ms}
@@ -223,6 +231,7 @@ h1,h2,h3{margin:0}
 .addin{display:grid;grid-template-columns:minmax(0,1fr) 56px;gap:6px;margin:4px 26px 2px 6px}
 .addin input{height:30px;min-width:0;border:1px solid #D9DBE0;border-radius:8px;padding:0 9px;color:var(--ink);background:#fff}
 .addin input:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-bg)}
+.addin input.bad:focus{border-color:var(--red);box-shadow:0 0 0 3px #FCEBEC}      /* a refused place stays red while he retypes it: the focus blue would hide the very state the strip talks about */
 .addin input:last-child{text-align:right;font-weight:600}
 .frame.new{display:grid;place-items:center;align-self:start;height:40px;border:1px dashed #C9CDD4;background:none;color:var(--help);font-size:16px}      /* the place for the next load is a slim strip, never the biggest thing in the row */
 /* where a line will land among the stops of a load */
@@ -253,8 +262,13 @@ const HTML = '<div class="lbw"><div class="ov" id="ov"><div class="panel"><div c
 // Manrope inside the sheet only, as the approved prototype has it (owner 5/12, E3); the Weekly underneath keeps Syne + DM Sans
 const FONT = 'https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap';
 const NO_FROM = 'Δεν έχει οριστεί από ποια ημέρα ξεκινά ο πίνακας. Πες το στον Δημήτρη.';
-// a line without an order (free) is not written before wave 4; it stays on the sheet only by going back, and it is said
-const NOT_YET = 'Μια γραμμή χωρίς παραγγελία δεν γράφεται ακόμη στη βάση: δώσε της πρώτα παραγγελία.';
+// an order the base does not know (the prototype's own order from a reference, a fixture): it cannot be written, and it is said
+const NOT_YET = 'Αυτή η παραγγελία δεν είναι ακόμη στη βάση: η κίνηση δεν γράφτηκε.';
+// 126: a line without an order is written as a point of its own, at a place of the catalogue. Typed elsewhere (a fixture
+// board) it has no place to be made at
+const NO_PLACE = 'Η γραμμή χωρίς παραγγελία δεν έχει τοποθεσία του καταλόγου: σβήσ’ τη και γράψ’ τη ξανά από τη λίστα.';
+// a line made by an act whose write the base refused or never answered: the later act that names it cannot be written
+const NOT_FIRST_LINE = 'Η γραμμή χωρίς παραγγελία δεν γράφτηκε πρώτη, άρα ούτε αυτή η αλλαγή της.';
 const LOAD_FAILED = 'Τα φορτία δεν φόρτωσαν. Δοκίμασε ξανά σε λίγο.';
 const UNSURE = 'Δεν ήρθε απάντηση από τη βάση για μια κίνηση: ο πίνακας την ξαναδιαβάζει και δείχνει ό,τι κράτησε.';
 const STALE = 'Ο πίνακας δεν ανανεώνεται από τη βάση αυτή τη στιγμή: ό,τι βλέπεις μπορεί να έχει αλλάξει. Δοκιμάζει ξανά μόνος του.';
@@ -282,9 +296,12 @@ const SIDE = { ANODOS: 'A', KATHODOS: 'K' };
 // (the base sends all of an order's points together). A point's count is all of it that is not on a real trip yet:
 // what waits, what he struck out (gone) and what sits on board loads.
 function toData(ans) {
-  const by = {}, rows = [], notes = {};
+  const by = {}, rows = [], notes = {}, free = {};
   (ans.points || []).forEach(function (p) {
     const kind = SIDE[p.side]; if (!kind || !(p.n >= 1)) return;
+    // 126 (owner 29/11, «πρώτα φορτίο, μετά παραγγελία»): a point with no order is a line he wrote on a load. It is drawn on
+    // its load as a line without an order, never on the left as an order (it has no client and nothing waits of it)
+    if (p.unordered) { free[p.shipment_id] = { free: p.place || '', loc: p.location_id == null ? null : p.location_id }; return; }
     const key = kind + ':' + (p.order_id != null ? 'o' + p.order_id : 'n' + p.nat_order_id);
     let r = by[key];
     // name: the order in plain words for what the board says about it (CLAUDE.md, messages without codes), never its reference
@@ -314,9 +331,12 @@ function toData(ans) {
     // the truck the Weekly gave it, as the sheet names a truck: plate first. A partner by its plates, else its name
     const truck = l.truck ? [l.truck, l.driver || ''] : l.partner ? [l.partner_plates || l.partner, l.partner_driver || ''] : null;
     return { key: l.rt_id + ':' + l.side, kind: SIDE[l.side], day: l.day, local: !!l.local, truck: truck,
-      items: (l.lines || []).map(function (x) { return [x.shipment_id, x.pallets, x.hour || '']; }) };
+      items: (l.lines || []).map(function (x) { const m = free[x.shipment_id]; return m ? [x.shipment_id, x.pallets, x.hour || '', m] : [x.shipment_id, x.pallets, x.hour || '']; }) };
   });
-  return { kind: 'A', today: ans.today || todayIso(), orders: rows, frames: frames, other: other, otherLoads: otherLoads, notes: notes, left: left };
+  // 126: the last hour written per side and place, keyed as the engine remembers them (side|place, lower case)
+  const hours = {};
+  (ans.hours || []).forEach(function (h) { const k = SIDE[h.side]; if (k && h.place && h.hour) hours[k + '|' + String(h.place).toLowerCase()] = h.hour; });
+  return { kind: 'A', today: ans.today || todayIso(), orders: rows, frames: frames, other: other, otherLoads: otherLoads, notes: notes, left: left, hours: hours };
 }
 async function readBase() {
   const from = fromDay();
@@ -339,22 +359,44 @@ const NOT_HERE = 'Αυτή η κίνηση δεν γράφεται από τον
 // a new load whose answer was lost: it goes back on the screen (with every act built on it) and the read that follows
 // shows the load if the base made it. Kept on the screen it would stand next to the base's copy as a second load
 const MAYBE_NEW = 'Δεν ήρθε απάντηση από τη βάση για το νέο φορτίο: αν γράφτηκε, φαίνεται μόλις ο πίνακας ξαναδιαβάσει.';
+// the same for a new line without an order (126): kept on the screen it would stand next to the base's copy as a second line
+const MAYBE_FREE = 'Δεν ήρθε απάντηση από τη βάση για τη γραμμή χωρίς παραγγελία: αν γράφτηκε, φαίνεται μόλις ο πίνακας ξαναδιαβάσει.';
 // which load of the base each frame is (<rt_id>:<side>). A frame he empties is gone from the engine before its write is made,
 // so its id is remembered from every drawing; a load the base made for him is learned from its answer. Both belong to one
 // opening of the sheet: the engine makes its ids afresh at every load
 let seen = { ui: null, db: {} };
 function seeDb(E) { if (seen.ui !== E.ui) seen = { ui: E.ui, db: {} }; E.S.frames.forEach(function (f) { if (f.db) seen.db[f.id] = f.db; }); }
-// a frame's fact → the state the base keeps of a load. A free line (no order yet) cannot be written: wave 4
+// a frame's fact → the state the base keeps of a load. A line of an order is fixed now, by its point; a line without an
+// order (126) stays {free: key} until the act's turn (freeLines): its point may be made by an earlier act still on its way.
+// undefined = a line that cannot be written at all (why: NOT_YET / NO_PLACE)
 function loadState(E, v) {
   if (v === null) return null;
   const x = JSON.parse(v), lines = [];
   for (const it of x[2]) {
-    const q = it.free ? null : E.find(it.ship);
-    if (!q || q.s.db == null) return undefined;
+    if (it.free) {
+      if (E.ui.fdb[it.key] == null && it.loc == null) return { why: NO_PLACE };
+      lines.push({ key: it.key, loc: it.loc == null ? null : it.loc, pallets: it.n, hour: it.h || null });
+      continue;
+    }
+    const q = E.find(it.ship);
+    if (!q || q.s.db == null) return { why: NOT_YET };
     lines.push({ shipment_id: q.s.db, pallets: it.n, hour: it.h || null });
   }
   return { day: x[1], lines: lines, local: !!x[3] };
 }
+// at the act's turn: a free line the base already holds is its point; one it does not hold is made (`set` only). In
+// `expect` a line the base does not hold was made by an act that did not get written: this act cannot be either
+function freeLines(st, fdb, side) {
+  if (!st) return st;
+  return { day: st.day, lines: st.lines.map(function (l) {
+    if (l.key == null) return l;
+    const db = fdb ? fdb[l.key] : null;
+    if (db != null) return { shipment_id: db, pallets: l.pallets, hour: l.hour };
+    if (side === 'b' || l.loc == null) { const e = new Error(NOT_FIRST_LINE); e.lbQuiet = true; throw e; }
+    return { free: l.key, location_id: l.loc, pallets: l.pallets, hour: l.hour };
+  }), local: st.local };
+}
+function freeKeys(st) { const a = []; (st ? st.lines : []).forEach(function (l) { if (l.key != null) a.push(l.key); }); return a; }
 function writeBase(p, done) {
   const E = ctl && ctl.E, keys = Object.keys(p.a);
   if (!E || !keys.length) { done(false, NOT_HERE); return; }
@@ -384,7 +426,8 @@ function writeBase(p, done) {
       continue;
     }
     const b = loadState(E, p.b[k]), a = loadState(E, p.a[k]);
-    if (b === undefined || a === undefined) { done(false, NOT_YET); return; }
+    if (b && b.why) { done(false, b.why); return; }
+    if (a && a.why) { done(false, a.why); return; }
     const kind = JSON.parse(p.a[k] || p.b[k])[0], f = E.frame(id);
     // a frame still on the screen speaks for itself: without a db it is a load being made (its id comes from that answer, at
     // this act's turn). Only a frame this act removed is named from memory: a remembered id of a frame recreated by a step
@@ -394,16 +437,17 @@ function writeBase(p, done) {
   queue(p, done, E, async function () {
     // the body is made at its turn: a load his previous write created has its id from that answer only now
     // request_id is planFetch's to put in the body (decision 44: a lost answer sent again returns the first one)
-    const body = { expect: {}, set: {} }, made = {}, dropped = [];
+    const body = { expect: {}, set: {} }, made = {}, dropped = [], fdb = E.ui === my ? E.ui.fdb : null, was = {}, still = {};
     let n = 0;
     gone.forEach(function (g) { body.expect[g[0]] = g[1]; body.set[g[0]] = g[2]; });
+    loads.forEach(function (l) { freeKeys(l.b).forEach(function (k) { was[k] = 1; }); freeKeys(l.a).forEach(function (k) { still[k] = 1; }); });
     for (const l of loads) {
       const db = l.db || (seen.ui === my ? seen.db[l.fid] : null);
       let key;
       if (l.b === null) { key = 'load:new' + (++n) + ':' + l.side; made[key] = l.fid; }
       else if (db) key = 'load:' + db;
       else { const e = new Error(NOT_FIRST); e.lbQuiet = true; throw e; }
-      body.expect[key] = l.b; body.set[key] = l.a;
+      body.expect[key] = freeLines(l.b, fdb, 'b'); body.set[key] = freeLines(l.a, fdb, 'a');
       if (l.a === null && l.b !== null) dropped.push(l.fid);
     }
     try {
@@ -422,10 +466,18 @@ function writeBase(p, done) {
       });
       // a load the base took apart has no id any more: a step back makes a new one
       if (seen.ui === my) dropped.forEach(function (fid) { delete seen.db[fid]; });
+      // 126: the points the base made for the free lines of this act (ids.free {"x<k>": point}); a free line this act took off
+      // every load is a point the base deleted (or one that is now an order's, tied), so a step back makes it anew
+      if (E.ui === my) {
+        const fr = (ans && ans.ids && ans.ids.free) || {};
+        Object.keys(fr).forEach(function (k) { if (still[k]) E.ui.fdb[k] = fr[k]; });
+        Object.keys(was).forEach(function (k) { if (!still[k]) delete E.ui.fdb[k]; });
+      }
     } catch (err) {
       // a removal that may have happened: its id is not trusted any more (the read puts back whatever still exists)
       if (err && err.maybeSaved && seen.ui === my) dropped.forEach(function (fid) { delete seen.db[fid]; });
       if (err && err.maybeSaved && Object.keys(made).length) { const e = new Error(MAYBE_NEW); e.lbQuiet = true; throw e; }
+      if (err && err.maybeSaved && Object.keys(still).some(function (k) { return !(fdb && fdb[k] != null); })) { const e = new Error(MAYBE_FREE); e.lbQuiet = true; throw e; }
       throw err;
     }
   });
@@ -448,7 +500,25 @@ function queue(p, done, E, run) {
     } finally { wrote(); }
   }).catch(function (err) { console.error('[WN5Loads] write', err); });      // a chain that rejected would drop every later write in silence
 }
-const REAL = { load: readBase, write: writeBase };
+/* 126 (wave 4): the place of a line without an order is a place of the catalogue (PlanIds, GET /plan/lookups), named as he
+   types it: case, accents and spaces do not count. Never guessed: none, two, or the hub is refused, and said */
+function normPlace(x) { return String(x == null ? '' : x).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+function placeList() { if (typeof PlanIds === 'undefined') return []; try { const hub = PlanIds.hub(); return PlanIds.list('location').filter(function (x) { return x.id !== hub && x.active !== false; }); } catch (_) { return []; } }
+function placeFind(text) {
+  const all = placeList(); if (!all.length) return { why: 'Οι τοποθεσίες δεν φόρτωσαν: η γραμμή δεν μπήκε. Δοκίμασε ξανά σε λίγο.' };
+  const want = normPlace(text), hit = all.filter(function (x) { return normPlace(x.label) === want; });
+  if (hit.length === 1) return { loc: hit[0].id, name: hit[0].label };
+  let hub = null; try { hub = PlanIds.place(PlanIds.hub()); } catch (_) { hub = null; }
+  if (hub && normPlace(hub.name) === want) return { why: 'Η Βέροια είναι ο κόμβος: γράψε το άλλο άκρο.' };
+  return { why: hit.length ? 'Δύο τοποθεσίες με αυτό το όνομα: διάλεξε από τη λίστα.' : 'Η τοποθεσία «' + String(text).trim() + '» δεν είναι στις Τοποθεσίες: διάλεξε από τη λίστα.' };
+}
+// the order of a line is made in the national order form (WN5Form.openOrder), filled with the line; the board learns its id
+function newOrderForm(o) {
+  if (typeof WN5Form === 'undefined' || typeof WN5Form.openOrder !== 'function') return Promise.resolve(false);
+  return WN5Form.openOrder({ side: o.side, day: o.day, place: o.loc != null ? { location_id: o.loc } : null, pallets: o.pallets, onSaved: o.onSaved, onClose: o.onClose });
+}
+function sendOrder(natId) { return planFetch('POST', '/plan/loads/send', { body: { nat_order_id: natId, sent: true, expect: false } }); }
+const REAL = { load: readBase, write: writeBase, place: placeFind, places: placeList, newOrder: newOrderForm, sendOrder: sendOrder };
 
 // E11 (owner 5/12): read again every 30″ and after each of his own writes. What comes is laid over the sheet by the
 // engine, which waits while he carries or types. A read that started before a write answered is thrown away (it may
@@ -502,7 +572,7 @@ function mount() {
   });
   const { find, order, placed, goneOf, rest, frame, keyOf, item, total, check, overs, mine, nameOf, placeOf, hint, untouched, say, put, moveItem, setQty, setDay, setLocal, setHour, addFreeDay, addFree, loose, cands, linkFree, orderFromFree, locals, asks, showF, showO, showS, stays, inStock, awayAsks, gone, send, unsend, strike, unstrike, sheet, undo, redo, flushExt, extChange, extDelete, extTruck, extArrive, shown, inkIds, selIds, dayList, calDays, waits, byDay } = E;
   function status() { var el = $('#wr'); if (el) el.textContent = E.ui.pending.some(function (p) { return Date.now() - p.t0 >= cfg.sayAfter; }) ? 'Γράφεται…' : ''; }
-  function busy() { return !!(carry || down || edit || kb || lk); }
+  function busy() { return !!(carry || down || edit || kb || lk || formFor); }
   /* ================= drawing ================= */
   function vars(o) { return '--c:' + PAL[o.col]; }
   function bang(t, ack) { return '<em class="nt"' + (ack ? ' data-ack="' + ack + '"' : '') + ' data-tip="' + esc(t) + '" title="" role="img" aria-label="' + esc(t) + '">!</em>'; }
@@ -536,7 +606,7 @@ function mount() {
       + (E.notesOf(s).length ? noteBang(o, s) : early ? bang('Φτάνει στον κόμβο ' + dLong(s.arr) + ', μετά από αυτό το φορτίο.') : r < 0 ? bang('Η παραγγελία λέει τώρα ' + s.n + ': τα φορτία έχουν ' + (-r) + ' παραπάνω.') : '')
       + '<span class="rf">-' + esc(o.ref) + '</span><span class="n"><b>' + it.n + '</b></span><span class="x" data-x="1" title="Πίσω">×</span></div>'; }
   function freeHTML(it, f) { var c = cands(f.id, it.key)[0], near = c && !c.same ? ' Αριστερά περιμένει το -' + c.o.ref + ' για το ίδιο σημείο.' : '';
-    return '<div class="row free" data-ship="' + it.key + '" data-frame="' + f.id + '" title="' + esc(it.place + ' · ' + pals(it.n) + ' · χωρίς παραγγελία ακόμη') + '"><i class="mk"></i><span class="pl"><span class="nm">' + esc(it.place) + '</span>' + hourIn(f, it) + '</span>' + hourOut(f, it) + bang('Χωρίς παραγγελία ακόμη.' + near + ' Κλικ: δέσε τη με παραγγελία, ή κάνε τη παραγγελία.') + '<span class="rf" title="" data-tip="Δέσε τη με παραγγελία, ή κάνε τη παραγγελία.">—</span><span class="n"><b>' + it.n + '</b></span><span class="x" data-x="1" title="Σβήσιμο">×</span></div>'; }
+    return '<div class="row free' + (formFor && formFor.key === it.key ? ' pending' : '') + '" data-ship="' + it.key + '" data-frame="' + f.id + '" title="' + esc(it.place + ' · ' + pals(it.n) + ' · χωρίς παραγγελία ακόμη') + '"><i class="mk"></i><span class="pl"><span class="nm">' + esc(it.place) + '</span>' + hourIn(f, it) + '</span>' + hourOut(f, it) + bang('Χωρίς παραγγελία ακόμη.' + near + ' Κλικ: δέσε τη με παραγγελία, ή κάνε τη παραγγελία.') + '<span class="rf" title="" data-tip="Δέσε τη με παραγγελία, ή κάνε τη παραγγελία.">—</span><span class="n"><b>' + it.n + '</b></span><span class="x" data-x="1" title="Σβήσιμο">×</span></div>'; }
   function render() { if (tipEl) tipEl.hidden = true; var k = E.S.kind, bad = check().length, keepL = $('#left').scrollTop, keepR = $('#right').scrollTop, ink = inkIds(), nowDone = {};
     Object.keys(E.ui.sel).forEach(function (id) { if (!find(id) || rest(id) <= 0) delete E.ui.sel[id]; }); if (E.ui.cur && ink.indexOf(E.ui.cur) < 0) E.ui.cur = null;
     var sel = selIds(), pick = kb ? kb.ids : sel, sum = pick.reduce(function (a, id) { return a + Math.max(0, rest(id)); }, 0);
@@ -596,11 +666,13 @@ function mount() {
       if (fs.length) rh += '<div class="frame new" data-day="' + d + '" data-slot="' + d + '" title="Νέο φορτίο ' + dShort(d) + '">+</div>'; });
     $('#right').innerHTML = rh + '</div>'; E.V.fresh1 = {}; E.V.quiet = false;
     $('#left').scrollTop = keepL; $('#right').scrollTop = keepR;
+    renderMsg(); status(); if (carry) relift(); if (kb) markKb(); }
+  /* the strip of notices alone: a place he typed that is not in the catalogue is said while his field stays open */
+  function renderMsg() {
     var hid = E.ui.allAlerts || E.ui.alerts.length <= 2 ? 0 : E.ui.alerts.length - 2; if (E.ui.alerts.length <= 2) E.ui.allAlerts = false;      /* at most two notices stand on the board; the older ones wait behind one line and none is thrown away */
     $('#msg').innerHTML = E.ui.left.map(function (x) { return '<div class="msg" role="alert"><i></i><span>' + esc(x.text) + '</span><button data-leftread="' + esc(String(x.id)) + '" style="width:auto;padding:0 8px;font-size:12.5px">Το είδα</button></div>'; }).join('') + (hid ? '<div class="msg" role="alert"><i></i><span>Και ' + hid + ' ακόμη</span><button data-allalerts="1" style="width:auto;padding:0 8px;font-size:12.5px">Όλες</button></div>' : '')
       + E.ui.alerts.map(function (a, i) { return i < hid ? '' : '<div class="msg" role="alert"><i></i><span>' + esc(a) + '</span><button data-msgx="' + i + '" aria-label="Κλείσιμο">×</button></div>'; }).join('')
-      + (E.ui.msg ? '<div class="msg" role="' + (E.ui.info ? 'status' : 'alert') + '">' + (E.ui.info ? '' : '<i></i>') + '<span>' + esc(E.ui.msg) + '</span><button data-msgx="i" aria-label="Κλείσιμο">×</button></div>' : '');
-    status(); if (carry) relift(); if (kb) markKb(); }
+      + (E.ui.msg ? '<div class="msg" role="' + (E.ui.info ? 'status' : 'alert') + '">' + (E.ui.info ? '' : '<i></i>') + '<span>' + esc(E.ui.msg) + '</span><button data-msgx="i" aria-label="Κλείσιμο">×</button></div>' : ''); }
   /* a redraw that he did not ask for (the base said no): what he is typing stays open with what he typed, what he carries stays in his hand */
   function redraw() { closeLk(); var re = edit && edit.snap(); if (edit) { edit.cancel(); edit = null; } render(); if (!re) return;
     if (re.t === 'n' || re.t === 'h') { var row = $('.frame[data-frame="' + re.f + '"] .row[data-ship="' + re.k + '"]'); if (row) { if (re.t === 'n') editN(row, re.v, re.c); else editH(row, re.v, re.c); return; } }
@@ -697,15 +769,43 @@ function mount() {
 
   /* ================= the «—» of a line without an order: tie it to an order that waits, or make it an order ================= */
   var lk = null;
+  /* «Νέα παραγγελία…»: the form opens over the sheet; saved, the order is sent to the board and the line tied to it - when he
+     closes the form (nothing moves under his hand). Any step that fails leaves the order waiting and the line without one, said */
+  var formFor = null;
+  const TIE_FAILED = 'Η παραγγελία αποθηκεύτηκε, αλλά η γραμμή έμεινε χωρίς παραγγελία: δέσ’ τη από το «—».';
+  function newOrder(fid, key) { var f = frame(fid), it = f && item(f, key); if (!it || !it.free) return; formFor = { fid: fid, key: key }; render();
+    function off() { formFor = null; render(); flushExt(); }
+    Promise.resolve(adapter().newOrder({ side: SIDE_OF[f.kind], day: f.day, loc: it.loc, pallets: it.n, onClose: off,
+      onSaved: function (ids) { tieNew(fid, key, f.kind, it.place, ids); } }))
+      .then(function (opened) { if (!opened) off(); })
+      .catch(function (err) { console.error('[WN5Loads] order form', err); say('Η φόρμα παραγγελίας δεν άνοιξε. Δοκίμασε ξανά.'); off(); }); }
+  async function tieNew(fid, key, kind, place, ids) { var A = adapter(), d = null, sent = [];
+    try { for (var i = 0; i < ids.length; i++) { await A.sendOrder(ids[i]); sent.push(ids[i]); } d = await A.load(); }
+    catch (err) { console.error('[WN5Loads] new order to the board', err); E.external(function () { E.ui.alerts.push(TIE_FAILED); }); reread(); return; }
+    E.sync(d);
+    E.external(function () { var pl = String(place).toLowerCase(), hit = null, same = false, ho = null;
+      sent.forEach(function (id) { var o = E.S.orders.filter(function (x) { return x.db && x.db.key === kind + ':n' + id; })[0]; if (!o || hit) return;
+        var m = o.ships.filter(function (sh) { return sh.place.toLowerCase() === pl; })[0]; hit = m || o.ships[0]; same = !!m; ho = o; });
+      if (!hit || !linkFree(fid, key, hit.id)) { E.ui.alerts.push(TIE_FAILED); return; }
+      // he changed the place in the form: the line is still tied (it is his order for it), and it is said after the fact, never refused
+      if (!same) E.ui.alerts.push('Η γραμμή ' + place + ' δέθηκε με παραγγελία για άλλο σημείο: ' + ((ho.db && ho.db.name) || hit.place) + '.'); }); }
   function closeLk() { if (lk) { lk.el.remove(); lk = null; } }
   function openLk(row) { closeLk(); var fid = row.dataset.frame, key = row.dataset.ship, f = frame(fid), it = f && item(f, key); if (!it || !it.free) return; if (tipEl) tipEl.hidden = true;
     var cs = cands(fid, key).slice(0, 6), el = document.createElement('div'); el.className = 'lk'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Παραγγελία για τη γραμμή ' + it.place);
-    el.innerHTML = cs.map(function (c) { return '<button class="lkrow" data-tie="' + c.s.id + '" style="' + vars(c.o) + '" title="' + esc('Δέσε με την παραγγελία ' + c.o.full) + '"><b>-' + esc(c.o.ref) + '</b><span>' + esc(c.s.place) + '</span><i>' + rest(c.s.id) + '</i></button>'; }).join('')
-      + '<input class="lkin" placeholder="Αναφορά νέας παραγγελίας" aria-label="Αναφορά νέας παραγγελίας">';
+    // wave 4: with the national order form at hand the new order is made there, with its client and its money; the
+    // reference field stays only where there is no form (the prototype, a fixture): two ways to say «new order» would invite mistakes
+    var form = !!adapter().newOrder;
+    el.innerHTML = cs.map(function (c) { return '<button class="lkrow" data-tie="' + c.s.id + '" style="' + vars(c.o) + '" title="' + esc('Δέσε με την παραγγελία ' + ((c.o.db && c.o.db.name) || c.o.full)) + '"><b>-' + esc(c.o.ref) + '</b><span>' + esc(c.s.place) + '</span><i>' + rest(c.s.id) + '</i></button>'; }).join('')
+      + (form ? '<button class="lkbtn" data-neworder="1">Νέα παραγγελία…</button>' : '<input class="lkin" placeholder="Αναφορά νέας παραγγελίας" aria-label="Αναφορά νέας παραγγελίας">');
     ROOT.appendChild(el); var r = row.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
     el.style.transform = 'translate(' + Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w))) + 'px,' + Math.round(r.bottom + 4 + h > window.innerHeight - 8 ? r.top - h - 4 : r.bottom + 4) + 'px)';
-    lk = { fid: fid, key: key, el: el }; var inp = $('.lkin', el); if (!cs.length) inp.focus();
-    el.addEventListener('click', function (e) { var b = e.target.closest('[data-tie]'); if (!b || !lk) return; var a = lk; closeLk(); if (!linkFree(a.fid, a.key, b.dataset.tie)) render(); flushExt(); });
+    lk = { fid: fid, key: key, el: el }; var inp = $('.lkin', el), first = $('.lkrow', el) || $('.lkbtn', el); if (first) first.focus(); else if (inp) inp.focus();
+    // ↑ ↓ walk the orders and the button; Enter is the button's own
+    el.addEventListener('keydown', function (e) { if (e.target === inp) return; e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); closeLk(); flushExt(); return; }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return; e.preventDefault(); var bs = $$('button', el), i = bs.indexOf(SR.activeElement); i = (i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length; bs[i].focus(); });
+    el.addEventListener('click', function (e) { if (e.target.closest('[data-neworder]') && lk) { var n = lk; closeLk(); newOrder(n.fid, n.key); return; }
+      var b = e.target.closest('[data-tie]'); if (!b || !lk) return; var a = lk; closeLk(); if (!linkFree(a.fid, a.key, b.dataset.tie)) render(); flushExt(); });
+    if (!inp) return;
     inp.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); closeLk(); flushExt(); return; } if (e.key !== 'Enter' || !lk) return; e.preventDefault(); if (!inp.value.trim()) return;
       var a = lk, res = orderFromFree(a.fid, a.key, inp.value); if (res === false) { inp.classList.add('bad'); inp.select(); if (E.ui.msg) render(); return; } closeLk(); flushExt(); });      /* a reference that cannot be: the field stays open, marked, and the board says why when there is a why */
     inp.addEventListener('input', function () { inp.classList.remove('bad'); }); }
@@ -741,19 +841,27 @@ function mount() {
     inp.addEventListener('blur', function () { end(true); }); }
   /* a line with no load behind it, typed where it goes: a location and a number, as he writes them in his sheet */
   function addLine(el, pl0, n0, on, caret) { var fid = el.dataset.add || '', day = fid ? '' : el.dataset.slot, box = document.createElement('div'); box.className = 'addin';
-    box.innerHTML = '<input placeholder="Τοποθεσία" aria-label="Τοποθεσία"><input inputmode="numeric" placeholder="παλ." aria-label="Παλέτες">';
+    // 126: the places of the catalogue are offered while he types (one list per sheet, in its own shadow tree)
+    var A = adapter(), names = A.places ? A.places() : [];
+    if (names.length && !$('#lbplaces')) { var dl = document.createElement('datalist'); dl.id = 'lbplaces'; dl.innerHTML = names.map(function (x) { return '<option value="' + esc(x.label) + '">'; }).join(''); ROOT.appendChild(dl); }
+    box.innerHTML = '<input placeholder="Τοποθεσία" aria-label="Τοποθεσία"' + (names.length ? ' list="lbplaces"' : '') + '><input inputmode="numeric" placeholder="παλ." aria-label="Παλέτες">';
     if (fid) el.replaceWith(box); else { var host = document.createElement('div'); host.className = 'frame typing'; host.appendChild(box);      /* a load opened by typing: the «+» of a day becomes the place where its first line is written */
       if (el.classList.contains('frame')) el.replaceWith(host); else { el.closest('.rday').after(host); el.style.visibility = 'hidden'; } }
     var a = box.firstChild, b = box.lastChild, done = false; a.value = pl0 || ''; b.value = n0 || ''; var fx = on === 'b' ? b : a, fc = caret == null ? fx.value.length : caret; fx.focus(); fx.setSelectionRange(fc, fc);
     function end(ok, key) { if (done) return; var pl = a.value.trim(), n = whole(b.value);
       if (ok && key && !(pl && n >= 1)) { var w = pl ? b : a; w.classList.add('bad'); w.focus(); return; }
+      // the place is one of the catalogue (126: the base makes the point there). Without a catalogue (a fixture board) the line
+      // is kept as typed; the base would refuse it, and the write says so
+      var P = ok && pl && n >= 1 && A.place ? A.place(pl) : null;
+      // a place that is not in the catalogue: the line stays open and red with what he typed, on Enter and when he leaves it alike
+      if (P && P.why) { a.classList.add('bad'); a.setAttribute('aria-invalid', 'true'); say(P.why); renderMsg(); if (key) { a.focus(); a.select(); } return; }
       done = true; edit = null; flushExt();
-      if (ok && pl && n >= 1) { if (!(fid ? addFree(fid, pl, n) : addFreeDay(day, pl, n))) render(); }
+      if (ok && pl && n >= 1) { if (!(fid ? addFree(fid, P ? P.name : pl, n, P ? P.loc : undefined) : addFreeDay(day, P ? P.name : pl, n, P ? P.loc : undefined))) render(); }
       else { if (ok && (pl || b.value)) say('Η γραμμή δεν μπήκε: θέλει τοποθεσία και ακέραιες παλέτες, από 1 ως 99.', true); render(); }
       flushExt(); }
     edit = { cancel: function () { done = true; }, end: function () { end(true); }, snap: function () { var fo = SR.activeElement === b ? b : a; return { t: 'a', f: fid, d: day, a: a.value, b: b.value, on: fo === b ? 'b' : 'a', c: fo.selectionStart }; } };
     box.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if (e.target === a && !b.value) b.focus(); else end(true, true); } else if (e.key === 'Escape') { e.preventDefault(); end(false); } e.stopPropagation(); });
-    box.addEventListener('input', function (e) { e.target.classList.remove('bad'); });
+    box.addEventListener('input', function (e) { e.target.classList.remove('bad'); e.target.removeAttribute('aria-invalid'); });
     box.addEventListener('focusout', function (e) { if (!box.contains(e.relatedTarget)) end(true); }); }
 
   /* ================= clicks, keys ================= */
@@ -818,7 +926,7 @@ function mount() {
 
   function onKeyIn(e) { if (!E.S.open) return; onKey(e, e.composedPath()[0] || e.target); e.stopPropagation(); }
   // keys that start outside the sheet (nothing focused in it) are its own while it is open: the Weekly underneath must not move
-  function onKeyOut(e) { if (!E.S.open || e.composedPath().indexOf(host) >= 0) return; onKey(e, e.target); e.stopImmediatePropagation(); }
+  function onKeyOut(e) { if (!E.S.open || formFor || e.composedPath().indexOf(host) >= 0) return;      /* the order form over the sheet has its own keys */ onKey(e, e.target); e.stopImmediatePropagation(); }
   host.addEventListener('keydown', onKeyIn);
   window.addEventListener('keydown', onKeyOut, true);
   // closing from outside (the Weekly) never writes what he was still typing: it is dropped, as Esc drops it
@@ -841,6 +949,8 @@ async function open() {
     if (!ctl) ctl = mount();
     const E = ctl.E;
     let data = null, why = '';
+    // 126: the places of the catalogue for a line typed without an order (one read per session, PlanIds)
+    if (typeof PlanIds !== 'undefined') { try { await PlanIds.load(); } catch (err) { console.error('[WN5Loads] places', err); } }
     // a day not set is a setting, said on the sheet; any other failure is also a fault, logged
     try { data = await adapter().load(); } catch (err) { if (!(err && err.lbSay)) console.error('[WN5Loads] load', err); why = (err && err.lbSay) || LOAD_FAILED; }
     gen++; reading = false; again = false; stale = false; otherSaid = false;

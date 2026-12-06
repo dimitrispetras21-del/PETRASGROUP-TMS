@@ -190,6 +190,8 @@ async function openApp(browser, origin, opts = {}) {
     // before 110; the key is judged by its own scenario (wn5-assign-rig rt_expect, which sets FEATURES.WN_EXPECT
     // itself). opts.expect = true serves the repo's value.
     if (!opts.expect) body = body.replace(/WN_EXPECT:\s*(?:true|false|'pilot')/, 'WN_EXPECT: false');
+    // opts.config(body): a scenario's own switches (the load board's WN_LOADS / WN_LOADS_FROM, wave 4)
+    if (typeof opts.config === 'function') body = opts.config(body);
     await route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body });
   });
   const cors = { 'access-control-allow-origin': '*' };

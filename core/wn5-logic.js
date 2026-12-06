@@ -230,6 +230,11 @@ function _legs(s, act) { return (s.legs || []).filter((l) => l.act === act); }
 // exchange, from plan_board's own key (legs[] and waiting[]: vs.pallet_exchange = the national order's, or for a VS
 // piece the INTERNATIONAL order's, 071 v_shipment). null = none, never «Όχι» for a key the board did not send (hub[]
 // items have none: they are never marked).
+// 126 (load board wave 4, owner 29/11 «πρώτα φορτίο, μετά παραγγελία»): a leg of a point with no order behind it
+// (plan_board leg.unordered) has no client. It is named so where a client would stand, never left blank: a blank reads
+// as «a client the board did not load», and the line must keep asking for its order until the invoicing (rule 9)
+const NO_ORDER = 'χωρίς παραγγελία';
+function _who(l) { return (l && l.client) || (l && l.unordered === true ? NO_ORDER : null); }
 function _peOf(items) {
   const on = (items || []).filter((x) => x && x.pallet_exchange === true);
   return on.length ? { clients: [...new Set(on.map((x) => x.client).filter(Boolean))] } : null;
@@ -262,7 +267,7 @@ function _parts(legs) {
 function _point(s, pallets, legs, unknown) {
   // locId: the screen names the place's city from the catalogue (owner 28/10: place + city, as the Weekly International)
   return { stopId: s.stop_id, n: 0, name: s.location || '—', city: null, locId: s.location_id == null ? null : Number(s.location_id),
-    clients: [...new Set((s.legs || []).map((l) => l.client).filter(Boolean))], temps: _temps(legs),
+    clients: [...new Set((s.legs || []).map(_who).filter(Boolean))], temps: _temps(legs),
     from: athensTime(s.planned_from), to: athensTime(s.planned_to), allDay: allDay(s.planned_from, s.planned_to), pallets, palUnknown: unknown || 0,
     parts: _parts(legs),
     dim: s.dim === true, late: s.has_late === true, segmentId: null, segLabel: null, day: s.stop_day || athensDay(s.planned_to),
@@ -334,7 +339,7 @@ function _rotaSplit(name, list, hubId) {
       const from = _point(s, _sum([l]), [l], _unk([l]));
       const to = _point(t, _sum(unl), unl, _unk(unl));
       rota.push({ legId: l.leg_id, pieceId: l.piece_id, natOrderId: l.nat_order_id == null ? null : l.nat_order_id,
-        client: l.client || null, reference: l.reference || null, side: name, from, to,
+        client: _who(l), reference: l.reference || null, side: name, from, to,
         pallets: _sum([l]), palUnknown: _unk([l]), day: from.day, toDay: to.day });
     }
   });
@@ -428,7 +433,7 @@ function _cycleRow(c, hubId, nums, errors) {
     // with that leg's client and the stop's number on the board. Printing the pickup's own place after «για» would
     // say the goods are for the pickup. A stop with no load legs (a delivery) keeps the T5 «για <place> (στάση n)».
     const loads = hubId != null && Number(s.location_id) === hubId ? [] : _legs(s, 'load');
-    const pickup = loads.length ? { who: [...new Set(loads.map((l) => l.client).filter(Boolean))].join(', ') || null,
+    const pickup = loads.length ? { who: [...new Set(loads.map(_who).filter(Boolean))].join(', ') || null,
       place: s.location || '—', pallets: _sum(loads), palUnknown: _unk(loads) } : null;
     const forStops = [];
     for (const l of loads) {
@@ -451,7 +456,7 @@ function _cycleRow(c, hubId, nums, errors) {
       pickup, forStops: forStops.map((f) => ({ stopId: f.stopId, name: f.names.join(', '), n: f.n })) };
   });
   const legs = stops.flatMap((s) => s.legs || []);
-  const clients = [...new Set(legs.map((l) => l.client).filter(Boolean))];
+  const clients = [...new Set(legs.map(_who).filter(Boolean))];
   const refs = [...new Set([c.code, ...legs.map((l) => l.reference)].filter(Boolean))];
   const places = [...new Set(stops.map((s) => s.location).filter(Boolean))];
   // The row's day and time (owner 8/11, «κάθοδος ανά ημέρα παράδοσης και ΑΝΟΔΟΣ ανά ημέρα φόρτωσης»): a ΚΑΘΟΔΟΣ by its
