@@ -288,23 +288,25 @@ function toData(ans) {
     const key = kind + ':' + (p.order_id != null ? 'o' + p.order_id : 'n' + p.nat_order_id);
     let r = by[key];
     // name: the order in plain words for what the board says about it (CLAUDE.md, messages without codes), never its reference
-    if (!r) { r = by[key] = [kind, p.reference || p.client || '', p.day || ans.from, [], true, { key: key, order_id: p.order_id, nat_order_id: p.nat_order_id, client: p.client || '', places: [] }]; rows.push(r); }
+    if (!r) { r = by[key] = [kind, p.reference || p.client || '', p.day || ans.from, [], true, { key: key, order_id: p.order_id, nat_order_id: p.nat_order_id, client: p.client || '', ref: p.reference || '', places: [] }]; rows.push(r); }
     if (p.day && p.day < r[2]) r[2] = p.day;
     if (p.sent) r[4] = false;
     if (p.place && r[5].places.indexOf(p.place) < 0) r[5].places.push(p.place);
     // tot = the point's own pallets: when only n moves (pallets went on a Weekly truck) the order did not change
     r[3].push([p.place || '', p.n, '', '', { db: p.shipment_id, gone: p.not_there || 0, tot: p.pallets }]);
-    // 125 (E6): what the international desk changed in this point and nobody here has marked yet, for its line's «!»
+    // 125 (E6): what the international desk changed in this point and nobody here has marked yet, for its line's «!». A point all of whose
+    // pallets are on Weekly trucks (n < 1, skipped above) is not on the board: its notices are the Weekly's (its notices strip)
     if (Array.isArray(p.notes) && p.notes.length) notes[p.shipment_id] = p.notes;
   });
   // E10 (owner 5/12): the order in plain words with the end of its reference last, «… · Δευ 7/12 (-7101)»
   const ref4 = function (x) { return String(x || '').slice(-4); };
   rows.forEach(function (r) { const m = r[5], pr = typeof PlainRef !== 'undefined' ? PlainRef : null, pl = m.places.join(', ');
-    m.name = pr ? pr.order(r[0] === 'A' ? { client: m.client, from: pl, day: r[2], ref: ref4(r[1]) } : { client: m.client, to: pl, day: r[2], ref: ref4(r[1]) }) : (m.client || pl); delete m.places; });
-  // 125 (E8): a deleted order whose pallets the base took out of the board's loads is no longer a point; its notice is said once, until marked
+    m.name = pr ? pr.order(r[0] === 'A' ? { client: m.client, from: pl, day: r[2], ref: ref4(m.ref) } : { client: m.client, to: pl, day: r[2], ref: ref4(m.ref) }) : (m.client || pl); delete m.places; });
+  // 125 (E8): a point that left the national side (deleted, or changed so that it no longer goes through the hub) while it was in a load: the
+  // base took its pallets out and it is no longer a point; its notice is said once, until marked
   const left = (ans.notices || []).map(function (n) { const d = n.data || {}, pr = typeof PlainRef !== 'undefined' ? PlainRef : null, ls = Array.isArray(d.loads) ? d.loads : [];
     const name = pr ? pr.order(d.side === 'ANODOS' ? { client: d.client, from: d.place, day: d.day, ref: ref4(d.reference) } : { client: d.client, to: d.place, day: d.day, ref: ref4(d.reference) }) : (d.client || '');
-    return { id: n.id, text: LoadBoard.leftSay(ls.reduce(function (t, x) { return t + (+x.pallets || 0); }, 0), ls.length, name) }; });
+    return { id: n.id, text: LoadBoard.leftSay(ls.reduce(function (t, x) { return t + (+x.pallets || 0); }, 0), ls.length, name, d.why) }; });
   // what a board load carries of the other side is not drawn (a line of one side cannot sit in a load of the other); never hidden in silence
   const other = (ans.loads || []).reduce(function (t, l) { return t + (l.other || 0); }, 0),
         otherLoads = (ans.loads || []).filter(function (l) { return l.other > 0; }).length;

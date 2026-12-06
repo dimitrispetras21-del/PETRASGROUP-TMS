@@ -39,16 +39,23 @@ function pals(n) { return n + (n === 1 ? ' παλέτα' : ' παλέτες'); }
 /* 125 (owner 5/12, E6 / E8): what the international desk changed in a point, said on its line from the notice's data (plan_notices.data), never
    with a code. A notice from before 125 has no data: it says only what kind of change it was */
 function num(x) { return x == null || x === '' || isNaN(+x) ? null : +x; }
-function noteSay(n) { const d = (n && n.data) || {}, k = n && n.kind, a = num(d.from), b = num(d.to), cut = num(d.on_loads) || 0;
-  if (k === 'vs_pallets_changed' && a != null && b != null) {
-    if (b < a) return 'Τα διεθνή άλλαξαν τις παλέτες από ' + a + ' σε ' + b + '. ' + (cut ? (cut === 1 ? 'Μία βγήκε' : cut + ' βγήκαν') + ' από φορτίο σου.' : 'Κανένα φορτίο δεν άλλαξε.');
-    return 'Τα διεθνή άλλαξαν τις παλέτες από ' + a + ' σε ' + b + '. ' + (b - a === 1 ? 'Η μία παραπάνω περιμένει.' : 'Οι ' + (b - a) + ' παραπάνω περιμένουν.'); }
+function noteSay(n) { const d = (n && n.data) || {}, k = n && n.kind, a = num(d.from), b = num(d.to), cut = num(d.on_loads) || 0, st = num(d.struck) || 0;
+  if (k === 'vs_pallets_changed' && a != null && b != null) { const head = 'Τα διεθνή άλλαξαν τις παλέτες από ' + a + ' σε ' + b + '. ';
+    // «φορτίο», not «φορτίο σου»: the trip the base names may be a board load or a Weekly truck (on_loads counts both)
+    if (b < a) return head + (cut > 0 ? (cut === 1 ? 'Μία βγήκε' : cut + ' βγήκαν') + ' από φορτίο.' : 'Κανένα φορτίο δεν άλλαξε.');
+    const one = b - a === 1, up = one ? 'Η μία παραπάνω ' : 'Οι ' + (b - a) + ' παραπάνω ';
+    // the base puts more pallets on a truck only when nothing of the point waits (on_loads < 0), and keeps a struck count struck only when it cannot
+    // split it (struck > 0)
+    if (cut < 0) return head + up + (one ? 'μπήκε' : 'μπήκαν') + ' σε φορτίο.';
+    if (st > 0) return head + up + (one ? 'σημειώθηκε κι αυτή' : 'σημειώθηκαν κι αυτές') + ' «δεν υπάρχουν».';
+    return head + up + (one ? 'περιμένει.' : 'περιμένουν.'); }
   return { vs_pallets_changed: 'Τα διεθνή άλλαξαν τις παλέτες.', vs_place_changed: 'Τα διεθνή άλλαξαν τον τόπο.', vs_day_moved: 'Τα διεθνή άλλαξαν την ημέρα.',
     vs_day_moved_kept: 'Τα διεθνή άλλαξαν την ημέρα.', vs_changed_after_execution: 'Τα διεθνή άλλαξαν την παραγγελία ενώ είχε ήδη εκτελεστεί.' }[k] || 'Τα διεθνή άλλαξαν την παραγγελία.'; }
-/* E8: an order deleted on the international side has left his loads by itself (125 retire): n pallets out of k loads; `name` is the order in
-   plain words (PlainRef) */
-function leftSay(n, k, name) { return 'Η παραγγελία ' + (name || 'αυτή') + ' σβήστηκε στα διεθνή.'
-  + (n > 0 ? ' ' + (n === 1 ? 'Μία παλέτα της βγήκε' : pals(n) + ' της βγήκαν') + ' από ' + (k > 1 ? k + ' φορτία σου' : 'φορτίο σου') + '.' : ''); }
+/* E8: a point that left the national side has left his loads by itself (125 retire): n pallets out of k loads; `name` is the order in plain words
+   (PlainRef). `why` is the base's: 'deleted' (the order or its point was deleted) or anything else (it changed so that it no longer goes through the
+   hub: switch off, 0 pallets, moved to another order) - the words never claim a deletion that did not happen */
+function leftSay(n, k, name, why) { return (why === 'deleted' ? 'Σβήστηκε στα διεθνή: ' : 'Άλλαξε στα διεθνή και βγήκε από τα εθνικά: ') + (name || 'μια παραγγελία') + '.'
+  + (n > 0 ? ' ' + (n === 1 ? 'Μία παλέτα της βγήκε' : pals(n) + ' της βγήκαν') + ' από ' + (k > 1 ? k + ' φορτία' : 'φορτίο') + '.' : ''); }
 /* «8», «830», «8:30», «8.30», «8-10»: as he would jot it. Anything else is refused (null), never guessed; '' = no hour */
 function hour1(v) { const m = /^(\d{1,2})(?:[:.]?(\d{2}))?$/.exec(v); if (!m) return null; const h = +m[1], mi = m[2] ? +m[2] : 0; if (h > 23 || mi > 59) return null; return (h < 10 ? '0' : '') + h + ':' + (mi < 10 ? '0' : '') + mi; }
 function hourOf(v) { v = String(v == null ? '' : v).replace(/\s+/g, ''); if (!v) return ''; const a = v.split(/[-–]/); if (a.length > 2) return null; const x = hour1(a[0]), y = a.length === 2 ? hour1(a[1]) : ''; return x === null || y === null ? null : y ? x + '–' + y : x; }
@@ -285,7 +292,10 @@ function create(hooks) {
   function stays(s) { return rest(s.id) > 0 || ui.stk[s.id] === ui.today; }
   function inStock(o) { return o.day < ui.today && o.ships.some(stays); }
   function showS(o, s) { return !inStock(o) || ui.past || stays(s) || rest(s.id) < 0 || !!(s.was && ui.ack[s.id] !== s.n) || notesOf(s).length > 0; }
-  function awayAsks(kind) { if (ui.past) return false; return S.frames.some((f) => f.kind === kind && !showF(f) && asks(f)) || S.orders.some((o) => o.kind === kind && o.sent && !o.del && !showO(o) && o.ships.some((s) => s.was && ui.ack[s.id] !== s.n)); }
+  /* 125: a note from the international desk asks like a change he has not seen, also on a line that is away («Περασμένα» closed) */
+  function awayAsks(kind) { if (ui.past) return false; const said = (s) => (s.was && ui.ack[s.id] !== s.n) || notesOf(s).length > 0;
+    return S.frames.some((f) => f.kind === kind && !showF(f) && (asks(f) || f.items.some((it) => { if (it.free) return false; const q = find(it.ship); return !!q && notesOf(q.s).length > 0; })))
+      || S.orders.some((o) => o.kind === kind && o.sent && !o.del && !showO(o) && o.ships.some(said)); }
   function gone(kind) { const was = ui.past; ui.past = false; const n = S.frames.filter((f) => f.kind === kind && !showF(f)).length + (S.orders.some((o) => o.kind === kind && o.sent && !o.del && !showO(o)) ? 0.5 : 0); ui.past = was; return n; }
   function keep(p) { if (ui.past) return; [p.b, p.a].forEach((side) => { Object.keys(side).forEach((k) => { const id = k.slice(2), c = k.charAt(0); let f, q, o;
       if (c === 'F') { f = frame(id); if (f && f.day < ui.today) ui.kept[f.id] = ui.today; const v = side[k]; if (v) JSON.parse(v)[2].forEach((it) => { q = it.free ? null : find(it.ship); if (q && q.o.day < ui.today) ui.kept[q.o.id] = ui.today; }); }
@@ -322,7 +332,7 @@ function create(hooks) {
     if (!hit) S.orders.forEach((o) => { if (!hit && o.kind === S.kind && o.sent && !o.del) hit = o.id; });
     if (hit) external(() => { const o = order(hit); let n = 0, k = 0; if (!o || o.del) return; o.del = true; const mineS = {}; o.ships.forEach((s) => { mineS[s.id] = 1; delete ui.sel[s.id]; if (ui.cur === s.id) ui.cur = null; });
       S.frames.forEach((f) => { const was = f.items.length; f.items = f.items.filter((it) => { if (it.free || !mineS[it.ship]) return true; n += it.n; return false; }); if (f.items.length < was) k++; });
-      prune(); ui.alerts.push(leftSay(n, k, o.full)); });
+      prune(); ui.alerts.push(leftSay(n, k, o.db && o.db.name, 'deleted')); });
     return hit; }
   /* the Weekly gives a truck [plate, driver] to a load that is written (never to one whose write is still on its way) */
   function extTruck(id, truck) { const wait = {}; ui.pending.forEach((p) => { for (const k in p.t) wait[k] = 1; });
@@ -352,8 +362,10 @@ function create(hooks) {
       o.ships = o.ships.filter((sh) => sh.db == null || seenS[sh.db] || placed(sh.id) > 0 || pend['S:' + sh.id]); });
     S.orders = S.orders.filter((o) => { if (!o.db || seenO[o.db.key] || o.del) return true;
       if (pend['T:' + o.id] || o.ships.some((sh) => pend['S:' + sh.id])) return true;
-      // what the base still holds of it in a load, or a load of his whose write is still on its way (its items stay as he made them)
-      const n = o.ships.reduce((a, sh) => a + (inBase[sh.db] ? placed(sh.id) : S.frames.reduce((t, f) => t + (pend['F:' + f.id] ? f.items.reduce((u, it) => u + (it.ship === sh.id ? it.n : 0), 0) : 0), 0)), 0);
+      // (a load of his whose write is still on its way and holds a line of it is in pend 'S:' above - touch() - so that write's answer decides)
+      // what still holds it: a load of the base only when the base itself still has the point in one (a base before 125; E8 takes a deleted
+      // order's pallets out of the loads, and its notice says so), and a load the base does not have at all (never a line left pointing at nothing)
+      const n = o.ships.reduce((a, sh) => a + S.frames.reduce((t, f) => t + (f.db && !inBase[sh.db] ? 0 : f.items.reduce((u, it) => u + (it.ship === sh.id ? it.n : 0), 0)), 0), 0);
       o.ships.forEach((sh) => { delete ui.sel[sh.id]; if (ui.cur === sh.id) ui.cur = null; });
       if (!n) return false;
       o.del = true; ui.alerts.push('Η παραγγελία ' + ((o.db && o.db.name) || o.full) + ' δεν είναι πια στον πίνακα. ' + (n === 1 ? 'Μία παλέτα της μένει' : n + ' παλέτες της μένουν') + ' στα φορτία σου: οι γραμμές της έχουν το «!».'); return true; });

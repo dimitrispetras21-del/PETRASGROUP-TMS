@@ -204,12 +204,50 @@ test('125 on the production-shaped copy (6/12): dry run, GO, E6, E7, E8, the boa
     assert.deepStrictEqual(pointOf(await loads(db), s).notes.map((x) => N(x.data.to)), [4]);
   }));
 
-  await t.test('E6: more pallets go to the piece that waits, never straight onto a truck', () => scenario(db, async () => {
-    const s = await vs(db, 'Export', 10);
+  await t.test('E6: more pallets go to the piece that waits; onto a truck only when nothing waits, and the notice says so', () => scenario(db, async () => {
+    const s = await vs(db, 'Export', 10), o = await orderOf(db, s);
     await load(db, 'ANODOS', s, 6, plus(HUB, -1));
     assert.deepStrictEqual(await pieces(db, s), { struck: 0, truck: 6, waiting: 4 });
     await setPallets(db, s, 13);
     assert.deepStrictEqual(await pieces(db, s), { struck: 0, truck: 6, waiting: 7 });
+    let d = (await notices(db, 'natl', 'vs_pallets_changed', o)).at(-1).data;
+    assert.deepStrictEqual([N(d.from), N(d.to), N(d.on_loads), N(d.struck), d.rt_ids], [10, 13, 0, 0, []]);
+    // one piece, all of it on a truck (the single-piece path): the truck takes the two more, on_loads -2
+    const s2 = await vs(db, 'Export', 10), o2 = await orderOf(db, s2);
+    const rt2 = await load(db, 'ANODOS', s2, 10, plus(HUB, -1));
+    await setPallets(db, s2, 12);
+    assert.deepStrictEqual(await pieces(db, s2), { struck: 0, truck: 12, waiting: 0 });
+    d = (await notices(db, 'natl', 'vs_pallets_changed', o2)).at(-1).data;
+    assert.deepStrictEqual([N(d.on_loads), N(d.struck), d.rt_ids.map(N)], [-2, 0, [rt2]]);
+    // struck + a truck, nothing waits: the truck grows, what "does not exist" does not
+    const s3 = await vs(db, 'Export', 10), o3 = await orderOf(db, s3);
+    await apply(db, { [`gone:${s3}`]: null }, { [`gone:${s3}`]: 4 });
+    const rt3 = await load(db, 'ANODOS', s3, 6, plus(HUB, -1));
+    await setPallets(db, s3, 12);
+    assert.deepStrictEqual(await pieces(db, s3), { struck: 4, truck: 8, waiting: 0 });
+    d = (await notices(db, 'natl', 'vs_pallets_changed', o3)).at(-1).data;
+    assert.deepStrictEqual([N(d.on_loads), d.rt_ids.map(N)], [-2, [rt3]]);
+  }));
+
+  await t.test('E6: a count marked "do not exist" never grows - the new pallets wait in a piece of their own', () => scenario(db, async () => {
+    // all of one piece struck (the single-piece path)
+    const s = await vs(db, 'Export', 10), o = await orderOf(db, s);
+    await apply(db, { [`gone:${s}`]: null }, { [`gone:${s}`]: 10 });
+    assert.deepStrictEqual(await pieces(db, s), { struck: 10, truck: 0, waiting: 0 });
+    await setPallets(db, s, 12);
+    assert.deepStrictEqual(await pieces(db, s), { struck: 10, truck: 0, waiting: 2 });
+    const d = (await notices(db, 'natl', 'vs_pallets_changed', o)).at(-1).data;
+    assert.deepStrictEqual([N(d.from), N(d.to), N(d.on_loads), N(d.struck)], [10, 12, 0, 0]);
+    // the board reads it: 2 wait, 10 struck
+    const p = pointOf(await loads(db), s);
+    assert.deepStrictEqual([N(p.n), N(p.not_there)], [12, 10]);
+    // every piece struck, in two acts (the many-piece path)
+    const s2 = await vs(db, 'Import', 10);
+    await apply(db, { [`gone:${s2}`]: null }, { [`gone:${s2}`]: 4 });
+    await apply(db, { [`gone:${s2}`]: 4 }, { [`gone:${s2}`]: 10 });
+    assert.deepStrictEqual(await pieces(db, s2), { struck: 10, truck: 0, waiting: 0 });
+    await setPallets(db, s2, 13);
+    assert.deepStrictEqual(await pieces(db, s2), { struck: 10, truck: 0, waiting: 3 });
   }));
 
   await t.test('E8: a deleted VS order leaves its board load; the notice names the order and the load, the board shows it apart', () => scenario(db, async () => {
@@ -227,6 +265,7 @@ test('125 on the production-shaped copy (6/12): dry run, GO, E6, E7, E8, the boa
       [s, 'ANODOS', 10, [[rt, 6]]]);
     assert.match(d.place, /TEST 125 GR/);
     assert.ok(d.client && d.day, JSON.stringify(d));
+    assert.strictEqual(d.why, 'deleted');
     const r = await loads(db);
     assert.strictEqual(pointOf(r, s), undefined, 'the point has left the board');
     // the emptied load keeps its board row (the read shows no empty load), so the notice is the board's to show
@@ -241,6 +280,17 @@ test('125 on the production-shaped copy (6/12): dry run, GO, E6, E7, E8, the boa
     const n2 = await notices(db, 'natl', 'vs_withdrawn', o2);
     assert.deepStrictEqual(n2.map((x) => x.data.loads), [[]]);
     assert.strictEqual((await loads(db)).notices.filter((x) => N(x.id) === N(n2[0].id)).length, 0);
+  }));
+
+  await t.test('E8: a point that leaves the national side without a deletion (0 pallets) leaves its load too; its notice says "left"', () => scenario(db, async () => {
+    const s = await vs(db, 'Import', 8), o = await orderOf(db, s);
+    const rt = await load(db, 'KATHODOS', s, 5, plus(HUB, 1));
+    await setPallets(db, s, 0);
+    assert.strictEqual(await legsOn(db, rt), 0);
+    const ns = await notices(db, 'natl', 'vs_withdrawn', o);
+    assert.strictEqual(ns.length, 1);
+    assert.deepStrictEqual([ns[0].data.why, ns[0].data.side, ns[0].data.loads.map((x) => [N(x.rt_id), N(x.pallets)])], ['left', 'KATHODOS', [[rt, 5]]]);
+    assert.strictEqual((await loads(db)).notices.filter((x) => N(x.id) === N(ns[0].id)).length, 1);
   }));
 
   await t.test('a notice from before 125 (no data) still reaches its point by the order', () => scenario(db, async () => {

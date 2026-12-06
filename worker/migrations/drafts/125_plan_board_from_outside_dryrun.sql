@@ -15,9 +15,9 @@ DECLARE
   -- ===== CONSTANTS (125) - the dry run, the rollback and verify read this block, never a copy =====
   -- production 6/12 (SELECT md5(prosrc)): the texts 125 patches or calls. Any other text = stop.
   m_recut_live CONSTANT text := '53a6022f8f851641de134cdcf1462d55';
-  m_recut_new CONSTANT text := 'ff942c51956eae71002af3d8b1232ed7';
+  m_recut_new CONSTANT text := '3dbf1da7ec37babc056ffe2047e73ef9';
   m_retire_live CONSTANT text := 'af362bc81559d49e570fdca5f7c86f2c';
-  m_retire_new CONSTANT text := '75c73b7ebe391249973de54b0230cb14';
+  m_retire_new CONSTANT text := 'a53c8fc0ce990a96fed0358329b8b02c';
   m_apply_live CONSTANT text := '02a08263138d3246b5c8bee3504de355';
   m_apply_new CONSTANT text := '6de6168afcdd914088cee593021ea2ea';
   m_read_live CONSTANT text := 'f203ca03fb83b959091e587ad84cbc5b';
@@ -32,6 +32,7 @@ begin
 $h$;
   r_1b CONSTANT text := $h$  lf record;
   v_cut numeric := 0; v_rts bigint[] := '{}'; v_own bigint[];  -- 125: what trucks lost (+) or took (-), and which trips
+  v_grew bigint; v_was numeric; v_hub bigint; v_parts bigint[]; v_struck numeric := 0;  -- 125: the piece that took more
 begin
 $h$;
   r_2a CONSTANT text := $h$    update shipment_pieces set pallets = v_target where id = lf.piece_id;
@@ -40,13 +41,15 @@ $h$;
     -- 125 (owner 5/12, E6): one piece on a truck follows the order; the notice says what the truck lost or took
     select coalesce(array_agg(distinct l.rt_id), '{}') into v_own from piece_legs l where l.piece_id = lf.piece_id and l.deleted_at is null;
     if cardinality(v_own) > 0 then v_cut := lf.pallets - v_target; v_rts := v_own; end if;
+    if v_target > lf.pallets then v_grew := lf.piece_id; v_was := lf.pallets; end if;
 $h$;
   r_3a CONSTANT text := $h$     order by (select min(s.planned_from) from piece_legs l join rt_stops s on s.id = l.pickup_stop_id
                 where l.piece_id = ps.piece_id and l.deleted_at is null) nulls last, ps.piece_id limit 1;
 $h$;
-  r_3b CONSTANT text := $h$     -- 125 (owner 5/12, E6): more pallets go to a piece that waits (and is not struck) when there is one, never
-     -- straight onto a truck; else as before (the truck of the earliest loading)
-     order by (ps.waiting and not exists (select 1 from shipment_pieces q where q.id = ps.piece_id and q.not_there_at is not null)) desc,
+  r_3b CONSTANT text := $h$     -- 125 (owner 5/12, E6): more pallets go to a piece that waits when there is one; onto a truck (the earliest
+     -- loading, as before) only when nothing of the point waits, and the notice says so; a piece marked "does not exist"
+     -- is chosen last - and then split below, it never grows
+     order by (select q.not_there_at is null from shipment_pieces q where q.id = ps.piece_id) desc, ps.waiting desc,
               (select min(s.planned_from) from piece_legs l join rt_stops s on s.id = l.pickup_stop_id
                 where l.piece_id = ps.piece_id and l.deleted_at is null) nulls last, ps.piece_id limit 1;
 $h$;
@@ -55,6 +58,7 @@ $h$;
   r_4b CONSTANT text := $h$    update shipment_pieces set pallets = pallets + (v_target - v_sum) where id = lf.piece_id;
     select coalesce(array_agg(distinct l.rt_id), '{}') into v_own from piece_legs l where l.piece_id = lf.piece_id and l.deleted_at is null;
     if cardinality(v_own) > 0 then v_cut := v_sum - v_target; v_rts := v_own; end if;
+    v_grew := lf.piece_id; v_was := lf.pallets;
 $h$;
   r_5a CONSTANT text := $h$               order by ps.is_stock desc,
 $h$;
@@ -79,8 +83,30 @@ $h$;
     perform plan_h_notice_with('natl', 'vs_pallets_changed',
       'zp8gzrTOuc61zrjOvc+Ozr0gzqzOu867zrHOvs61IM+EzrnPgiDPgM6xzrvOrc+EzrXPgiDPhM63z4IgVlMgJXM6ICVzIOKGkiAlcw==',
       array[v_ref, v_sum::text, v_target::text], v_order, null, null,
-      jsonb_build_object('shipment_id', p_sh, 'from', v_sum, 'to', v_target, 'on_loads', v_cut,
+      jsonb_build_object('shipment_id', p_sh, 'from', v_sum, 'to', v_target, 'on_loads', v_cut, 'struck', v_struck,
                          'rt_ids', to_jsonb(array(select distinct x from unnest(v_rts) x order by x))), p_actor, p_role);
+$h$;
+  r_8a CONSTANT text := $h$  if not plan_h_bridge_executed(p_sh) then
+$h$;
+  r_8b CONSTANT text := $h$  -- 125 (owner 5/12, E6 + E7): pallets the national desk marked "do not exist" never grow. When the piece that took
+  -- more is struck (every piece of the point is: a struck piece is chosen last), the new pallets wait in a piece of their
+  -- own, split off it; the old count stays struck. The split needs what plan_h_board_split needs (the piece waits, at its
+  -- point or at the hub); where it cannot be, the piece stays grown and struck and the notice says so ('struck') - never a
+  -- refusal of the international's save
+  if v_grew is not null and exists (select 1 from shipment_pieces q where q.id = v_grew and q.not_there_at is not null) then
+    select id into v_hub from locations where is_hub;
+    if v_was > 0 and exists (select 1 from v_piece_state ps where ps.piece_id = v_grew and ps.waiting
+                               and (ps.position_location_id is not distinct from v_hub
+                                    or not exists (select 1 from v_piece_pos pp where pp.piece_id = v_grew and pp.eff_last_leg_id is not null))) then
+      v_parts := plan_h_board_split(v_grew, v_was, p_actor, p_role);
+      update shipment_pieces set not_there_at = null, not_there_by = null where id = v_parts[2];
+      perform plan_h_audit(p_actor, p_role, 'update', 'shipment_pieces', v_parts[2]::text,
+                           jsonb_build_object('not_there', true), jsonb_build_object('not_there', false));
+    else
+      v_struck := v_target - v_sum;
+    end if;
+  end if;
+  if not plan_h_bridge_executed(p_sh) then
 $h$;
   -- plan_h_bridge_retire
   t_1a CONSTANT text := $h$declare s shipments%rowtype; v_live boolean; v_ref text; v_legs bigint[]; x record;
@@ -90,8 +116,13 @@ $h$;
   t_2a CONSTANT text := $h$  select coalesce(array_agg(l.id order by l.id), '{}') into v_legs
 $h$;
   t_2b CONSTANT text := $h$  -- 125 (owner 5/12, E8 "it goes + a notice"): what a screen needs to say it once the point is gone - the order in
-  -- words and every trip that carried it ({rt_id, pallets}, each piece once per trip) - read BEFORE the legs go
+  -- words, every trip that carried it ({rt_id, pallets}, each piece once per trip) - read BEFORE the legs go - and why:
+  -- 'deleted' (its stop or its order is deleted or gone) or 'left' (it changed so that it no longer goes through the hub:
+  -- switch off, 0 pallets, the stop moved to another order), so the words never claim a deletion that did not happen
   select jsonb_build_object('shipment_id', p_sh, 'reference', vs.reference, 'client', cl.company_name,
+           'why', case when exists (select 1 from order_stops os join orders o on o.id = os.order_id
+                                     where os.id = s.order_stop_id and os.deleted_at is null and o.deleted_at is null)
+                       then 'left' else 'deleted' end,
            'side', case vs.kind when 'vs_export' then 'ANODOS' else 'KATHODOS' end,
            'place', case vs.kind when 'vs_export' then lf.name else lt.name end,
            'day', case vs.kind when 'vs_export' then vs.nat_ready_day else vs.nat_due_day end, 'pallets', vs.pallets,
@@ -251,7 +282,7 @@ $f$;
   -- ===== PARTS 3-6: THE HUNKS, md5-proven, rights kept (124's way) =====
   FOR v_g IN SELECT * FROM (VALUES
       ('public.plan_h_bridge_recut(bigint,text,text,text)', m_recut_new,
-       ARRAY[r_1a, r_2a, r_3a, r_4a, r_5a, r_6a, r_7a], ARRAY[r_1b, r_2b, r_3b, r_4b, r_5b, r_6b, r_7b]),
+       ARRAY[r_1a, r_2a, r_3a, r_4a, r_5a, r_6a, r_7a, r_8a], ARRAY[r_1b, r_2b, r_3b, r_4b, r_5b, r_6b, r_7b, r_8b]),
       ('public.plan_h_bridge_retire(bigint,text,text,text)', m_retire_new,
        ARRAY[t_1a, t_2a, t_3a], ARRAY[t_1b, t_2b, t_3b]),
       ('public.plan_board_apply(jsonb,text,text)', m_apply_new, ARRAY[a_1a], ARRAY[a_1b]),
@@ -300,8 +331,8 @@ END;
   res := format('125 ran: column %s, helper %s, recut %s, retire %s, apply %s, read %s, triggers %s',
     CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'plan_notices' AND column_name = 'data') THEN 'yes' ELSE 'no' END,
     CASE WHEN to_regprocedure('public.plan_h_notice_with(text,text,text,text[],bigint,bigint,bigint,jsonb,text,text)') IS NOT NULL THEN 'yes' ELSE 'no' END,
-    CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_h_bridge_recut(bigint,text,text,text)'::regprocedure) WHEN 'ff942c51956eae71002af3d8b1232ed7' THEN '125' WHEN '53a6022f8f851641de134cdcf1462d55' THEN 'as before' ELSE 'OTHER' END,
-    CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_h_bridge_retire(bigint,text,text,text)'::regprocedure) WHEN '75c73b7ebe391249973de54b0230cb14' THEN '125' WHEN 'af362bc81559d49e570fdca5f7c86f2c' THEN 'as before' ELSE 'OTHER' END,
+    CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_h_bridge_recut(bigint,text,text,text)'::regprocedure) WHEN '3dbf1da7ec37babc056ffe2047e73ef9' THEN '125' WHEN '53a6022f8f851641de134cdcf1462d55' THEN 'as before' ELSE 'OTHER' END,
+    CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_h_bridge_retire(bigint,text,text,text)'::regprocedure) WHEN 'a53c8fc0ce990a96fed0358329b8b02c' THEN '125' WHEN 'af362bc81559d49e570fdca5f7c86f2c' THEN 'as before' ELSE 'OTHER' END,
     CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_board_apply(jsonb,text,text)'::regprocedure) WHEN '6de6168afcdd914088cee593021ea2ea' THEN '125' WHEN '02a08263138d3246b5c8bee3504de355' THEN 'as before' ELSE 'OTHER' END,
     CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_loads_read(date,text)'::regprocedure) WHEN 'd0a1749849d42ca43bf1514147949fed' THEN '125' WHEN 'f203ca03fb83b959091e587ad84cbc5b' THEN 'as before' ELSE 'OTHER' END,
     (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
