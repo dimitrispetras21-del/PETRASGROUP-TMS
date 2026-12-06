@@ -157,3 +157,17 @@ test('a load local on both sides: one item per side, each with its own «Ανά�
   assert.match(h, /data-act="local-board" data-rt="950" data-side="KATHODOS">Ανάθεση</);
   assert.match(h, /data-act="local-board" data-rt="950" data-side="ANODOS">Αλλαγή</);
 });
+
+test('a side whose loading day is outside the week drawn sits on the row\'s day, never nowhere', () => {
+  const c = load();
+  const b = JSON.parse(JSON.stringify(FIX));
+  const l = localLoad();
+  // the ΑΝΟΔΟΣ loads on the next week's Monday; the row is in this week
+  l.stops = l.stops.map((s) => Object.assign(s, { planned_from: T('2026-10-19', '07:00'), planned_to: T('2026-10-19', '08:00'), stop_day: '2026-10-19' }));
+  b.cycles.push(l);
+  const m = c.WN5L.model(b, OPTS);
+  const x = m.boardLocals.find((y) => y.row.rtId === 950);
+  assert.ok(x, 'the row is in this week (its start_at)');
+  const it = items(c, m).find((y) => y.kind === 'board');
+  assert.ok(m.days.some((d) => d.date === it.day), 'drawn on a day of the week: ' + it.day);
+});

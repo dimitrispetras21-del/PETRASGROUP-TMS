@@ -845,14 +845,18 @@ function localPanel(m) {
   const seen = new Set();
   // 127 (owner 6/12): one item per local load of the board, whatever its loadings; its own loadings are not repeated
   // as «Φόρτωση» items. «!» (warn) = something to do: the trip has a truck of its own, or a point has no loading
+  const week = new Set(((m && m.days) || []).map((d) => d.date));
   const boardItem = (r, day) => {
     const b = r.boardLocal;
     for (const q of b.parts) {
       const warn = [b.vehicle ? 'Έχει και φορτηγό: είτε βγάλε το φορτηγό είτε το «Τοπικό»' : null,
         q.missing ? `${q.missing === 1 ? 'Ένα σημείο' : q.missing + ' σημεία'} χωρίς φόρτωση με τοπικό` : null,
         q.drivers.length > 1 ? 'Δύο οδηγοί στο ίδιο φορτίο' : null].filter(Boolean);
-      // the item's day: its side's first loading point (a load local on both sides may load on two days)
-      add((q.points[0] && q.points[0].day) || day, { kind: 'board', rtId: r.rtId, id: r.rtId + ':' + q.side, side: q.side,
+      // the item's day: its side's first loading point (a load local on both sides may load on two days) - when that
+      // day is in the week drawn; else the row's own, so no side of a load out of the lanes is drawn nowhere
+      // (/code-review xhigh 6/12: a ΚΑΘΟΔΟΣ on Sunday and an ΑΝΟΔΟΣ on the next Monday)
+      const pd = q.points[0] && q.points[0].day;
+      add(pd && (week.has(pd) || !week.has(day)) ? pd : day, { kind: 'board', rtId: r.rtId, id: r.rtId + ':' + q.side, side: q.side,
         driver: q.driver || 'χωρίς τοπικό οδηγό', vehicle: q.truck, at: '', assigned: q.assigned, driverId: q.driverId, truckId: q.truckId,
         what: q.points.map((p) => `${p.name} · ${palText(p.pallets, p.palUnknown)}π`).join(', ') || '—',
         why: r.clients.join(', '), warn: warn.length ? warn.join(' · ') : null, dim: q.points.length > 0 && q.points.every((p) => p.dim) });

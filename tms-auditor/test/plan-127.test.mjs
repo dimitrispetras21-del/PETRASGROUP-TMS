@@ -172,6 +172,21 @@ test('127 on the production-shaped copy: dry run, GO, the local driver of a load
     assert.deepStrictEqual([await topiko(db, v1.drv), (await topiko(db, v2.drv)).length], [[], 1]);
   }));
 
+  await t.test('Change that keeps driver and truck and names no trailer: the loadings and their trailer are kept, no review', () => scenario(db, async () => {
+    // /code-review xhigh 6/12: the Weekly does not know a loading's trailer; a «Change» that touched nothing must not
+    // rewrite the loadings (and send a TOPIKO line with amounts to review) for the trailer
+    const rt = await localLoad(db, 'ANODOS', [await place(db)]);
+    const v = await vehicle(db);
+    const trl = N((await one(db, `INSERT INTO trailers (license_plate) VALUES ('TEST-127-T' || nextval('t127_n')) RETURNING id`)).id);
+    await call(db, 'plan_board_local_assign', { rt_id: rt, side: 'ANODOS', driver_id: v.drv, truck_id: v.trk, trailer_id: trl, request_id: crypto.randomUUID() });
+    const [l0] = await loadings(db, rt, 'ANODOS');
+    await db.query('UPDATE dl_entries SET trip_value = 40 WHERE driver_id = $1 AND deleted_at IS NULL', [v.drv]);
+    const a = await assign(db, rt, 'ANODOS', v);
+    assert.deepStrictEqual([a.ids.local_move_ids, a.ids.kept, codes(a)], [[], [l0.id], []]);
+    assert.deepStrictEqual(N((await one(db, 'SELECT trailer_id FROM local_moves WHERE id = $1', [l0.id])).trailer_id), trl);
+    assert.deepStrictEqual(await topiko(db, v.drv), [{ day: DAY, value: 40, review: false }]);
+  }));
+
   await t.test('Cancel: every loading goes; a TOPIKO line with amounts goes to review, said; a second cancel = already', () => scenario(db, async () => {
     const rt = await localLoad(db, 'ANODOS', [await place(db)]);
     const v = await vehicle(db);
@@ -190,6 +205,8 @@ test('127 on the production-shaped copy: dry run, GO, the local driver of a load
     const v = await vehicle(db);
     const req = (x) => ({ rt_id: rt, side: 'ANODOS', driver_id: v.drv, truck_id: v.trk, request_id: crypto.randomUUID(), ...x });
     assert.match(await refused(db, 'plan_board_local_assign', req({})), /board_not_local/);
+    // a cancel too: the per-stop loadings of a long-haul board load are not this act's (/code-review xhigh 6/12)
+    assert.match(await refused(db, 'plan_board_local_assign', { rt_id: rt, side: 'ANODOS', cancel: true }), /board_not_local/);
     assert.match(await refused(db, 'plan_board_local_assign', req({ side: 'KATHODOS' })), /board_local_gone/);
     assert.match(await refused(db, 'plan_board_local_assign', req({ truck_id: undefined })), /bad_input/);
     assert.match(await refused(db, 'plan_board_local_assign', req({ request_id: undefined })), /request_missing/);

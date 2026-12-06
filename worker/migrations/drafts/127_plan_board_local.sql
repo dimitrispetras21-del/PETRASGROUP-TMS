@@ -23,8 +23,9 @@
 --   1. 127_plan_board_local_dryrun.sql   this block + its report, then a deliberate error: NOTHING kept
 --   2. 127_plan_board_local.sql          (this file)
 --   3. 127_plan_board_local_verify.sql   read-only, one row, every column true
---   then the Worker with POST /plan/loads/local (its guard flag --llocal 1). Until then the route answers 503
---   schema_behind and the Weekly's local panel offers no assignment.
+--   then the Worker with POST /plan/loads/local (its guard flag --llocal 1). The Weekly's local panel draws its "assign" as soon
+--   as the front end is merged; until the Worker is deployed it answers 404 no_route, and until 127 runs 503
+--   schema_behind, each said on the page in Greek - nothing is written.
 -- ASCII only. ONE DO block = ONE statement: an error anywhere undoes all of it.
 --
 -- WHAT IT CHANGES (SELECT 6/12: 126 not run yet - its texts below measured on the PGlite copy with 126 applied;
@@ -262,6 +263,9 @@ begin
   if bl.rt_id is null or r.id is null or r.model is distinct from 2 or r.status = 'cancelled' then
     perform plan_h_raise('board_local_gone', v_rt || ':' || v_side);
   end if;
+  -- a cancel too only on a local load: the per-stop local loadings of a long-haul board load are the Weekly's menu's
+  -- (/plan/local-loading), never this act's (/code-review xhigh 6/12)
+  if not bl.local then perform plan_h_raise('board_not_local', v_rt || ':' || v_side); end if;
   if v_cancel then
     select coalesce(array_agg(lm.id order by lm.id), '{}') into v_ids
       from local_moves lm join rt_stops s on s.id = lm.rt_stop_id
@@ -273,7 +277,6 @@ begin
                        'local_move_ids', to_jsonb(v_ids)), v_warn, '[]'::jsonb)
            || jsonb_build_object('already', cardinality(v_ids) = 0);
   end if;
-  if not bl.local then perform plan_h_raise('board_not_local', v_rt || ':' || v_side); end if;
   -- the stops of the side that load something: ANODOS the suppliers, KATHODOS the hub (where the local driver loads)
   for x in select s.id,
                   (select m.id from local_moves m where m.rt_stop_id = s.id and m.move_kind = 'nat_loading'
@@ -283,9 +286,12 @@ begin
               and exists (select 1 from piece_legs l where l.pickup_stop_id = s.id and l.deleted_at is null)
             order by s.seq, s.id loop
     v_n := v_n + 1;
-    -- the same driver, truck and trailer already there: kept as it is ("Change" touches only what differs)
+    -- the same driver, truck and trailer already there: kept as it is ("Change" touches only what differs). The trailer
+    -- counts only when the request names one: the Weekly does not know a loading's trailer (plan_board does not send
+    -- it), and a "Change" that kept driver and truck must not rewrite the loadings - nor send a TOPIKO line with
+    -- amounts to review - for a trailer nobody touched (/code-review xhigh 6/12)
     if exists (select 1 from local_moves m where m.id = x.lm_id and m.driver_id = v_driver and m.truck_id = v_truck
-                 and m.trailer_id is not distinct from v_trailer) then
+                 and (not (p ? 'trailer_id') or m.trailer_id is not distinct from v_trailer)) then
       v_kept := v_kept || x.lm_id;
       continue;
     end if;

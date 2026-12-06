@@ -2867,6 +2867,11 @@
       slot: PlanApi.slot() };
     st.ids = typeof PlanIds !== 'undefined' ? await PlanIds.load() : { ok: false };
     const lists = st.ids.ok ? { d: PlanIds.list('driver'), t: PlanIds.list('truck'), r: PlanIds.list('trailer') } : { d: [], t: [], r: [] };
+    // a prefilled driver / truck the list does not offer (inactive) shows «—»: it is not sent either - the dispatcher
+    // picks again what the field shows (/code-review xhigh 6/12)
+    const offered = (list, id) => list.some((x) => x.active && x.id === id);
+    if (!offered(lists.d, st.driver)) st.driver = null;
+    if (!offered(lists.t, st.truck)) st.truck = null;
     const day = pts.length ? _ymdOf(pts[0].planned_from) : null;
     const d = _dlg('local', 'Τοπικό φορτίο · ' + (sd === 'ANODOS' ? 'Άνοδος' : 'Κάθοδος') + (day ? ' · ' + _dayShort(day) : ''), { onClose: () => st.slot.close() });
     d.ft.innerHTML = '<button type="button" class="wi4-btn" data-act="cancel">Άκυρο</button><button type="button" class="wi4-btn pri" data-act="save">Αποθήκευση</button>';
