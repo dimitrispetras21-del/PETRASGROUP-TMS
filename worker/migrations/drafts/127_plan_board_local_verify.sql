@@ -2,7 +2,7 @@
 -- Expected ONE row, every column true.
 SELECT
   (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_local_loading(jsonb,text,text)'::regprocedure) = '83a0738fcf492d1c037635433951546a' AS local_loading_ok,
-  (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_board_apply(jsonb,text,text)'::regprocedure) = '27c68034fb7a3c7600a09f6bfcb05256' AS apply_ok,
+  (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_board_apply(jsonb,text,text)'::regprocedure) = 'c16d116af58f98991c4e555f9d030655' AS apply_ok,
   (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_rt_update(jsonb,text,text)'::regprocedure) = '1ce2193e371f5fe70981cbf93476edff' AS rt_update_ok,
   to_regprocedure('public.plan_board_local_assign(jsonb,text,text)') IS NOT NULL
     AND (SELECT prosecdef FROM pg_proc WHERE oid = 'public.plan_board_local_assign(jsonb,text,text)'::regprocedure)
@@ -17,6 +17,10 @@ SELECT
     AND NOT has_function_privilege('service_role', 'public.plan_h_board_local_off(bigint,text,text,text,text)', 'EXECUTE')
     AND NOT has_function_privilege('anon', 'public.plan_h_board_local_off(bigint,text,text,text,text)', 'EXECUTE')
     AND NOT has_function_privilege('authenticated', 'public.plan_h_board_local_off(bigint,text,text,text,text)', 'EXECUTE') AS helper2_closed,
+  to_regprocedure('public.plan_h_board_local_set(bigint,text,boolean,text,text)') IS NOT NULL
+    AND NOT has_function_privilege('service_role', 'public.plan_h_board_local_set(bigint,text,boolean,text,text)', 'EXECUTE')
+    AND NOT has_function_privilege('anon', 'public.plan_h_board_local_set(bigint,text,boolean,text,text)', 'EXECUTE')
+    AND NOT has_function_privilege('authenticated', 'public.plan_h_board_local_set(bigint,text,boolean,text,text)', 'EXECUTE') AS helper3_closed,
   (SELECT md5(sql_text) = '6591af187aa2dff241e0b891d7e61fb4' AND md5(coalesce(ids_sql, '')) = '674b7f837bff90c01c440fab870c45cf' AND enabled
      FROM monitoring.checks WHERE id = 'B-66') IS TRUE AS b66_ok,
   (SELECT red_value::int FROM monitoring.checks WHERE id = 'B-54') = (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace

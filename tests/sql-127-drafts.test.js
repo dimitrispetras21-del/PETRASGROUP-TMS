@@ -63,10 +63,10 @@ test('127: guards on production\'s texts of 6/12 (and 126\'s apply); the rollbac
   }
 });
 
-test('127 creates one act and two closed helpers, adds B-66; no table, column, trigger or view; writes no amount', () => {
+test('127 creates one act and three closed helpers, adds B-66; no table, column, trigger or view; writes no amount', () => {
   const src = strip(read(`${P}.sql`));
   assert.deepStrictEqual([...src.matchAll(/CREATE (?:OR REPLACE )?(TABLE|VIEW|INDEX|TRIGGER|FUNCTION)\s+(?:public\.)?([a-z_]+)/g)].map((m) => m[2]).filter((n) => n !== 'public'),
-    ['plan_h_local_cancel', 'plan_h_board_local_off', 'plan_board_local_assign']);
+    ['plan_h_local_cancel', 'plan_h_board_local_off', 'plan_h_board_local_set', 'plan_board_local_assign']);
   assert.ok(!/CREATE TRIGGER|ADD COLUMN|DROP (FUNCTION|TABLE|COLUMN|VIEW|CONSTRAINT)/.test(src), 'no trigger, column, nothing dropped');
   assert.deepStrictEqual([...src.matchAll(/\bGRANT EXECUTE ON FUNCTION %s TO ([a-z_]+)', c_act/g)].map((m) => m[1]), ['service_role']);
   assert.match(src, /REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', v_f/);
@@ -80,7 +80,7 @@ test('127 rollback: reverses every hunk first, then drops what 127 made, B-66 ou
   const rb = strip(read(`${P}_rollback.sql`));
   assert.ok(rb.lastIndexOf('END LOOP;') < rb.indexOf('DROP FUNCTION'), 'the functions that call the helpers go back first');
   assert.deepStrictEqual([...rb.matchAll(/DROP FUNCTION public\.([a-z_]+)/g)].map((m) => m[1]),
-    ['plan_board_local_assign', 'plan_h_board_local_off', 'plan_h_local_cancel']);
+    ['plan_board_local_assign', 'plan_h_board_local_set', 'plan_h_board_local_off', 'plan_h_local_cancel']);
   assert.match(rb, /DELETE FROM monitoring\.checks WHERE id = 'B-66'/);
   assert.match(rb, /127 has not run/);
 });

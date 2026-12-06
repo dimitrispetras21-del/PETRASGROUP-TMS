@@ -291,3 +291,20 @@ test('093: side_time names both places and their Athens days, says it was saved 
   assert.deepStrictEqual(L.warningLine(w), { text: 'Η ΑΝΟΔΟΣ (TEST A 03/11) γίνεται πριν από την ΚΑΘΟΔΟ (TEST K 05/11) · αποθηκεύεται, γράφεται στο ιστορικό', unknown: false });
   assert.strictEqual(L.warningLine({ code: 'side_time' }).text, 'Η ΑΝΟΔΟΣ (— —) γίνεται πριν από την ΚΑΘΟΔΟ (— —) · αποθηκεύεται, γράφεται στο ιστορικό');
 });
+
+test('127 «Σε μακρινό» (owner 6/12): «Τοπικό» off names the load as an order and whose local loading went, never a code', () => {
+  const w = { code: 'board_local_off', why: 'off', rt_id: 960, side: 'ANODOS', local_move_ids: [7101, 7102], drivers: ['Driver Test 03'] };
+  // without the page's namer: «Το φορτίο», never the RT code
+  assert.strictEqual(L.warningLine(w).text, 'Το φορτίο: γύρισε στα μακρινά· η τοπική φόρτωση (Driver T.) ακυρώθηκε');
+  L.setLoadNamer((id, side) => (id === 960 && side === 'ANODOS' ? 'ΠΕΛΑΤΗΣ Γ, LARISA TEST → VEROIA TEST · Τετ 14/10' : null));
+  assert.strictEqual(L.warningLine(w).text, 'ΠΕΛΑΤΗΣ Γ, LARISA TEST → VEROIA TEST · Τετ 14/10: γύρισε στα μακρινά· η τοπική φόρτωση (Driver T.) ακυρώθηκε');
+  // no names in the answer (an older base): the count-free words; a load without a local driver gives no warning at all
+  assert.strictEqual(L.warningLine(Object.assign({}, w, { drivers: undefined })).text, 'ΠΕΛΑΤΗΣ Γ, LARISA TEST → VEROIA TEST · Τετ 14/10: γύρισε στα μακρινά· η φόρτωση με τοπικό ακυρώθηκε');
+  // a namer that throws is no name, never a broken line
+  L.setLoadNamer(() => { throw new Error('x'); });
+  assert.match(L.warningLine(w).text, /^Το φορτίο: /);
+  L.setLoadNamer(null);
+  // the other reasons keep their words
+  assert.strictEqual(L.warningLine({ code: 'board_local_off', why: 'stop', local_move_ids: [1] }).text, 'Η φόρτωση με τοπικό ακυρώθηκε: το σημείο βγήκε από το φορτίο');
+  for (const t of [L.warningLine(w).text]) assert.ok(!/RT-|#\d/.test(t), t);
+});

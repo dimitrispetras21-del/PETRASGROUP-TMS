@@ -14,7 +14,7 @@ DECLARE
   m_local_live CONSTANT text := '32447e628bbe27c725172ba19b9f17ea';
   m_local_new CONSTANT text := '83a0738fcf492d1c037635433951546a';
   m_apply_live CONSTANT text := '030cbefd2f82f79cb5909400104fca85';
-  m_apply_new CONSTANT text := '27c68034fb7a3c7600a09f6bfcb05256';
+  m_apply_new CONSTANT text := 'c16d116af58f98991c4e555f9d030655';
   m_rtupd_live CONSTANT text := '0cb5ea0990d6f0d3ff36e2caf388521d';
   m_rtupd_new CONSTANT text := '1ce2193e371f5fe70981cbf93476edff';
   m_daysync_live CONSTANT text := '151dab06e2676f3c8885d7298d0ac6af';
@@ -39,7 +39,8 @@ $h$;
     v_warn := plan_h_local_cancel(v_lm, p_actor, p_role);
 $h$;
   -- plan_board_apply
-  a_1a CONSTANT text := $h$      perform plan_h_audit(p_actor, p_role, 'update', 'plan_board_loads', v_rt || ':' || v_side,
+  a_1a CONSTANT text := $h$      update plan_board_loads set local = not v_y.local where rt_id = v_rt and side = v_side;
+      perform plan_h_audit(p_actor, p_role, 'update', 'plan_board_loads', v_rt || ':' || v_side,
                            jsonb_build_object('local', v_y.local), jsonb_build_object('local', not v_y.local));
     end loop;
   end loop;
@@ -47,14 +48,11 @@ $h$;
   -- 11. a stop that lost its last leg in this act goes (decision 4)
   perform plan_h_stops_sweep(v_stops, 'board', p_actor, p_role);
 $h$;
-  a_1b CONSTANT text := $h$      perform plan_h_audit(p_actor, p_role, 'update', 'plan_board_loads', v_rt || ':' || v_side,
-                           jsonb_build_object('local', v_y.local), jsonb_build_object('local', not v_y.local));
-      -- 127 (owner 6/12): "Local" taken off = the load goes back to the long-haul board; its local driver's loadings
-      -- are cancelled in this act (060: a TOPIKO line without amounts goes, one with amounts goes to accounting's
-      -- review, B-08) and the answer says it (board_local_off), never silent
-      if v_y.local then
-        v_warn := v_warn || plan_h_board_local_off(v_rt, v_side, 'off', p_actor, p_role);
-      end if;
+  a_1b CONSTANT text := $h$      -- 127 (owner 6/12): "Local" on or off through the ONE helper the Weekly's "Se makrino" calls too (POST
+      -- /plan/loads/local {local: false}) - two ways back to the long-haul board would drift (principle 3). Off = the
+      -- local driver's loadings are cancelled in this act (060: a TOPIKO line without amounts goes, one with amounts
+      -- goes to accounting's review, B-08) and the answer says it (board_local_off), never silent
+      v_warn := v_warn || plan_h_board_local_set(v_rt, v_side, not v_y.local, p_actor, p_role);
     end loop;
   end loop;
 
@@ -128,6 +126,7 @@ BEGIN
   END LOOP;
   -- the act first: nothing calls the helpers once it and the reversed functions are gone
   DROP FUNCTION public.plan_board_local_assign(jsonb, text, text);
+  DROP FUNCTION public.plan_h_board_local_set(bigint, text, boolean, text, text);
   DROP FUNCTION public.plan_h_board_local_off(bigint, text, text, text, text);
   DROP FUNCTION public.plan_h_local_cancel(bigint, text, text);
   UPDATE monitoring.incidents SET state = 'resolved', resolved_verified_at = clock_timestamp(),
@@ -150,9 +149,9 @@ END;
   -- ===== what it did =====
   res := format('127 ran: act %s, helpers %s, local loading %s, apply %s, rt update %s, B-66 %s, triggers %s',
     CASE WHEN to_regprocedure('public.plan_board_local_assign(jsonb,text,text)') IS NOT NULL THEN 'yes' ELSE 'no' END,
-    CASE WHEN to_regprocedure('public.plan_h_local_cancel(bigint,text,text)') IS NOT NULL AND to_regprocedure('public.plan_h_board_local_off(bigint,text,text,text,text)') IS NOT NULL THEN 'yes' ELSE 'no' END,
+    CASE WHEN to_regprocedure('public.plan_h_local_cancel(bigint,text,text)') IS NOT NULL AND to_regprocedure('public.plan_h_board_local_off(bigint,text,text,text,text)') IS NOT NULL AND to_regprocedure('public.plan_h_board_local_set(bigint,text,boolean,text,text)') IS NOT NULL THEN 'yes' ELSE 'no' END,
     CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_local_loading(jsonb,text,text)'::regprocedure) WHEN '83a0738fcf492d1c037635433951546a' THEN '127' WHEN '32447e628bbe27c725172ba19b9f17ea' THEN 'as before' ELSE 'OTHER' END,
-    CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_board_apply(jsonb,text,text)'::regprocedure) WHEN '27c68034fb7a3c7600a09f6bfcb05256' THEN '127' WHEN '030cbefd2f82f79cb5909400104fca85' THEN 'as before' ELSE 'OTHER' END,
+    CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_board_apply(jsonb,text,text)'::regprocedure) WHEN 'c16d116af58f98991c4e555f9d030655' THEN '127' WHEN '030cbefd2f82f79cb5909400104fca85' THEN 'as before' ELSE 'OTHER' END,
     CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_rt_update(jsonb,text,text)'::regprocedure) WHEN '1ce2193e371f5fe70981cbf93476edff' THEN '127' WHEN '0cb5ea0990d6f0d3ff36e2caf388521d' THEN 'as before' ELSE 'OTHER' END,
     CASE WHEN EXISTS (SELECT 1 FROM monitoring.checks WHERE id = 'B-66') THEN 'yes' ELSE 'no' END,
     (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace

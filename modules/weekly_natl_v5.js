@@ -846,9 +846,11 @@ function _localsHTML(m) {
         + (mv.warn ? `<span class="wn5-loc-bang" role="img" tabindex="0" title="${_esc(mv.warn)}" aria-label="${_esc(mv.warn)}">!</span>` : '')
         + `<span class="wn5-loc-y">${_esc([mv.side ? (mv.side === 'ANODOS' ? 'άνοδος' : 'κάθοδος') : '', mv.why].filter(Boolean).join(' · '))}</span>`
         + (mv.kind === 'load' ? `<button type="button" class="wi4-link" data-act="local-cancel" data-lm="${_id(mv.id)}">Ακύρωση</button>`
-          // 127 (owner 6/12): a local load of the board gets its local driver here, never a truck (that is «Τοπικό» off, on the board)
+          // 127 (owner 6/12): a local load of the board gets its local driver here, never a truck. «Σε μακρινό» takes
+          // «Τοπικό» off from here too, without going back to the board - the same function of the base as the board's untick
           : mv.kind === 'board' ? `<button type="button" class="wi4-link" data-act="local-board" data-rt="${_id(mv.rtId)}" data-side="${_esc(mv.side)}">${mv.assigned ? 'Αλλαγή' : 'Ανάθεση'}</button>`
             + (mv.assigned ? `<button type="button" class="wi4-link" data-act="local-board-cancel" data-rt="${_id(mv.rtId)}" data-side="${_esc(mv.side)}">Ακύρωση</button>` : '')
+            + `<button type="button" class="wi4-link" data-act="local-board-off" data-rt="${_id(mv.rtId)}" data-side="${_esc(mv.side)}">Σε μακρινό</button>`
           : `<button type="button" class="wi4-link" onclick="WN5Hand.cycleCard(${_id(mv.rtId)})">Άνοιγμα</button>`)
         + '</span>').join('') + '</span></div>').join('');
   };

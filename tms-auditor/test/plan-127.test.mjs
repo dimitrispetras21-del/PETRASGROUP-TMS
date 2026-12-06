@@ -104,7 +104,7 @@ test('127 on the production-shaped copy: dry run, GO, the local driver of a load
 
   await t.test('the copy holds the texts 127 patches (production 6/12 + 126)', () => {
     for (const f of FUNCS) assert.strictEqual(before[f.col], c[f.live], f.sig);
-    assert.deepStrictEqual([before.act, before.h0, before.h1, before.b66], [false, false, false, false]);
+    assert.deepStrictEqual([before.act, before.h0, before.h1, before.h2, before.b66], [false, false, false, false, false]);
   });
 
   await t.test('the dry run runs to its end (every guard passed) and keeps nothing', async () => {
@@ -117,8 +117,8 @@ test('127 on the production-shaped copy: dry run, GO, the local driver of a load
   await t.test('127 runs; verify is all true; a second run refuses', async () => {
     assert.strictEqual(await errorOf(db, read(`${P}.sql`)), null);
     const s = await state(db);
-    assert.deepStrictEqual([s.act, s.h0, s.h1, s.b66, s.trg, ...FUNCS.map((f) => s[f.col])],
-      [true, true, true, true, before.trg, ...FUNCS.map((f) => c[f.neu])]);
+    assert.deepStrictEqual([s.act, s.h0, s.h1, s.h2, s.b66, s.trg, ...FUNCS.map((f) => s[f.col])],
+      [true, true, true, true, true, before.trg, ...FUNCS.map((f) => c[f.neu])]);
     const v = await one(db, read(`${P}_verify.sql`));
     assert.ok(Object.values(v).every((x) => x === true), JSON.stringify(v));
     assert.match(await errorOf(db, read(`${P}.sql`)) ?? '', /127 has run, nothing to do/);
@@ -214,6 +214,12 @@ test('127 on the production-shaped copy: dry run, GO, the local driver of a load
     assert.match(await refused(db, 'plan_board_local_assign', { rt_id: rt, side: 'ANODOS', cancel: true, driver_id: v.drv }), /bad_input/);
     assert.match(await refused(db, 'plan_board_local_assign', { rt_id: String(rt), side: 'ANODOS', cancel: true }), /bad_input/);
     assert.match(await refused(db, 'plan_board_local_assign', { rt_id: rt, side: 'NORTH', cancel: true }), /bad_input/);
+    // "local" is only false, and alone: "Local" is set on from the board's sheet, and an off with a driver is two acts
+    assert.match(await refused(db, 'plan_board_local_assign', { rt_id: rt, side: 'ANODOS', local: true }), /bad_input/);
+    assert.match(await refused(db, 'plan_board_local_assign', { rt_id: rt, side: 'ANODOS', local: 'false' }), /bad_input/);
+    assert.match(await refused(db, 'plan_board_local_assign', { rt_id: rt, side: 'ANODOS', local: false, cancel: true }), /bad_input/);
+    assert.match(await refused(db, 'plan_board_local_assign', { rt_id: rt, side: 'ANODOS', local: false, request_id: crypto.randomUUID() }), /bad_input/);
+    assert.match(await refused(db, 'plan_board_local_assign', { rt_id: rt, side: 'KATHODOS', local: false }), /board_local_gone/);
     assert.deepStrictEqual(await loadings(db, rt, 'ANODOS'), []);
   }));
 
@@ -226,9 +232,39 @@ test('127 on the production-shaped copy: dry run, GO, the local driver of a load
     assert.strictEqual(b.local, true);
     const a = await apply(db, { [k]: b }, { [k]: { ...b, local: false } });
     const off = a.warnings.find((w) => w.code === 'board_local_off');
-    assert.deepStrictEqual([off.why, N(off.rt_id), off.side, off.local_move_ids.length], ['off', rt, 'ANODOS', 2]);
+    const name = (await one(db, 'SELECT full_name FROM drivers WHERE id = $1', [v.drv])).full_name;
+    assert.deepStrictEqual([off.why, N(off.rt_id), off.side, off.local_move_ids.length, off.drivers], ['off', rt, 'ANODOS', 2, [name]]);
     assert.deepStrictEqual([await loadings(db, rt, 'ANODOS'), await topiko(db, v.drv)], [[], []]);
     assert.strictEqual(N((await one(db, 'SELECT count(*) n FROM plan_board_loads WHERE rt_id = $1 AND NOT local', [rt])).n), 1);
+  }));
+
+  await t.test('"Se makrino" from the Weekly ({local: false}): the same helper, the same rows as the board\'s untick; a second = already', () => scenario(db, async () => {
+    // owner 6/12: a local load goes back to the long-haul board from either side, through ONE function of the base
+    const rt = await localLoad(db, 'KATHODOS', [await place(db)]);
+    const v = await vehicle(db);
+    await assign(db, rt, 'KATHODOS', v);
+    await db.query('UPDATE dl_entries SET advance = 20 WHERE driver_id = $1 AND deleted_at IS NULL', [v.drv]);
+    const [lm] = await loadings(db, rt, 'KATHODOS');
+    const a = await call(db, 'plan_board_local_assign', { rt_id: rt, side: 'KATHODOS', local: false });
+    const name = (await one(db, 'SELECT full_name FROM drivers WHERE id = $1', [v.drv])).full_name;
+    assert.deepStrictEqual([a.ok, a.already, a.ids.local, a.ids.local_move_ids, codes(a)],
+      [true, false, false, [lm.id], ['board_local_off', 'local_payroll_review']]);
+    assert.deepStrictEqual([a.warnings[0].why, a.warnings[0].drivers], ['off', [name]]);
+    // the rows: not local any more (back in "to assign"), no live loading, the TOPIKO line with amounts in review
+    assert.strictEqual((await board(db, rt, 'KATHODOS')).local, false);
+    assert.deepStrictEqual(await loadings(db, rt, 'KATHODOS'), []);
+    assert.deepStrictEqual((await topiko(db, v.drv)).map((x) => x.review), [true]);
+    const r = await one(db, 'SELECT truck_id, driver_id, status FROM ct_round_trips WHERE id = $1', [rt]);
+    assert.deepStrictEqual([r.truck_id, r.driver_id, r.status === 'cancelled'], [null, null, false]);
+    // audited as the board's untick is: the same entry, written by the same helper
+    const au = await all(db, `SELECT before_data AS before, after_data AS after FROM audit_log WHERE table_name = 'plan_board_loads' AND record_id = $1 ORDER BY id`, [rt + ':KATHODOS']);
+    assert.deepStrictEqual(au.at(-1), { before: { local: true }, after: { local: false } });
+    const b = await call(db, 'plan_board_local_assign', { rt_id: rt, side: 'KATHODOS', local: false });
+    assert.deepStrictEqual([b.already, b.ids.local_move_ids, b.warnings], [true, [], []]);
+    // a load without a local driver goes back too, said with no loading cancelled
+    const rt2 = await localLoad(db, 'ANODOS', [await place(db)]);
+    const c2 = await call(db, 'plan_board_local_assign', { rt_id: rt2, side: 'ANODOS', local: false });
+    assert.deepStrictEqual([c2.already, c2.warnings, (await board(db, rt2, 'ANODOS')).local], [false, [], false]);
   }));
 
   await t.test('"Local" off with amounts on the TOPIKO line: the line goes to accounting\'s review (B-08), said', () => scenario(db, async () => {

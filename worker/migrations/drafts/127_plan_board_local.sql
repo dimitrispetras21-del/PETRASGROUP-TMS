@@ -12,9 +12,12 @@
 --     TOPIKO line is written by the existing sync (060 dl_local_day_sync): one per driver and day, NO amount -
 --     accounting writes it, as on every TOPIKO line since 5/10. A second call with another driver ("Change") cancels
 --     what differs and writes the new; {cancel: true} cancels them all.
---   - "Local" taken off in plan_board_apply, or a local load taken apart: its loadings are cancelled in the same act
---     (060: a TOPIKO line without amounts goes, one with amounts goes to accounting's review, B-08) and the answer
---     says it (board_local_off). A local load that stays but lost a stop in the act: that stop's loading goes too.
+--   - "Local" taken off, from either side (owner 6/12: the board's sheet unticks it, the Weekly's local panel has
+--     "Se makrino" - POST /plan/loads/local {local: false}), goes through ONE helper (plan_h_board_local_set): its
+--     loadings are cancelled in the same act (060: a TOPIKO line without amounts goes, one with amounts goes to
+--     accounting's review, B-08), the load is back in "to assign" of the long-haul board, and the answer says it
+--     (board_local_off, with the local drivers' names). A local load taken apart, or one that stays but lost a stop in
+--     the act: those loadings go too.
 --   - a vehicle given to a local load from another path (the API, a join of 124) is saved - corrective moves are
 --     written (owner 15/11) - and said by plan_rt_update (board_local_vehicle, in the preview and in the answer);
 --     the new monitoring check B-66 keeps it red until it is settled (two payroll lines for one transport).
@@ -32,14 +35,15 @@
 -- plan_local_loading, plan_rt_update, dl_local_day_sync equal in production and on the copy)
 --   PART 1  plan_h_local_cancel(bigint,text,text): cancels one live loading, audited, with decision 33's warning;
 --           plan_h_board_local_off(bigint,text,text,text,text): cancels the loadings of a side (all, or only those
---           whose stop went), with board_local_off. Born closed (definer callers only).
+--           whose stop went), with board_local_off; plan_h_board_local_set(bigint,text,boolean,text,text): "Local" on
+--           or off, audited, off = the loadings go (the ONE way, for the board and the Weekly). Born closed.
 --   PART 2  plan_board_local_assign(jsonb,text,text): SECURITY DEFINER, service_role only.
 --   PART 3  plan_local_loading (1 hunk): its cancel through the helper. plan_board_apply (1 hunk): "Local" off, a
 --           stop gone, a load taken apart. plan_rt_update (1 hunk): board_local_vehicle.
 --   PART 4  monitoring check B-66 (text generated from tms-auditor/checks/B-66.sql), proven to run as the auditor.
 --   PART 5  proofs: rights, the trigger count unchanged (B-54).
--- RUNTIME: three functions created, three replaced, one catalog row. No table, no column, no trigger, no data row.
--- REVERSE: 127_plan_board_local_rollback.sql (hunks reversed md5-proven, the three functions dropped, B-66 out).
+-- RUNTIME: four functions created, three replaced, one catalog row. No table, no column, no trigger, no data row.
+-- REVERSE: 127_plan_board_local_rollback.sql (hunks reversed md5-proven, the four functions dropped, B-66 out).
 -- The loadings and TOPIKO lines written meanwhile stay: they are the 072/060 rows every local loading is.
 -- EXPECTED: NOTICE "127 OK: ..."; then verify: every column true.
 
@@ -50,7 +54,7 @@ DECLARE
   m_local_live CONSTANT text := '32447e628bbe27c725172ba19b9f17ea';
   m_local_new CONSTANT text := '83a0738fcf492d1c037635433951546a';
   m_apply_live CONSTANT text := '030cbefd2f82f79cb5909400104fca85';
-  m_apply_new CONSTANT text := '27c68034fb7a3c7600a09f6bfcb05256';
+  m_apply_new CONSTANT text := 'c16d116af58f98991c4e555f9d030655';
   m_rtupd_live CONSTANT text := '0cb5ea0990d6f0d3ff36e2caf388521d';
   m_rtupd_new CONSTANT text := '1ce2193e371f5fe70981cbf93476edff';
   m_daysync_live CONSTANT text := '151dab06e2676f3c8885d7298d0ac6af';
@@ -75,7 +79,8 @@ $h$;
     v_warn := plan_h_local_cancel(v_lm, p_actor, p_role);
 $h$;
   -- plan_board_apply
-  a_1a CONSTANT text := $h$      perform plan_h_audit(p_actor, p_role, 'update', 'plan_board_loads', v_rt || ':' || v_side,
+  a_1a CONSTANT text := $h$      update plan_board_loads set local = not v_y.local where rt_id = v_rt and side = v_side;
+      perform plan_h_audit(p_actor, p_role, 'update', 'plan_board_loads', v_rt || ':' || v_side,
                            jsonb_build_object('local', v_y.local), jsonb_build_object('local', not v_y.local));
     end loop;
   end loop;
@@ -83,14 +88,11 @@ $h$;
   -- 11. a stop that lost its last leg in this act goes (decision 4)
   perform plan_h_stops_sweep(v_stops, 'board', p_actor, p_role);
 $h$;
-  a_1b CONSTANT text := $h$      perform plan_h_audit(p_actor, p_role, 'update', 'plan_board_loads', v_rt || ':' || v_side,
-                           jsonb_build_object('local', v_y.local), jsonb_build_object('local', not v_y.local));
-      -- 127 (owner 6/12): "Local" taken off = the load goes back to the long-haul board; its local driver's loadings
-      -- are cancelled in this act (060: a TOPIKO line without amounts goes, one with amounts goes to accounting's
-      -- review, B-08) and the answer says it (board_local_off), never silent
-      if v_y.local then
-        v_warn := v_warn || plan_h_board_local_off(v_rt, v_side, 'off', p_actor, p_role);
-      end if;
+  a_1b CONSTANT text := $h$      -- 127 (owner 6/12): "Local" on or off through the ONE helper the Weekly's "Se makrino" calls too (POST
+      -- /plan/loads/local {local: false}) - two ways back to the long-haul board would drift (principle 3). Off = the
+      -- local driver's loadings are cancelled in this act (060: a TOPIKO line without amounts goes, one with amounts
+      -- goes to accounting's review, B-08) and the answer says it (board_local_off), never silent
+      v_warn := v_warn || plan_h_board_local_set(v_rt, v_side, not v_y.local, p_actor, p_role);
     end loop;
   end loop;
 
@@ -127,6 +129,7 @@ $h$;
   -- ===== END CONSTANTS =====
   c_cancel CONSTANT text := 'public.plan_h_local_cancel(bigint,text,text)';
   c_off CONSTANT text := 'public.plan_h_board_local_off(bigint,text,text,text,text)';
+  c_set CONSTANT text := 'public.plan_h_board_local_set(bigint,text,boolean,text,text)';
   c_act CONSTANT text := 'public.plan_board_local_assign(jsonb,text,text)';
   v_trg0 int; v_trg1 int; v_g record; v_h record; v_new text; v_lang text; p pg_proc%rowtype; v_f text;
   v_k int; v_v numeric; v_sql text; v_ids text; v_a text[];
@@ -142,7 +145,7 @@ BEGIN
   IF to_regprocedure(c_act) IS NOT NULL THEN
     RAISE EXCEPTION '127: plan_board_local_assign already exists - 127 has run, nothing to do';
   END IF;
-  IF to_regprocedure(c_cancel) IS NOT NULL OR to_regprocedure(c_off) IS NOT NULL
+  IF to_regprocedure(c_cancel) IS NOT NULL OR to_regprocedure(c_off) IS NOT NULL OR to_regprocedure(c_set) IS NOT NULL
      OR EXISTS (SELECT 1 FROM monitoring.checks WHERE id = 'B-66') THEN
     RAISE EXCEPTION '127: part of 127 exists without plan_board_local_assign - stop, look before running';
   END IF;
@@ -191,12 +194,13 @@ $f$;
   -- The live loadings of one side of a trip cancelled: all of them, or (p_why 'stop') only those whose stop went or
   -- no longer loads anything. p_why ('off' / 'apart' / 'stop') puts board_local_off first in the warnings, so the
   -- board and the Weekly say what happened; NULL (the panel's own "Cancel", which the dispatcher asked for) says only
-  -- decision 33's review warnings.
+  -- decision 33's review warnings. board_local_off names the local drivers (drivers: full names): once cancelled their
+  -- loadings are no longer on the board the screen reads again, and the line says whose loading went (owner 6/12).
   CREATE FUNCTION public.plan_h_board_local_off(p_rt bigint, p_side text, p_why text, p_actor text, p_role text)
     RETURNS jsonb LANGUAGE plpgsql SET search_path = public AS $f$
-declare x record; v_ids bigint[] := '{}'; v_warn jsonb := '[]';
+declare x record; v_ids bigint[] := '{}'; v_drv bigint[] := '{}'; v_warn jsonb := '[]';
 begin
-  for x in select lm.id from local_moves lm join rt_stops s on s.id = lm.rt_stop_id
+  for x in select lm.id, lm.driver_id from local_moves lm join rt_stops s on s.id = lm.rt_stop_id
             where s.rt_id = p_rt and s.side = p_side and lm.move_kind = 'nat_loading'
               and lm.deleted_at is null and lm.status <> 'Cancelled'
               and (p_why is distinct from 'stop' or s.deleted_at is not null
@@ -204,18 +208,41 @@ begin
             order by lm.id loop
     v_warn := v_warn || plan_h_local_cancel(x.id, p_actor, p_role);
     v_ids := v_ids || x.id;
+    v_drv := v_drv || x.driver_id;
   end loop;
   if p_why is not null and cardinality(v_ids) > 0 then
     v_warn := jsonb_build_array(jsonb_build_object('code', 'board_local_off', 'why', p_why, 'rt_id', p_rt,
-                                                   'side', p_side, 'local_move_ids', to_jsonb(v_ids))) || v_warn;
+                                                   'side', p_side, 'local_move_ids', to_jsonb(v_ids),
+                                                   'drivers', (select coalesce(jsonb_agg(d.full_name order by d.full_name), '[]'::jsonb)
+                                                                 from drivers d where d.id = any(v_drv)))) || v_warn;
   end if;
   return v_warn;
+end
+$f$;
+  -- "Local" of one side of a load set on or off: the ONE way, for the board's sheet (plan_board_apply) and the Weekly's
+  -- "Se makrino" (plan_board_local_assign {local: false}) - two ways back to the long-haul board would drift
+  -- (principle 3). No change = nothing written, nothing said. Off = the load is back in "to assign" of the long-haul
+  -- board and its local loadings are cancelled in the same act, said (board_local_off). On writes only the flag: the
+  -- local driver is given from the Weekly's local panel (POST /plan/loads/local).
+  CREATE FUNCTION public.plan_h_board_local_set(p_rt bigint, p_side text, p_local boolean, p_actor text, p_role text)
+    RETURNS jsonb LANGUAGE plpgsql SET search_path = public AS $f$
+declare v_was boolean;
+begin
+  select bl.local into v_was from plan_board_loads bl where bl.rt_id = p_rt and bl.side = p_side for no key update;
+  if v_was is null or p_local is null or v_was = p_local then return '[]'::jsonb; end if;
+  update plan_board_loads set local = p_local where rt_id = p_rt and side = p_side;
+  perform plan_h_audit(p_actor, p_role, 'update', 'plan_board_loads', p_rt || ':' || p_side,
+                       jsonb_build_object('local', v_was), jsonb_build_object('local', p_local));
+  if v_was then return plan_h_board_local_off(p_rt, p_side, 'off', p_actor, p_role); end if;
+  return '[]'::jsonb;
 end
 $f$;
 
   -- ===== PART 2: THE ACT =====
   -- POST /plan/loads/local. {rt_id, side, driver_id, truck_id, trailer_id?, request_id} = the local driver of a
-  -- local load; {rt_id, side, cancel: true} = none any more. Refused: a load that is not on the board any more
+  -- local load; {rt_id, side, cancel: true} = none any more; {rt_id, side, local: false} = the Weekly's "Se makrino"
+  -- (owner 6/12): "Local" off through the board's own helper (plan_h_board_local_set) - its loadings cancelled, the
+  -- load back in "to assign" of the long-haul board; a load that is not local any more answers already = true. Refused: a load that is not on the board any more
   -- (board_local_gone), one that is not local (board_not_local - first "Local" on the board), one with nothing to
   -- load (board_local_empty). Each stop's loading is plan_local_loading's own (its checks: the driver is not the
   -- trip's own driver, the day is the stop's), under a request_id derived from the screen's one, so a lost answer
@@ -223,13 +250,13 @@ $f$;
   CREATE FUNCTION public.plan_board_local_assign(p jsonb, p_actor text, p_role text) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $f$
 declare
-  v_rt bigint; v_side text; v_driver bigint; v_truck bigint; v_trailer bigint; v_cancel boolean;
+  v_rt bigint; v_side text; v_driver bigint; v_truck bigint; v_trailer bigint; v_cancel boolean; v_off boolean;
   bl plan_board_loads%rowtype; r ct_round_trips%rowtype; x record; v_r jsonb; v_ans jsonb;
   v_warn jsonb := '[]'; v_ids bigint[] := '{}'; v_kept bigint[] := '{}'; v_n int := 0;
 begin
   perform plan_h_ctx(p_actor, p_role);
   -- an unknown key is refused, never ignored (principle 1): {"cancle": true} must not assign
-  perform plan_h_keys(p, array['rt_id', 'side', 'driver_id', 'truck_id', 'trailer_id', 'cancel', 'request_id'], 'p');
+  perform plan_h_keys(p, array['rt_id', 'side', 'driver_id', 'truck_id', 'trailer_id', 'cancel', 'request_id', 'local'], 'p');
   if exists (select 1 from unnest(array['rt_id', 'driver_id', 'truck_id', 'trailer_id']) f
               where p ? f and jsonb_typeof(p->f) not in ('number', 'null'))
      or (p ? 'cancel' and jsonb_typeof(p->'cancel') <> 'boolean')
@@ -247,7 +274,15 @@ begin
   v_side := p->>'side';
   v_cancel := coalesce((p->>'cancel')::boolean, false);
   if v_rt is null then perform plan_h_raise('bad_input', 'rt_id'); end if;
-  if v_cancel then
+  -- "local" is only ever false here, and alone with rt_id and side: "Local" is set on from the board's sheet, and a
+  -- {local: false, driver_id ...} would be two acts in one (no request_id: a second "off" is already harmless)
+  v_off := p ? 'local';
+  if v_off and (p->'local' is distinct from 'false'::jsonb or (p - 'rt_id' - 'side' - 'local') <> '{}'::jsonb) then
+    perform plan_h_raise('bad_input', 'local');
+  end if;
+  if v_off then
+    null;
+  elsif v_cancel then
     -- decision 44: request_id is for the creation; a second cancel is already harmless (already = true)
     if p ? 'request_id' or v_driver is not null or v_truck is not null or v_trailer is not null then
       perform plan_h_raise('bad_input', 'cancel');
@@ -262,6 +297,16 @@ begin
   select * into r from ct_round_trips where id = v_rt;
   if bl.rt_id is null or r.id is null or r.model is distinct from 2 or r.status = 'cancelled' then
     perform plan_h_raise('board_local_gone', v_rt || ':' || v_side);
+  end if;
+  if v_off then
+    v_warn := plan_h_board_local_set(v_rt, v_side, false, p_actor, p_role);
+    select coalesce(array_agg(i.lm::bigint order by i.lm::bigint), '{}') into v_ids
+      from jsonb_array_elements(v_warn) w, jsonb_array_elements_text(w.value->'local_move_ids') i(lm)
+     where w.value->>'code' = 'board_local_off';
+    perform plan_h_finish();
+    return plan_h_ok('plan_board_local_assign', jsonb_build_object('rt_id', v_rt, 'side', v_side, 'local', false,
+                       'local_move_ids', to_jsonb(v_ids)), v_warn, '[]'::jsonb)
+           || jsonb_build_object('already', not bl.local);
   end if;
   -- a cancel too only on a local load: the per-stop local loadings of a long-haul board load are the Weekly's menu's
   -- (/plan/local-loading), never this act's (/code-review xhigh 6/12)
@@ -403,7 +448,7 @@ $f$;
      OR has_function_privilege('anon', c_act, 'EXECUTE') OR has_function_privilege('authenticated', c_act, 'EXECUTE') THEN
     RAISE EXCEPTION '127 proof: plan_board_local_assign is not definer + service_role only';
   END IF;
-  FOREACH v_f IN ARRAY ARRAY[c_cancel, c_off] LOOP
+  FOREACH v_f IN ARRAY ARRAY[c_cancel, c_off, c_set] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', v_f);
     IF has_function_privilege('service_role', v_f, 'EXECUTE') OR has_function_privilege('anon', v_f, 'EXECUTE')
        OR has_function_privilege('authenticated', v_f, 'EXECUTE') THEN
@@ -414,5 +459,5 @@ $f$;
    WHERE NOT t.tgisinternal AND t.tgenabled <> 'D' AND n.nspname = 'public';
   IF v_trg1 <> v_trg0 THEN RAISE EXCEPTION '127: triggers % -> % (B-54 must not move)', v_trg0, v_trg1; END IF;
   PERFORM pg_notify('pgrst', 'reload schema');
-  RAISE NOTICE '127 OK: plan_board_local_assign (service_role only), 2 closed helpers, local loading / board apply / rt update; B-66 = % today; triggers % (unchanged)', v_v, v_trg1;
+  RAISE NOTICE '127 OK: plan_board_local_assign (service_role only), 3 closed helpers, local loading / board apply / rt update; B-66 = % today; triggers % (unchanged)', v_v, v_trg1;
 END $do$;

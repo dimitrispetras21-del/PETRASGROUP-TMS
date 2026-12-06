@@ -1080,10 +1080,26 @@
   // Sotiris report 8/11 (item 12), owner rule 31/10: a trip in a message or a title is named by who drives it (plate ·
   // driver, or the partner; «ΠΡΟΣ ΑΝΑΘΕΣΗ» without one) — never by its RT code
   const _cycLabel = (c) => { const x = _cycText(c || {}); return [x.l1, x.l2].filter(Boolean).join(' · '); };
+  // 127: one side of a cycle as a LOAD, the way an order is named (PlainRef.order, owner 8/11): its clients, the first
+  // loading place → the last unloading place, the day of the first loading. Null when that side loads nothing.
+  function _loadLabel(c, side) {
+    if (!c || typeof PlainRef === 'undefined') return null;
+    const ss = (c.stops || []).filter((s) => s.side === side);
+    const ld = ss.filter((s) => (s.legs || []).some((l) => l.act === 'load'));
+    const ul = ss.filter((s) => (s.legs || []).some((l) => l.act === 'unload'));
+    if (!ld.length) return null;
+    const cl = [...new Set(ld.flatMap((s) => (s.legs || []).filter((l) => l.act === 'load').map((l) => l.client)).filter(Boolean))];
+    return PlainRef.order({ client: cl.join(' / '), from: ld[0].location, to: ul.length ? ul[ul.length - 1].location : null,
+      day: _ymdOf(ld[0].planned_from) }) || null;
+  }
   // the labels of the Worker's codes name a trip through the board on screen (core/wn5-labels.js setNamer)
   try {
     if (typeof WN5Lab !== 'undefined' && typeof WN5Lab.setNamer === 'function') {
       WN5Lab.setNamer((id, code) => { const c = _cycles().find((x) => (id != null && x.rt_id === id) || (code && x.code === code)); return c ? _cycLabel(c) : null; });
+    }
+    // 127 (owner 6/12): a load of the board named as an order («ΦΑΓΕ, Larisa → Veroia · Πέμ 10/12»), for «Τοπικό» off
+    if (typeof WN5Lab !== 'undefined' && typeof WN5Lab.setLoadNamer === 'function') {
+      WN5Lab.setLoadNamer((id, side) => _loadLabel(_cycles().find((x) => x.rt_id === id), side));
     }
   } catch (e) { _log(e, 'WN5Act namer'); }
   // an own vehicle's plates in DM Mono like the board's ΑΝΑΘΕΣΗ cell (.wi4-plate, Figma Δ1), never the body font
@@ -2939,8 +2955,40 @@
     _gate(d);
     return d;
   };
+  // «Σε μακρινό» (owner 6/12): the load goes back to the long-haul board from the Weekly itself, without the board's
+  // sheet. POST /plan/loads/local {local: false} runs the SAME function of the base as the sheet's untick
+  // (plan_h_board_local_set): the loadings are cancelled in one transaction, a ΤΟΠΙΚΟ line without amounts goes, one
+  // with amounts goes to review (B-08), and the load is in «ΠΡΟΣ ΑΝΑΘΕΣΗ». It asks first, as the panel's «Ακύρωση»:
+  // the load leaves the panel, and a local driver's loadings go with it.
+  WN5Act.localBoardOff = function localBoardOff(rtId, side) {
+    const sd = side === 'ANODOS' ? 'ANODOS' : 'KATHODOS';
+    const c = _cycle(_id(rtId));
+    if (!c || !_boardLocalOf(c, sd)) { WN5Act.strip(_boardHost(), _clientErr('board_local_gone', 'Το τοπικό φορτίο άλλαξε — ανανέωσε τη σελίδα')); return null; }
+    const name = _loadLabel(c, sd) || 'Το φορτίο';
+    const ok = (out) => (out.already ? 'Το φορτίο ήταν ήδη στα μακρινά' : name + ': γύρισε στα μακρινά, στο «ΠΡΟΣ ΑΝΑΘΕΣΗ»');
+    const req = { method: 'POST', path: '/plan/loads/local', body: { rt_id: c.rt_id, side: sd, local: false } };
+    const ll = _boardLocalPts(c, sd).map((s) => s.local_loading).filter(Boolean);
+    const who = [...new Set(ll.map((x) => x.driver).filter(Boolean))].map((x) => (typeof PlainRef !== 'undefined' ? PlainRef.person(x) : x));
+    const d = _dlg('local', 'Σε μακρινό');
+    d.body.innerHTML = '<p>' + _esc(name) + '</p>'
+      + '<p class="wn5-none">' + (ll.length ? 'Ακυρώνεται η τοπική φόρτωση (' + _esc(who.join(', ') || '—') + ')· ' : '')
+      + 'το φορτίο πάει στο «ΠΡΟΣ ΑΝΑΘΕΣΗ».</p>';
+    // red only when something of someone's goes (the loadings); a load without a local driver just changes list
+    d.ft.innerHTML = '<button type="button" class="wi4-btn" data-act="cancel">Πίσω</button><button type="button" class="wi4-btn pri' + (ll.length ? ' wn5-danger' : '') + '" data-act="confirm">Σε μακρινό</button>';
+    d.dlg.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-act]');
+      if (!b || b.disabled || !_live()) return;
+      if (b.dataset.act === 'cancel') { if (!d.busy) _close(d); return; }
+      if (b.dataset.act !== 'confirm') return;
+      // no request_id (as the cancel): a second «off» answers already:true and writes nothing
+      _send(d, req, ok);
+    });
+    _gate(d);
+    return d;
+  };
   ACTS['local-board'] = (el) => WN5Act.localBoard(_id(el.dataset.rt), el.dataset.side);
   ACTS['local-board-cancel'] = (el) => WN5Act.localBoardCancel(_id(el.dataset.rt), el.dataset.side);
+  ACTS['local-board-off'] = (el) => WN5Act.localBoardOff(_id(el.dataset.rt), el.dataset.side);
 
   // ═══ T18 · order card and «Διαγραφή παραγγελίας» (Figma 2011:10496), from the loaded board only (Ε-9) ═══
   // Everything the board knows of one national order: its waiting pieces and its legs on the week's cycles.

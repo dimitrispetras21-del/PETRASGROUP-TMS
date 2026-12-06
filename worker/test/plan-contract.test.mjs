@@ -582,12 +582,13 @@ test('124 creates POST /plan/loads/unjoin\'s RPC with the argument names the Wor
   assert.match(t, /EXECUTE format\('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', c_helper\);/);
 });
 // 127 («Τοπικό», owner 6/12): the local driver of a local board load, created with exactly the argument names the
-// Worker sends, definer, EXECUTE for the service role only; its two helpers revoked from every API role; routed once
+// Worker sends, definer, EXECUTE for the service role only; its three helpers revoked from every API role; routed once
 test('127 creates POST /plan/loads/local\'s RPC with the argument names the Worker sends, service role only', () => {
   const t = f127().sql;
   const sigs = Object.fromEntries([...t.matchAll(/CREATE FUNCTION public\.(plan_[a-z_]+)\(([^)]*)\)/g)]
     .map((m) => [m[1], m[2].split(',').map((a) => a.trim().split(/\s+/)[0]).filter(Boolean)]));
-  assert.deepEqual(Object.keys(sigs).sort(), ['plan_board_local_assign', 'plan_h_board_local_off', 'plan_h_local_cancel']);
+  // plan_h_board_local_set (owner 6/12): «Τοπικό» off, ONE helper for the board's untick and the Weekly's «Σε μακρινό»
+  assert.deepEqual(Object.keys(sigs).sort(), ['plan_board_local_assign', 'plan_h_board_local_off', 'plan_h_board_local_set', 'plan_h_local_cancel']);
   assert.deepEqual(sigs.plan_board_local_assign, ['p', 'p_actor', 'p_role']);
   assert.equal(src.split('rpc: "plan_board_local_assign"').length - 1, 1, 'plan_board_local_assign is routed once in PLAN_ROUTES');
   assert.match(t, /FUNCTION public\.plan_board_local_assign\([^)]*\) RETURNS jsonb\s+LANGUAGE plpgsql SECURITY DEFINER/);

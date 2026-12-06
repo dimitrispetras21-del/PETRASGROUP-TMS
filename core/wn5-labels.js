@@ -27,6 +27,20 @@
     catch (_) { return null; }
   }
   function setNamer(fn) { _namer = typeof fn === 'function' ? fn : null; }
+  // 127 (owner 6/12): a LOAD of the board is named as an order is («ΦΑΓΕ, Larisa → Veroia · Πέμ 10/12», PlainRef.order):
+  // the page that holds the board gives it with setLoadNamer(fn(rt_id, side) → text | null). Without it, «Το φορτίο».
+  let _loadNamer = null;
+  function loadName(id, sd) {
+    try { const n = _loadNamer ? _loadNamer(id == null ? null : Number(id), sd || null) : null; return n ? String(n) : null; }
+    catch (_) { return null; }
+  }
+  function setLoadNamer(fn) { _loadNamer = typeof fn === 'function' ? fn : null; }
+  // a driver as the papers write one («Σαρίδης Γ.»): core/plain-ref.js person, the one copy (principle 3)
+  function person(full) {
+    const P = typeof PlainRef !== 'undefined' ? PlainRef
+      : (typeof require === 'function' ? (() => { try { return require('./plain-ref.js'); } catch (_) { return null; } })() : null);
+    return P && typeof P.person === 'function' ? P.person(full) : String(full || '');
+  }
   function month(m) { const x = /^(\d{4})-(\d{2})$/.exec(String(m || '')); return x && MONTHS[Number(x[2]) - 1] ? MONTHS[Number(x[2]) - 1] : '—'; }
   function day(d) { const x = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return x ? x[3] + '/' + x[2] : '—'; }
   function eur(n) {
@@ -73,8 +87,16 @@
     board_local_vehicle: (w) => 'Το φορτίο της ' + side(w.side) + ' είναι «Τοπικό» και πήρε φορτηγό — βγάλε το φορτηγό ή το «Τοπικό» στον πίνακα',
     // 127: the local loadings of a load went with this act - «Τοπικό» taken off (off), a point that left the load
     // (stop) or a load taken apart (apart). A ΤΟΠΙΚΟ payroll line with an amount goes to review (local_payroll_review)
+    // «Τοπικό» off (off), from the board's sheet or the Weekly's «Σε μακρινό» - the same base function - names the load
+    // and whose local loading went (owner 6/12): «ΦΑΓΕ, Larisa → Veroia · Πέμ 10/12: γύρισε στα μακρινά· η τοπική
+    // φόρτωση (Σαρίδης Γ.) ακυρώθηκε». The names come in the warning: the re-read board no longer has those loadings
     board_local_off: (w) => {
       const n = Array.isArray(w && w.local_move_ids) ? w.local_move_ids.length : 0;
+      const drv = [...new Set((Array.isArray(w && w.drivers) ? w.drivers : []).map(person).filter(Boolean))];
+      if (w && w.why === 'off') {
+        return (loadName(w.rt_id, w.side) || 'Το φορτίο') + ': γύρισε στα μακρινά'
+          + (drv.length ? '· η τοπική φόρτωση (' + drv.join(', ') + ') ακυρώθηκε' : n ? '· η φόρτωση με τοπικό ακυρώθηκε' : '');
+      }
       const what = n === 1 ? 'Η φόρτωση με τοπικό ακυρώθηκε' : (n ? n + ' φορτώσεις με τοπικό ακυρώθηκαν' : 'Οι φορτώσεις με τοπικό ακυρώθηκαν');
       return what + ({ off: ': το φορτίο δεν είναι πια «Τοπικό»', stop: ': το σημείο βγήκε από το φορτίο', apart: ': το φορτίο χωρίστηκε' }[w && w.why] || '');
     },
@@ -212,7 +234,7 @@
     partner_handover: Object.freeze({ text: 'Παράδοση συνεργάτη', group: 'planned' }),
   }));
 
-  const WN5Lab = Object.freeze({ WARNING, CONSEQUENCE, CATEGORY, REASON, ROAD_REASON, warningLine, consequenceLine, reasonLine, setNamer });
+  const WN5Lab = Object.freeze({ WARNING, CONSEQUENCE, CATEGORY, REASON, ROAD_REASON, warningLine, consequenceLine, reasonLine, setNamer, setLoadNamer });
   if (typeof module !== 'undefined' && module.exports) module.exports = WN5Lab;
   else root.WN5Lab = WN5Lab;
 })(typeof window !== 'undefined' ? window : this);
