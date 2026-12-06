@@ -506,8 +506,9 @@ function mount() {
   /* ================= drawing ================= */
   function vars(o) { return '--c:' + PAL[o.col]; }
   function bang(t, ack) { return '<em class="nt"' + (ack ? ' data-ack="' + ack + '"' : '') + ' data-tip="' + esc(t) + '" title="" role="img" aria-label="' + esc(t) + '">!</em>'; }
-  /* 125 (E6): what the international desk changed in this point, in plain words, until he marks it seen (it is then marked in the base) */
-  function noteBang(s) { var ns = E.notesOf(s); if (!ns.length) return ''; var t = ns.map(function (n) { return LoadBoard.noteSay(n); }).join(' ') + ' Κλικ: το είδα.';
+  /* 125 (E6): what the international desk changed in this point, in plain words, until he marks it seen (it is then marked in the base); the order
+     named once, through PlainRef with the end of its reference last (E10, coordinator 6/12 (a)) */
+  function noteBang(o, s) { var ns = E.notesOf(s); if (!ns.length) return ''; var nm = o && o.db && o.db.name; var t = (nm ? nm + '. ' : '') + ns.map(function (n) { return LoadBoard.noteSay(n); }).join(' ') + ' Κλικ: το είδα.';
     return '<em class="nt" data-notes="' + s.id + '" data-tip="' + esc(t) + '" title="" role="img" aria-label="' + esc(t) + '">!</em>'; }
   /* a line on the left. The number is what still waits: «26» all of it, «10/15» part of it, and when nothing waits the line is faint and says what was loaded
      (with what the order said struck out, if he marked that some of it does not exist). An order that changed under him carries the «!» until he has dealt with it */
@@ -517,7 +518,7 @@ function mount() {
     return '<div class="row' + (done ? ' done' : '') + (over ? ' over' : '') + (E.ui.sel[s.id] ? ' sel' : '') + (E.ui.cur === s.id ? ' cur' : '') + (done && E.V.prevDone[s.id] === false && !E.V.quiet ? ' just' : '')
       + '" style="' + vars(o) + '" data-ship="' + s.id + '" title="' + esc(tip) + '">'
       + '<span class="pl"><span class="nm">' + esc(s.place) + '</span>' + (s.from ? '<small>από ' + esc(s.from) + '</small>' : '') + '</span>'
-      + (E.notesOf(s).length ? noteBang(s) : s.was && E.ui.ack[s.id] !== s.n ? bang('Η παραγγελία άλλαξε: έλεγε ' + (E.ui.ack[s.id] != null ? E.ui.ack[s.id] : s.was) + ', τώρα λέει ' + s.n + '.' + (over ? ' Τα φορτία έχουν ' + (-r) + ' παραπάνω.' : '') + (g ? ' ' + g + ' δεν υπάρχουν.' : '') + ' Κλικ: το είδα.', s.id) : '')
+      + (E.notesOf(s).length ? noteBang(o, s) : s.was && E.ui.ack[s.id] !== s.n ? bang('Η παραγγελία άλλαξε: έλεγε ' + (E.ui.ack[s.id] != null ? E.ui.ack[s.id] : s.was) + ', τώρα λέει ' + s.n + '.' + (over ? ' Τα φορτία έχουν ' + (-r) + ' παραπάνω.' : '') + (g ? ' ' + g + ' δεν υπάρχουν.' : '') + ' Κλικ: το είδα.', s.id) : '')
       + '<span class="n"><b>' + (done ? s.n - g : over ? '−' + (-r) : r) + '</b><small>' + (done ? (g ? '<s>' + s.n + '</s>' : '') : part ? '/' + s.n : '') + '</small></span>'
       + (r > 0 ? '<span class="x" data-x="1" title="Δεν υπάρχουν">⊘</span>' : s.gone ? '<span class="x" data-x="1" data-un="1" title="Υπάρχουν τελικά">↺</span>' : '') + '</div>'; }
   /* the hour of a stop: there when he wrote one; otherwise a small clock that shows only while the pointer is on the line, and takes no room in it */
@@ -532,7 +533,7 @@ function mount() {
     return '<div class="row' + (r < 0 ? ' over' : '') + (E.V.fresh1[f.id + '|' + s.id] && !E.V.quiet ? ' in' : '') + '" style="' + vars(o) + '" data-ship="' + s.id + '" data-frame="' + f.id + '" title="' + esc(tip) + '">'
       + '<i class="mk"></i><span class="pl"><span class="nm">' + esc(s.place) + '</span>' + hourIn(f, it) + (s.from ? '<small>από ' + esc(s.from) + '</small>' : '')
       + '</span>' + hourOut(f, it)
-      + (E.notesOf(s).length ? noteBang(s) : early ? bang('Φτάνει στον κόμβο ' + dLong(s.arr) + ', μετά από αυτό το φορτίο.') : r < 0 ? bang('Η παραγγελία λέει τώρα ' + s.n + ': τα φορτία έχουν ' + (-r) + ' παραπάνω.') : '')
+      + (E.notesOf(s).length ? noteBang(o, s) : early ? bang('Φτάνει στον κόμβο ' + dLong(s.arr) + ', μετά από αυτό το φορτίο.') : r < 0 ? bang('Η παραγγελία λέει τώρα ' + s.n + ': τα φορτία έχουν ' + (-r) + ' παραπάνω.') : '')
       + '<span class="rf">-' + esc(o.ref) + '</span><span class="n"><b>' + it.n + '</b></span><span class="x" data-x="1" title="Πίσω">×</span></div>'; }
   function freeHTML(it, f) { var c = cands(f.id, it.key)[0], near = c && !c.same ? ' Αριστερά περιμένει το -' + c.o.ref + ' για το ίδιο σημείο.' : '';
     return '<div class="row free" data-ship="' + it.key + '" data-frame="' + f.id + '" title="' + esc(it.place + ' · ' + pals(it.n) + ' · χωρίς παραγγελία ακόμη') + '"><i class="mk"></i><span class="pl"><span class="nm">' + esc(it.place) + '</span>' + hourIn(f, it) + '</span>' + hourOut(f, it) + bang('Χωρίς παραγγελία ακόμη.' + near + ' Κλικ: δέσε τη με παραγγελία, ή κάνε τη παραγγελία.') + '<span class="rf" title="" data-tip="Δέσε τη με παραγγελία, ή κάνε τη παραγγελία.">—</span><span class="n"><b>' + it.n + '</b></span><span class="x" data-x="1" title="Σβήσιμο">×</span></div>'; }

@@ -203,7 +203,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
   {
     const w3 = await page.evaluate(async () => {
       const R = window.__read, p11 = R.points.find((p) => p.shipment_id === 11);
-      p11.notes = [{ id: 41, kind: 'vs_pallets_changed', at: '2026-12-06T10:00:00Z', by: 'test', data: { shipment_id: 11, from: 12, to: 10, on_loads: 2, rt_ids: [501] } }];
+      p11.notes = [{ id: 41, kind: 'vs_pallets_changed', at: '2026-12-06T10:00:00Z', by: 'test', data: { shipment_id: 11, from: 12, to: 10, on_loads: 2, rt_ids: [501], trucks: [{ rt_id: 501, from: 6, to: 4, plate: 'TST-1001', day: '2026-12-08' }] } }];
       R.notices = [{ id: 42, kind: 'vs_withdrawn', at: '2026-12-06T10:01:00Z', by: 'test', data: { shipment_id: 99, reference: 'ORD-7101', client: 'Client Z', why: 'deleted',
         side: 'ANODOS', place: 'Trikala', day: '2026-12-08', pallets: 6, loads: [{ rt_id: 501, pallets: 6 }] } }];
       WN5Loads.close(); await WN5Loads.open(); await new Promise((r) => setTimeout(r, 300));
@@ -212,7 +212,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
       return { tip: bang ? bang.getAttribute('data-tip') : '', strip: (SR.querySelector('[data-leftread="42"]') || {}).parentElement ? SR.querySelector('[data-leftread="42"]').parentElement.textContent : '',
         name: (B.find(sh.id).o.db || {}).name || '' };
     });
-    ok(w3.tip === 'Τα διεθνή άλλαξαν τις παλέτες από 12 σε 10. 2 βγήκαν από φορτίο. Κλικ: το είδα.', 'E6: the line says the change in plain words: ' + w3.tip);
+    ok(/^Client A, από Larisa · .+ \(-1005\)\. Τα διεθνή άλλαξαν τις παλέτες από 12 σε 10\. 2 βγήκαν από φορτίο: TST-1001 · Τρί 8\/12: 6 → 4\. Κλικ: το είδα\.$/.test(w3.tip), 'E6 + (a): the line says the order, the change and which truck by how much, in plain words: ' + w3.tip);
     // E10 on the board's own orders: the end of the order's reference, never of its client
     ok(/\(-1005\)$/.test(w3.name), 'E10: the order\'s name ends with its reference: ' + w3.name);
     ok(w3.strip.startsWith('Σβήστηκε στα διεθνή: Client Z, από Trikala · Τρί 8/12 (-7101). 6 παλέτες της βγήκαν από φορτίο.') && !/ORD-|#/.test(w3.strip.replace('(-7101)', '')),

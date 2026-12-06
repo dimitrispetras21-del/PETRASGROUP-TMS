@@ -22,7 +22,7 @@ const NAMES = ['m_recut_live', 'm_recut_new', 'm_retire_live', 'm_retire_new', '
 export const HELPER = 'public.plan_h_notice_with(text,text,text,text[],bigint,bigint,bigint,jsonb,text,text)';
 // the hunks of each function, in the order the source applies them
 export const FUNCS = [
-  { sig: 'public.plan_h_bridge_recut(bigint,text,text,text)', live: 'm_recut_live', neu: 'm_recut_new', pre: 'r', n: 8, col: 'recut_ok' },
+  { sig: 'public.plan_h_bridge_recut(bigint,text,text,text)', live: 'm_recut_live', neu: 'm_recut_new', pre: 'r', n: 9, col: 'recut_ok' },
   { sig: 'public.plan_h_bridge_retire(bigint,text,text,text)', live: 'm_retire_live', neu: 'm_retire_new', pre: 't', n: 3, col: 'retire_ok' },
   { sig: 'public.plan_board_apply(jsonb,text,text)', live: 'm_apply_live', neu: 'm_apply_new', pre: 'a', n: 2, col: 'apply_ok' },
   { sig: 'public.plan_loads_read(date,text)', live: 'm_read_live', neu: 'm_read_new', pre: 'l', n: 2, col: 'read_ok' },

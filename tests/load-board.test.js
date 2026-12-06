@@ -289,6 +289,19 @@ test('noteSay / leftSay: plain words from the notice\'s data, never a code, neve
   assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 10, to: 11, on_loads: -1 } }), 'Τα διεθνή άλλαξαν τις παλέτες από 10 σε 11. Η μία παραπάνω μπήκε σε φορτίο.');
   // a struck piece the base could not split
   assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 10, to: 12, on_loads: 0, struck: 2 } }), 'Τα διεθνή άλλαξαν τις παλέτες από 10 σε 12. Οι 2 παραπάνω σημειώθηκαν κι αυτές «δεν υπάρχουν».');
+  // coordinator 6/12 (a): which truck and by how much, the truck as the sheet names it; a board load with no truck yet is «φορτίο» and its day
+  // without PlainRef (this test) the board's own short day («Πεμ»); in the app PlainRef's («Πέμ»), below
+  const T = { rt_id: 7, from: 23, to: 20, plate: 'ΚΖΗ-1234', day: '2026-12-10' };
+  assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 26, to: 23, on_loads: 3, trucks: [T] } }),
+    'Τα διεθνή άλλαξαν τις παλέτες από 26 σε 23. 3 βγήκαν από φορτίο: ΚΖΗ-1234 · Πεμ 10/12: 23 → 20.');
+  assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 10, to: 12, on_loads: -2, trucks: [{ rt_id: 8, from: 10, to: 12, partner: 'ΣΥΝΕΡΓΑΤΗΣ', partner_plates: 'ΧΧΧ-1', day: '2026-12-11' }] } }),
+    'Τα διεθνή άλλαξαν τις παλέτες από 10 σε 12. Οι 2 παραπάνω μπήκαν σε φορτίο: ΧΧΧ-1 · Παρ 11/12: 10 → 12.');
+  assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 8, to: 4, on_loads: 4, trucks: [{ rt_id: 9, from: 3, to: 0, day: '2026-12-10' }, T] } }),
+    'Τα διεθνή άλλαξαν τις παλέτες από 8 σε 4. 4 βγήκαν από φορτίο: φορτίο Πεμ 10/12: 3 → 0; ΚΖΗ-1234 · Πεμ 10/12: 23 → 20.');
+  // the same words through PlainRef in the browser (the only maker of a trip's name, CLAUDE.md)
+  globalThis.PlainRef = require('../core/plain-ref.js');
+  try { assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 26, to: 23, on_loads: 3, trucks: [T] } }),
+    'Τα διεθνή άλλαξαν τις παλέτες από 26 σε 23. 3 βγήκαν από φορτίο: ΚΖΗ-1234 · Πέμ 10/12: 23 → 20.'); } finally { delete globalThis.PlainRef; }
   assert.equal(say({ kind: 'vs_pallets_changed', data: null }), 'Τα διεθνή άλλαξαν τις παλέτες.');
   assert.equal(say({ kind: 'vs_day_moved_kept' }), 'Τα διεθνή άλλαξαν την ημέρα.');
   assert.equal(say({ kind: 'vs_place_changed' }), 'Τα διεθνή άλλαξαν τον τόπο.');

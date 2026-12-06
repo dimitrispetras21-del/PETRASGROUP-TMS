@@ -183,38 +183,71 @@ test('125 on the production-shaped copy (6/12): dry run, GO, E6, E7, E8, the boa
     assert.strictEqual((await notices(db, 'intl', 'board_not_there')).length, before);
   }));
 
-  await t.test('E6: fewer pallets come off what does not exist first, then what waits, a truck last; the notice says what left a load', () => scenario(db, async () => {
+  // three reductions from the same start (coordinator 6/12): 10 = 2 struck + 5 on a board load + 3 waiting
+  async function start(db) {
     const s = await vs(db, 'Export', 10), o = await orderOf(db, s);
     await apply(db, { [`gone:${s}`]: null }, { [`gone:${s}`]: 2 });
     const rt = await load(db, 'ANODOS', s, 5, plus(HUB, -1));
     assert.deepStrictEqual(await pieces(db, s), { struck: 2, truck: 5, waiting: 3 });
-    // the international dispatcher corrects after the E7 notice: 10 -> 8 takes exactly the two that do not exist
+    const n0 = (await notices(db, 'natl', 'vs_pallets_changed', o)).length;
+    const a0 = N((await one(db, `SELECT count(*) n FROM audit_log WHERE table_name = 'shipment_pieces'`)).n);
+    return { s, o, rt, n0, a0 };
+  }
+  const audits = async (db, a0) => N((await one(db, `SELECT count(*) n FROM audit_log WHERE table_name = 'shipment_pieces'`)).n) - a0;
+
+  await t.test('E6 reduce 1: only what does not exist is cut (the correction after E7): no load changes, no notice, an audit row', () => scenario(db, async () => {
+    const { s, o, rt, n0, a0 } = await start(db);
     await setPallets(db, s, 8);
     assert.deepStrictEqual(await pieces(db, s), { struck: 0, truck: 5, waiting: 3 });
-    let ns = await notices(db, 'natl', 'vs_pallets_changed', o);
-    assert.deepStrictEqual([N(ns.at(-1).data.from), N(ns.at(-1).data.to), N(ns.at(-1).data.on_loads), ns.at(-1).data.rt_ids],
-      [10, 8, 0, []]);
-    // 8 -> 4: the 3 that wait, then 1 off the truck
-    await setPallets(db, s, 4);
-    assert.deepStrictEqual(await pieces(db, s), { struck: 0, truck: 4, waiting: 0 });
-    ns = await notices(db, 'natl', 'vs_pallets_changed', o);
-    assert.deepStrictEqual([N(ns.at(-1).data.on_loads), ns.at(-1).data.rt_ids.map(N), N(ns.at(-1).data.shipment_id)], [1, [rt], s]);
+    assert.strictEqual((await notices(db, 'natl', 'vs_pallets_changed', o)).length, n0);
+    assert.ok(await audits(db, a0) >= 1);
     assert.strictEqual(await legsOn(db, rt), 1);
-    // the board's line carries both notes, oldest first, until someone reads them
-    const p = pointOf(await loads(db), s);
-    assert.deepStrictEqual(p.notes.map((x) => [x.kind, N(x.data.to)]), [['vs_pallets_changed', 8], ['vs_pallets_changed', 4]]);
-    await db.query(`UPDATE plan_notices SET read_at = now(), read_by = 'test:125' WHERE id = $1`, [ns[0].id]);
-    assert.deepStrictEqual(pointOf(await loads(db), s).notes.map((x) => N(x.data.to)), [4]);
+    assert.deepStrictEqual(pointOf(await loads(db), s).notes || [], []);
   }));
 
-  await t.test('E6: more pallets go to the piece that waits; onto a truck only when nothing waits, and the notice says so', () => scenario(db, async () => {
+  await t.test('E6 reduce 2: what does not exist, then what waits: no load changes, no notice, audit rows', () => scenario(db, async () => {
+    const { s, o, rt, n0, a0 } = await start(db);
+    await setPallets(db, s, 6);
+    assert.deepStrictEqual(await pieces(db, s), { struck: 0, truck: 5, waiting: 1 });
+    assert.strictEqual((await notices(db, 'natl', 'vs_pallets_changed', o)).length, n0);
+    assert.ok(await audits(db, a0) >= 2);
+    assert.strictEqual(await legsOn(db, rt), 1);
+  }));
+
+  await t.test('E6 reduce 3: it reaches the truck - the notice says which trip and by how much, and the board line carries it', () => scenario(db, async () => {
+    const { s, o, rt, n0 } = await start(db);
+    // 10 -> 4: the 2 struck, the 3 waiting, then 1 off the load
+    await setPallets(db, s, 4);
+    assert.deepStrictEqual(await pieces(db, s), { struck: 0, truck: 4, waiting: 0 });
+    const ns = await notices(db, 'natl', 'vs_pallets_changed', o);
+    assert.strictEqual(ns.length, n0 + 1);
+    const d = ns.at(-1).data;
+    assert.deepStrictEqual([N(d.from), N(d.to), N(d.on_loads), d.rt_ids.map(N), N(d.shipment_id)], [10, 4, 1, [rt], s]);
+    assert.deepStrictEqual(d.trucks.map((x) => [N(x.rt_id), N(x.from), N(x.to), x.day]), [[rt, 5, 4, plus(HUB, -1)]]);
+    // a board load without a truck yet: no plate, the board says «φορτίο» and the day
+    assert.deepStrictEqual([d.trucks[0].plate ?? null, d.trucks[0].partner ?? null], [null, null]);
+    // once the Weekly gave it a truck, the next cut names its plate
+    const tr = await one(db, 'SELECT id, license_plate FROM trucks WHERE license_plate IS NOT NULL ORDER BY id LIMIT 1');
+    await db.query('UPDATE ct_round_trips SET truck_id = $2 WHERE id = $1', [rt, tr.id]);
+    await again(db);
+    await setPallets(db, s, 3);
+    const d2 = (await notices(db, 'natl', 'vs_pallets_changed', o)).at(-1).data;
+    assert.deepStrictEqual(d2.trucks.map((x) => [N(x.rt_id), N(x.from), N(x.to), x.plate]), [[rt, 4, 3, tr.license_plate]]);
+    assert.strictEqual(await legsOn(db, rt), 1);
+    const p = pointOf(await loads(db), s);
+    assert.deepStrictEqual(p.notes.map((x) => [x.kind, N(x.data.to)]), [['vs_pallets_changed', 4], ['vs_pallets_changed', 3]]);
+    await db.query(`UPDATE plan_notices SET read_at = now(), read_by = 'test:125' WHERE id = $1`, [ns.at(-1).id]);
+    assert.deepStrictEqual(pointOf(await loads(db), s).notes.map((x) => N(x.data.to)), [3]);
+  }));
+
+  await t.test('E6 increase: with a piece that waits it goes there; without one, onto the truck (as before), and the notice says which', () => scenario(db, async () => {
     const s = await vs(db, 'Export', 10), o = await orderOf(db, s);
     await load(db, 'ANODOS', s, 6, plus(HUB, -1));
     assert.deepStrictEqual(await pieces(db, s), { struck: 0, truck: 6, waiting: 4 });
     await setPallets(db, s, 13);
     assert.deepStrictEqual(await pieces(db, s), { struck: 0, truck: 6, waiting: 7 });
     let d = (await notices(db, 'natl', 'vs_pallets_changed', o)).at(-1).data;
-    assert.deepStrictEqual([N(d.from), N(d.to), N(d.on_loads), N(d.struck), d.rt_ids], [10, 13, 0, 0, []]);
+    assert.deepStrictEqual([N(d.from), N(d.to), N(d.on_loads), N(d.struck), d.rt_ids, d.trucks], [10, 13, 0, 0, [], []]);
     // one piece, all of it on a truck (the single-piece path): the truck takes the two more, on_loads -2
     const s2 = await vs(db, 'Export', 10), o2 = await orderOf(db, s2);
     const rt2 = await load(db, 'ANODOS', s2, 10, plus(HUB, -1));
@@ -222,6 +255,7 @@ test('125 on the production-shaped copy (6/12): dry run, GO, E6, E7, E8, the boa
     assert.deepStrictEqual(await pieces(db, s2), { struck: 0, truck: 12, waiting: 0 });
     d = (await notices(db, 'natl', 'vs_pallets_changed', o2)).at(-1).data;
     assert.deepStrictEqual([N(d.on_loads), N(d.struck), d.rt_ids.map(N)], [-2, 0, [rt2]]);
+    assert.deepStrictEqual(d.trucks.map((x) => [N(x.rt_id), N(x.from), N(x.to)]), [[rt2, 10, 12]]);
     // struck + a truck, nothing waits: the truck grows, what "does not exist" does not
     const s3 = await vs(db, 'Export', 10), o3 = await orderOf(db, s3);
     await apply(db, { [`gone:${s3}`]: null }, { [`gone:${s3}`]: 4 });

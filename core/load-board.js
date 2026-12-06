@@ -39,18 +39,25 @@ function pals(n) { return n + (n === 1 ? ' παλέτα' : ' παλέτες'); }
 /* 125 (owner 5/12, E6 / E8): what the international desk changed in a point, said on its line from the notice's data (plan_notices.data), never
    with a code. A notice from before 125 has no data: it says only what kind of change it was */
 function num(x) { return x == null || x === '' || isNaN(+x) ? null : +x; }
+/* each trip whose share changed (125 data.trucks, coordinator 6/12): «ΚΖΗ-1234 · Πέμ 10/12: 5 → 4». The truck as the sheet names it (plate, a
+   partner by its plates, else its name) through PlainRef; a board load with no truck yet is «φορτίο» and its day */
+function truckSay(t) { const who = t.plate || t.partner_plates || t.partner || '', pr = typeof PlainRef !== 'undefined' ? PlainRef : null;
+  const lab = pr ? pr.trip({ plate: who, day: t.day }) : [who, t.day ? dShort(String(t.day).slice(0, 10)) : ''].filter(Boolean).join(' · ');
+  return (who ? lab : 'φορτίο' + (lab ? ' ' + lab : '')) + ': ' + num(t.from) + ' → ' + num(t.to); }
 function noteSay(n) { const d = (n && n.data) || {}, k = n && n.kind, a = num(d.from), b = num(d.to), cut = num(d.on_loads) || 0, st = num(d.struck) || 0;
+  const tr = Array.isArray(d.trucks) && d.trucks.length ? ': ' + d.trucks.map(truckSay).join('; ') + '.' : null;
   if (k === 'vs_pallets_changed' && a != null && b != null) { const head = 'Τα διεθνή άλλαξαν τις παλέτες από ' + a + ' σε ' + b + '. ';
-    // «φορτίο», not «φορτίο σου»: the trip the base names may be a board load or a Weekly truck (on_loads counts both)
-    if (b < a) return head + (cut > 0 ? (cut === 1 ? 'Μία βγήκε' : cut + ' βγήκαν') + ' από φορτίο.' : 'Κανένα φορτίο δεν άλλαξε.');
+    // «φορτίο», not «φορτίο σου»: the trip the base names may be a board load or a Weekly truck (on_loads counts both). Since the coordinator's
+    // (b) of 6/12 a lower count that changed no load writes no notice; «Κανένα φορτίο δεν άλλαξε» stays for the notices written before it
+    if (b < a) return head + (cut > 0 ? (cut === 1 ? 'Μία βγήκε' : cut + ' βγήκαν') + ' από φορτίο' + (tr || '.') : 'Κανένα φορτίο δεν άλλαξε.');
     const one = b - a === 1, up = one ? 'Η μία παραπάνω ' : 'Οι ' + (b - a) + ' παραπάνω ';
     // the base puts more pallets on a truck only when nothing of the point waits (on_loads < 0), and keeps a struck count struck only when it cannot
     // split it (struck > 0)
-    if (cut < 0) return head + up + (one ? 'μπήκε' : 'μπήκαν') + ' σε φορτίο.';
+    if (cut < 0) return head + up + (one ? 'μπήκε' : 'μπήκαν') + ' σε φορτίο' + (tr || '.');
     if (st > 0) return head + up + (one ? 'σημειώθηκε κι αυτή' : 'σημειώθηκαν κι αυτές') + ' «δεν υπάρχουν».';
     return head + up + (one ? 'περιμένει.' : 'περιμένουν.'); }
-  return { vs_pallets_changed: 'Τα διεθνή άλλαξαν τις παλέτες.', vs_place_changed: 'Τα διεθνή άλλαξαν τον τόπο.', vs_day_moved: 'Τα διεθνή άλλαξαν την ημέρα.',
-    vs_day_moved_kept: 'Τα διεθνή άλλαξαν την ημέρα.', vs_changed_after_execution: 'Τα διεθνή άλλαξαν την παραγγελία ενώ είχε ήδη εκτελεστεί.' }[k] || 'Τα διεθνή άλλαξαν την παραγγελία.'; }
+  return ({ vs_pallets_changed: 'Τα διεθνή άλλαξαν τις παλέτες.', vs_place_changed: 'Τα διεθνή άλλαξαν τον τόπο.', vs_day_moved: 'Τα διεθνή άλλαξαν την ημέρα.',
+    vs_day_moved_kept: 'Τα διεθνή άλλαξαν την ημέρα.', vs_changed_after_execution: 'Τα διεθνή άλλαξαν την παραγγελία ενώ είχε ήδη εκτελεστεί.' }[k] || 'Τα διεθνή άλλαξαν την παραγγελία.'); }
 /* E8: a point that left the national side has left his loads by itself (125 retire): n pallets out of k loads; `name` is the order in plain words
    (PlainRef). `why` is the base's: 'deleted' (the order or its point was deleted) or anything else (it changed so that it no longer goes through the
    hub: switch off, 0 pallets, moved to another order) - the words never claim a deletion that did not happen */

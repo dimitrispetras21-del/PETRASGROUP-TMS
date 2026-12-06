@@ -15,7 +15,7 @@ DECLARE
   -- ===== CONSTANTS (125) - the dry run, the rollback and verify read this block, never a copy =====
   -- production 6/12 (SELECT md5(prosrc)): the texts 125 patches or calls. Any other text = stop.
   m_recut_live CONSTANT text := '53a6022f8f851641de134cdcf1462d55';
-  m_recut_new CONSTANT text := '3dbf1da7ec37babc056ffe2047e73ef9';
+  m_recut_new CONSTANT text := '284dbc92f0c83ff669e44436ed379fea';
   m_retire_live CONSTANT text := 'af362bc81559d49e570fdca5f7c86f2c';
   m_retire_new CONSTANT text := 'a53c8fc0ce990a96fed0358329b8b02c';
   m_apply_live CONSTANT text := '02a08263138d3246b5c8bee3504de355';
@@ -33,6 +33,7 @@ $h$;
   r_1b CONSTANT text := $h$  lf record;
   v_cut numeric := 0; v_rts bigint[] := '{}'; v_own bigint[];  -- 125: what trucks lost (+) or took (-), and which trips
   v_grew bigint; v_was numeric; v_hub bigint; v_parts bigint[]; v_struck numeric := 0;  -- 125: the piece that took more
+  v_before jsonb; v_after jsonb; v_trucks jsonb := '[]';  -- 125: what each trip carries of the point, before and after
 begin
 $h$;
   r_2a CONSTANT text := $h$    update shipment_pieces set pallets = v_target where id = lf.piece_id;
@@ -84,7 +85,8 @@ $h$;
       'zp8gzrTOuc61zrjOvc+Ozr0gzqzOu867zrHOvs61IM+EzrnPgiDPgM6xzrvOrc+EzrXPgiDPhM63z4IgVlMgJXM6ICVzIOKGkiAlcw==',
       array[v_ref, v_sum::text, v_target::text], v_order, null, null,
       jsonb_build_object('shipment_id', p_sh, 'from', v_sum, 'to', v_target, 'on_loads', v_cut, 'struck', v_struck,
-                         'rt_ids', to_jsonb(array(select distinct x from unnest(v_rts) x order by x))), p_actor, p_role);
+                         'rt_ids', to_jsonb(array(select distinct x from unnest(v_rts) x order by x)), 'trucks', v_trucks),
+      p_actor, p_role);
 $h$;
   r_8a CONSTANT text := $h$  if not plan_h_bridge_executed(p_sh) then
 $h$;
@@ -106,7 +108,41 @@ $h$;
       v_struck := v_target - v_sum;
     end if;
   end if;
-  if not plan_h_bridge_executed(p_sh) then
+  -- 125 (coordinator 6/12, (a)): every trip whose share of the point changed, for the notice to say which truck and by how
+  -- much ("KZH-1234, Pem 10/12: 23 -> 20"): the plate, the partner, the day it loads the point, before -> after
+  select coalesce(jsonb_object_agg(d.rt_id::text, d.n), '{}') into v_after
+    from (select q.rt_id, sum(q.pallets) as n
+            from (select distinct l.rt_id, sp.id, sp.pallets from piece_legs l
+                    join shipment_pieces sp on sp.id = l.piece_id and sp.deleted_at is null
+                   where sp.shipment_id = p_sh and l.deleted_at is null) q group by q.rt_id) d;
+  select coalesce(jsonb_agg(jsonb_build_object('rt_id', b.key::bigint, 'from', (b.value->>'n')::numeric,
+                                               'to', coalesce((v_after->>b.key)::numeric, 0), 'plate', tr.license_plate,
+                                               'partner', pa.company_name, 'partner_plates', r.partner_plates,
+                                               'day', coalesce(b.value->>'day', r.date_start::text))
+                            order by coalesce(b.value->>'day', r.date_start::text) nulls last, b.key::bigint), '[]')
+    into v_trucks
+    from jsonb_each(v_before) b
+    left join ct_round_trips r on r.id = b.key::bigint
+    left join trucks tr on tr.id = r.truck_id
+    left join partners pa on pa.id = r.partner_id
+   where (b.value->>'n')::numeric is distinct from coalesce((v_after->>b.key)::numeric, 0);
+  -- 125 (coordinator 6/12, (b)): a lower count that took only what does not exist or what waits changed no load: no notice
+  -- to the national desk (the audit rows above keep the trace). A higher count always says where the pallets went (E6)
+  if not plan_h_bridge_executed(p_sh) and (v_target > v_sum or jsonb_array_length(v_trucks) > 0) then
+$h$;
+  r_9a CONSTANT text := $h$  if v_sum = v_target then return; end if;
+$h$;
+  r_9b CONSTANT text := $h$  if v_sum = v_target then return; end if;
+  -- 125 (coordinator 6/12, (a)): what each trip carries of the point before the change, and the Athens day it loads it there
+  select coalesce(jsonb_object_agg(d.rt_id::text, jsonb_build_object('n', d.n, 'day', d.day)), '{}') into v_before
+    from (select q.rt_id, sum(q.pallets) as n,
+                 (select (min(s.planned_from) at time zone 'Europe/Athens')::date
+                    from piece_legs l2 join shipment_pieces p2 on p2.id = l2.piece_id and p2.deleted_at is null
+                    join rt_stops s on s.id = l2.pickup_stop_id
+                   where p2.shipment_id = p_sh and l2.rt_id = q.rt_id and l2.deleted_at is null) as day
+            from (select distinct l.rt_id, sp.id, sp.pallets from piece_legs l
+                    join shipment_pieces sp on sp.id = l.piece_id and sp.deleted_at is null
+                   where sp.shipment_id = p_sh and l.deleted_at is null) q group by q.rt_id) d;
 $h$;
   -- plan_h_bridge_retire
   t_1a CONSTANT text := $h$declare s shipments%rowtype; v_live boolean; v_ref text; v_legs bigint[]; x record;
@@ -291,7 +327,7 @@ $f$;
   -- ===== PARTS 3-6: THE HUNKS, md5-proven, rights kept (124's way) =====
   FOR v_g IN SELECT * FROM (VALUES
       ('public.plan_h_bridge_recut(bigint,text,text,text)', m_recut_new,
-       ARRAY[r_1a, r_2a, r_3a, r_4a, r_5a, r_6a, r_7a, r_8a], ARRAY[r_1b, r_2b, r_3b, r_4b, r_5b, r_6b, r_7b, r_8b]),
+       ARRAY[r_1a, r_2a, r_3a, r_4a, r_5a, r_6a, r_7a, r_8a, r_9a], ARRAY[r_1b, r_2b, r_3b, r_4b, r_5b, r_6b, r_7b, r_8b, r_9b]),
       ('public.plan_h_bridge_retire(bigint,text,text,text)', m_retire_new,
        ARRAY[t_1a, t_2a, t_3a], ARRAY[t_1b, t_2b, t_3b]),
       ('public.plan_board_apply(jsonb,text,text)', m_apply_new, ARRAY[a_1a, a_2a], ARRAY[a_1b, a_2b]),
@@ -340,7 +376,7 @@ END;
   res := format('125 ran: column %s, helper %s, recut %s, retire %s, apply %s, read %s, triggers %s',
     CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'plan_notices' AND column_name = 'data') THEN 'yes' ELSE 'no' END,
     CASE WHEN to_regprocedure('public.plan_h_notice_with(text,text,text,text[],bigint,bigint,bigint,jsonb,text,text)') IS NOT NULL THEN 'yes' ELSE 'no' END,
-    CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_h_bridge_recut(bigint,text,text,text)'::regprocedure) WHEN '3dbf1da7ec37babc056ffe2047e73ef9' THEN '125' WHEN '53a6022f8f851641de134cdcf1462d55' THEN 'as before' ELSE 'OTHER' END,
+    CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_h_bridge_recut(bigint,text,text,text)'::regprocedure) WHEN '284dbc92f0c83ff669e44436ed379fea' THEN '125' WHEN '53a6022f8f851641de134cdcf1462d55' THEN 'as before' ELSE 'OTHER' END,
     CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_h_bridge_retire(bigint,text,text,text)'::regprocedure) WHEN 'a53c8fc0ce990a96fed0358329b8b02c' THEN '125' WHEN 'af362bc81559d49e570fdca5f7c86f2c' THEN 'as before' ELSE 'OTHER' END,
     CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_board_apply(jsonb,text,text)'::regprocedure) WHEN '1f186d1d980484d1dc90987d22dcb6e9' THEN '125' WHEN '02a08263138d3246b5c8bee3504de355' THEN 'as before' ELSE 'OTHER' END,
     CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_loads_read(date,text)'::regprocedure) WHEN 'd0a1749849d42ca43bf1514147949fed' THEN '125' WHEN 'f203ca03fb83b959091e587ad84cbc5b' THEN 'as before' ELSE 'OTHER' END,
