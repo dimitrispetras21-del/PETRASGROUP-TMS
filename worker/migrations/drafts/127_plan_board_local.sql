@@ -31,8 +31,8 @@
 --   schema_behind, each said on the page in Greek - nothing is written.
 -- ASCII only. ONE DO block = ONE statement: an error anywhere undoes all of it.
 --
--- WHAT IT CHANGES (SELECT 6/12: 126 not run yet - its texts below measured on the PGlite copy with 126 applied;
--- plan_local_loading, plan_rt_update, dl_local_day_sync equal in production and on the copy)
+-- WHAT IT CHANGES (SELECT 6/12 after 126 ran: the six texts 127 checks are, in production, the md5s of its constants -
+-- the same as on the PGlite copy with 126 applied)
 --   PART 1  plan_h_local_cancel(bigint,text,text): cancels one live loading, audited, with decision 33's warning;
 --           plan_h_board_local_off(bigint,text,text,text,text): cancels the loadings of a side (all, or only those
 --           whose stop went), with board_local_off; plan_h_board_local_set(bigint,text,boolean,text,text): "Local" on
