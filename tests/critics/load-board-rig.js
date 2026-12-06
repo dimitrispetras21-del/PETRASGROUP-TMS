@@ -39,14 +39,22 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
     + " if (p === '/plan/loads/apply') { if (window.__refuseApply) { const e = new Error('Δεν περιμένουν τόσες παλέτες για αυτό το σημείο — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε'); e.kind = 'refusal'; window.__refuseApply = false; throw e; }"
     + "   const nw = {}; Object.keys(o.body.set).forEach((k) => { const m = /^load:(\\w+):(\\w+)$/.exec(k), v = o.body.set[k]; if (!m) return; const L = window.__read.loads;"
     + "     let rt = m[1]; if (/^new/.test(rt)) { rt = window.__nextRt++; nw[k] = rt; } else rt = +rt; const i = L.findIndex((l) => l.rt_id === rt && l.side === m[2]);"
-    + "     if (v === null) { if (i >= 0) L.splice(i, 1); return; } const l = { rt_id: rt, side: m[2], day: v.day, local: v.local, truck: i >= 0 ? L[i].truck : null, driver: i >= 0 ? L[i].driver : null, lines: v.lines, other: 0 };"
+    // wave 4 (126): a line {free: 'x<k>', location_id} becomes a point of its own (unordered), answered in ids.free
+    + "     if (v === null) { if (i >= 0) L.splice(i, 1); return; } const lines = v.lines.map((x) => { if (x.free == null) return x; const id = window.__nextShip++; window.__free[x.free] = id;"
+    + "       window.__read.points.push({ shipment_id: id, unordered: true, side: m[2], place: (window.__places.find((q) => q.id === x.location_id) || {}).label, location_id: x.location_id, n: x.pallets, pallets: x.pallets, day: v.day, sent: true });"
+    + "       return { shipment_id: id, pallets: x.pallets, hour: x.hour }; });"
+    + "     const l = { rt_id: rt, side: m[2], day: v.day, local: v.local, truck: i >= 0 ? L[i].truck : null, driver: i >= 0 ? L[i].driver : null, lines: lines, other: 0 };"
     + "     if (i >= 0) L[i] = l; else L.push(l); }); window.__calls.push(['END', p]);"
     // an answer lost after the base kept the act (net_unknown: it may have been saved)
     + "   if (window.__lostApply) { window.__lostApply = false; const e = new Error('Χάθηκε η απάντηση'); e.kind = 'unknown'; e.maybeSaved = true; throw e; }"
-    + "   return { ok: true, ids: { new: nw, told_intl: window.__toldIntl || [] }, notice_ids: (window.__noticeIds || []).concat((window.__toldIntl || []).map((x) => x.id)) }; }"
+    + "   const fr = Object.assign({}, window.__free); window.__free = {};"
+    + "   return { ok: true, ids: { new: nw, free: fr, told_intl: window.__toldIntl || [] }, notice_ids: (window.__noticeIds || []).concat((window.__toldIntl || []).map((x) => x.id)) }; }"
     + " window.__calls.push(['END', p]); return { ok: true }; }"
     + " var PlanApi = { isDesigned: (e) => !!e && e.kind === 'refusal', slot: () => ({ id: 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16)) }) };"
-    + " window.__nextRt = 777;" });
+    + " window.__nextRt = 777; window.__nextShip = 9001; window.__free = {};"
+    // the catalogue (PlanIds) as the board reads it for a line typed without an order: synthetic places, the hub is 1
+    + " window.__places = [{ id: 1, label: 'VEROIA TEST' }, { id: 7, label: 'TRIKALA TEST' }, { id: 8, label: 'KOZANI TEST' }];"
+    + " var PlanIds = { load: async () => ({ ok: true }), hub: () => 1, list: () => window.__places.map((x) => Object.assign({ active: true }, x)), place: (id) => { const x = window.__places.find((q) => q.id === id); return x ? { id: x.id, name: x.label, legacy_id: 'rec' + x.id } : null; } };" });
   await page.addScriptTag({ path: path.join(ROOT, 'core/plain-ref.js') });      /* the order in plain words (app.html loads it before the board) */
   await page.addScriptTag({ path: path.join(ROOT, 'core/load-board.js') });
   await page.addScriptTag({ path: path.join(ROOT, 'tests/fixtures/load-board-scenarios.js') });
@@ -191,10 +199,23 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
   const refusedA = await page.evaluate(async () => { const B = WN5Loads.board, f = B.S.frames.find((x) => x.db === '501:ANODOS'); window.__refuseApply = true;
     B.setQty(f.id, f.items[0].ship, 2); await new Promise((r) => setTimeout(r, 300)); return { n: B.S.frames.find((x) => x.db === '501:ANODOS').items[0].n, alert: B.ui.alerts.join(' ') }; });
   ok(refusedA.n === 4 && /Δεν περιμένουν τόσες παλέτες/.test(refusedA.alert), 'a change the base refuses goes back and says the base\'s words');
-  // a line without an order (free) is not written before wave 4: it goes back and it is said; nothing reaches the base
+  // wave 4 (126): a line without an order that names no place of the catalogue cannot be made: it goes back, said; nothing reaches the base
   const free = await page.evaluate(async () => { const B = WN5Loads.board, n0 = window.__calls.length, a0 = B.ui.alerts.length; B.addFreeDay('2026-12-10', 'Trikala', 3);
     await new Promise((r) => setTimeout(r, 200)); return { posts: window.__calls.slice(n0).filter((c) => c[0] === 'POST').length, frames: B.S.frames.filter((x) => x.day === '2026-12-10').length, alert: B.ui.alerts.slice(a0).join(' ') }; });
-  ok(free.posts === 0 && free.frames === 0 && /χωρίς παραγγελία δεν γράφεται ακόμη/.test(free.alert), 'a free line goes back until wave 4, and says so: ' + JSON.stringify(free));
+  ok(free.posts === 0 && free.frames === 0 && /δεν έχει τοποθεσία του καταλόγου/.test(free.alert), 'a free line with no place of the catalogue goes back, and says so: ' + JSON.stringify(free));
+  // with its place: ONE apply that makes the point ({free, location_id}); the base's id comes back (ids.free) and the next change names it
+  const free2 = await page.evaluate(async () => { const B = WN5Loads.board, n0 = window.__calls.length; B.addFreeDay('2026-12-10', 'TRIKALA TEST', 3, 7);
+    await new Promise((r) => setTimeout(r, 400)); const f = B.S.frames.find((x) => x.day === '2026-12-10'), it = f && f.items[0];
+    B.setQty(f.id, it.key, 2); await new Promise((r) => setTimeout(r, 400));
+    const posts = window.__calls.slice(n0).filter((c) => c[0] === 'POST').map((c) => [c[2].expect, c[2].set]);
+    const g = B.S.frames.find((x) => x.day === '2026-12-10'), it2 = g && g.items[0];
+    return { posts: posts, key: it && it.key, same: !!it2 && it2.key === it.key && it2.free === 1, n: it2 && it2.n, fdb: it2 ? B.ui.fdb[it2.key] : null }; });
+  const fp = free2.posts, newSet = fp[0] && fp[0][1]['load:new1:ANODOS'];
+  ok(fp.length === 2 && newSet && JSON.stringify(newSet.lines) === JSON.stringify([{ free: free2.key, location_id: 7, pallets: 3, hour: null }])
+    && JSON.stringify(Object.values(fp[1][0])[0].lines) === JSON.stringify([{ shipment_id: 9001, pallets: 3, hour: null }])
+    && JSON.stringify(Object.values(fp[1][1])[0].lines) === JSON.stringify([{ shipment_id: 9001, pallets: 2, hour: null }])
+    && free2.same && free2.n === 2 && free2.fdb === 9001,
+    'a free line is written as a point of its own, then named by its id; a fresh read keeps its key: ' + JSON.stringify(free2));
   await page.screenshot({ path: path.join(OUT, 'built-6-real-read.png') });
   // ── wave 3 (125, owner 5/12 E6 / E7 / E8): what comes from the international side. The read brings a note on a point (E6: the pallets
   // changed and two left a load) and a deleted order that left a load (E8); the line's «!» says it in plain words, the strip says the deletion

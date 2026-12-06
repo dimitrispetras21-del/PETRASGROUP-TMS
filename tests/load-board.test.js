@@ -375,3 +375,37 @@ test('sync: pallets that left for a Weekly truck change the count, not «the ord
   const d3 = BASE(); d3.orders[0][3][0][4].tot = 12; d3.orders[0][3][0][1] = 6; lb.sync(d3);
   assert.equal(s11.n, 6); assert.equal(s11.was, 7, 'then the Weekly took some: the change he has not seen yet is still marked');
 });
+
+// 126 (wave 4): a line without an order that the base holds comes back as a free line, under the key it already had
+const FREE = () => { const d = BASE(); d.frames[0].items.push([901, 5, '07:30', { free: 'Trikala', loc: 7 }]); d.hours = { 'A|trikala': '07:30', 'K|larisa': '10:00' }; return d; };
+test('126: a line without an order comes back from the base as a free line, with its place, its id and its hour', () => {
+  const lb = based(FREE());
+  const f = lb.S.frames[0], it = f.items.find((x) => x.free);
+  assert.ok(it, 'free line drawn');
+  assert.equal(it.place, 'Trikala'); assert.equal(it.n, 5); assert.equal(it.loc, 7); assert.equal(it.h, '07:30');
+  assert.equal(lb.ui.fdb[it.key], 901, 'its point is known');
+  assert.match(it.key, /^x[0-9]+$/, 'a key the base accepts');
+  assert.deepEqual(lb.check(), []);
+  assert.equal(lb.loose().length, 1, '«Χωρίς παραγγελία» counts it');
+  assert.equal(lb.hint(f, it), '07:30', 'the base\'s last hour for the place');
+  assert.equal(lb.ui.hmem['K|larisa'], '10:00');
+});
+test('126: a fresh read keeps the key of a free line; a line the base no longer holds leaves', () => {
+  const lb = based(FREE());
+  const k0 = lb.S.frames[0].items.find((x) => x.free).key;
+  const d = FREE(); d.frames[0].items[1][1] = 3; lb.sync(d);
+  const it = lb.S.frames[0].items.find((x) => x.free);
+  assert.equal(it.key, k0, 'same key'); assert.equal(it.n, 3);
+  const d2 = BASE(); lb.sync(d2);
+  assert.equal(lb.S.frames[0].items.some((x) => x.free), false);
+});
+test('126: a typed free line carries its catalogue place (loc); a part moved to another load keeps it', () => {
+  const lb = based(BASE());
+  assert.ok(lb.addFreeDay('2026-12-09', 'Trikala', 6, 7));
+  const f = lb.S.frames.find((x) => x.day === '2026-12-09'), it = f.items[0];
+  assert.equal(it.loc, 7); assert.equal(lb.ui.fdb[it.key], undefined, 'not in the base yet');
+assert.ok(lb.moveItem(f.id, it.key, { frame: lb.S.frames[0].id }));
+  assert.equal(lb.S.frames[0].items.filter((x) => x.free).length, 1, 'moved whole into the other load');
+  assert.deepEqual(lb.check(), []);
+  lb.S.frames.forEach((g) => g.items.filter((x) => x.free).forEach((x) => assert.equal(x.loc, 7)));
+});
