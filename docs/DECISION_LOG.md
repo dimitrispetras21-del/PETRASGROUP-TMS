@@ -6648,3 +6648,6 @@ SELECT μετά την εκτέλεση: #525 και #528 στο RT-1240 (closed
 - Στη βάση δεν εκτελέστηκε τίποτα: η 127 είναι προσχέδιο.
 
 **Ποιος:** η σημασία, ο owner (6/12)· η μορφή, το session της 127, με έλεγχο του συντονιστή.
+
+**Ρόλοι του «Σε μακρινό», owner 6/12:** το κουμπί του ΤΟΠΙΚΑ μένει και στους 5 ρόλους (`loads-local`), όπως το «Ανάθεση». Το ξετίκ στον πίνακα φορτίων μένει owner + dispatcher (`loads-apply`). Ρωτήθηκε ο owner πριν από το merge του #392· καμία αλλαγή κώδικα.
+**Εκτέλεση 6/12 βράδυ:** 127 dry run «EVERYTHING UNDONE» (όλα yes / 127, triggers 68) → εκτέλεση → verify 9/9 true με SELECT· Worker 012cc144 (deploy owner από `main` 0a58391b), φρουρός στη λήψη CF `GUARD OK (56 markers … llocal=1)`, secrets και bindings στη θέση τους, `POST /plan/loads/local` 401 χωρίς token. Επαναφορά: `wrangler rollback cc4a38bc` → φρουρός με `--llocal 0`· η 127 μένει.
