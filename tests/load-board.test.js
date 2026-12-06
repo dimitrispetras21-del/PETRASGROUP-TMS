@@ -60,11 +60,23 @@ test('hours: only what hourOf reads is written', () => {
   for (const [v, want] of [['8', '08:00'], ['830', '08:30'], ['8.30', '08:30'], ['6-9', '06:00–09:00'], ['', ''], ['x', null], ['25', null], ['8:99', null], ['8-9-10', null]]) assert.equal(LoadBoard.hourOf(v), want, v);
 });
 
-test('a truck from the Weekly and a deleted order never change his own work', () => {
+// E8 (owner 5/12): an order deleted on the international side leaves his loads by itself; nothing else of his work moves.
+// What his loads should hold once order o is gone: every frame as it was, without o's lines (an emptied frame without a truck goes)
+function withoutOrder(lb, o) { const dead = new Set(o.ships.map((s) => s.id));
+  return JSON.stringify(lb.S.frames.map((f) => ({ id: f.id, day: f.day, truck: f.truck, items: f.items.filter((it) => it.free || !dead.has(it.ship)) }))
+    .filter((f) => f.items.length || f.truck)); }
+const framesNow = (lb) => JSON.stringify(lb.S.frames.map((f) => ({ id: f.id, day: f.day, truck: f.truck, items: f.items })));
+
+test('a truck from the Weekly never changes his own work; a deleted order takes only its own lines out of his loads (E8)', () => {
   const { lb, land } = board('A');
   const id = ships(lb)[0].s.id; lb.put([id], { day: lb.S.orders[0].day }); land();
   const fid = lb.extTruck(null, TRUCKS[0]); assert.ok(fid); assert.deepEqual(lb.frame(fid).truck, TRUCKS[0]);
   const m = lb.mine(); lb.extDelete(lb.S.orders[1].id); assert.ok(same(m, lb.mine()));
+  const o0 = lb.S.orders[0], want = withoutOrder(lb, o0), n = lb.placed(id);
+  lb.extDelete(o0.id);
+  assert.strictEqual(framesNow(lb), want);
+  assert.strictEqual(lb.placed(id), 0);
+  assert.ok(lb.ui.alerts.at(-1).includes(LoadBoard.pals(n) === '1 παλέτα' ? 'Μία παλέτα της βγήκε' : LoadBoard.pals(n) + ' της βγήκαν'), lb.ui.alerts.at(-1));
 });
 
 // ── the seeded random driver ─────────────────────────────────────────────────────────────────────────────────────────
@@ -123,7 +135,7 @@ function run(seed, STEPS) {
       if (n !== x.s.n) { out.was[x.s.id] = out.was[x.s.id] || x.s.n; out.n[x.s.id] = n; if (n === out.was[x.s.id]) out.was[x.s.id] = 0; } lb.extChange(d, x.s.id); }
     else if (p < 96 && S().frames.length) { const f = one(S().frames); op = 'truck'; fresh = false; const id = lb.extTruck(f.id, TRUCKS[tc++ % TRUCKS.length]); if (id) out.truck[id] = 1; }
     else if (p < 97) { op = 'arrive'; fresh = false; const id = lb.extArrive(); if (id) { out.order[id] = 1; lb.order(id).ships.forEach((s) => { out.n[s.id] = s.n; out.was[s.id] = 0; }); } }
-    else if (p < 97.3) { const o = one(S().orders.filter((o) => !o.del)); if (o) { op = 'delete'; fresh = false; const m = lb.mine(); lb.extDelete(o.id); out.del[o.id] = 1; if (!same(m, lb.mine())) err = 'step ' + step + ': an outside delete changed his work'; } }
+    else if (p < 97.3) { const o = one(S().orders.filter((o) => !o.del)); if (o) { op = 'delete'; fresh = false; const m = lb.mine(); const want = withoutOrder(lb, o); lb.extDelete(o.id); out.del[o.id] = 1; if (lb.ui.ext.length) { if (!same(m, lb.mine())) err = 'step ' + step + ': an outside delete moved under his hand'; } else if (framesNow(lb) !== want) err = 'step ' + step + ': an outside delete changed more than its own lines'; } }
     else if (p < 98) { op = 'tomorrow'; fresh = false; lb.ui.today = LoadBoard.dAdd(lb.ui.today, 1); }
     else { op = 'fail'; fresh = false; fail(); }
     if (!op) continue;
@@ -200,6 +212,105 @@ test('sync: an order that left the read goes when nothing of it is in a load; wi
   lb.sync(d2);
   assert.ok(o1.del, 'then the next read marks it');
   assert.equal(lb.ui.alerts.length, 1);
+});
+
+test('sync, E8 (125): an order the base took out of its loads simply goes - no line left behind, no «μένουν» (its notice says it)', () => {
+  const lb = based();
+  const d = BASE(); d.orders.splice(0, 1); d.frames[0].items = [];
+  d.left = [{ id: 7, text: 'Σβήστηκε στα διεθνή: ΤΕΣΤ, Λάρισα · Τρί 8/12 (-1001). 4 παλέτες της βγήκαν από φορτίο.' }];
+  lb.sync(d);
+  assert.ok(!lb.S.orders.some((o) => o.full === 'ORD-1001'), 'the order is gone');
+  assert.equal(lb.S.frames.length, 1, 'the load keeps its truck');
+  assert.deepEqual(lb.S.frames[0].items, []);
+  assert.equal(lb.ui.alerts.length, 0);
+  assert.deepEqual(lb.ui.left.map((x) => x.id), [7]);
+  assert.deepEqual(lb.check(), []);
+});
+
+test('sync, E8: a point the base took out of a load while its order stays goes at once - no waiting line of pallets that no longer exist', () => {
+  const lb = based();
+  const d = BASE(); d.orders[0][3].splice(0, 1); d.frames[0].items = [];
+  lb.sync(d);
+  assert.ok(!lb.byDb(11), 'the point is gone');
+  assert.ok(lb.byDb(12), 'the order\'s other point stays');
+  assert.deepEqual(lb.S.frames[0].items, []);
+  assert.equal(lb.ui.alerts.length, 0);
+  assert.deepEqual(lb.check(), []);
+});
+
+test('sync, E8: an order that left the read while a write of his holds a line of it waits for that write - not marked, no «μένουν»', () => {
+  const q = [];
+  const lb = based(BASE(), { write(p, done) { q.push(done); } });
+  const s12 = lb.byDb(12), o1 = lb.find(s12.id).o;
+  assert.ok(lb.put([s12.id], { day: '2026-12-07' }));
+  assert.equal(q.length, 1, 'his write is on its way');
+  const d = BASE(); d.orders.splice(0, 1); d.frames[0].items = [];
+  lb.sync(d);
+  assert.ok(lb.S.orders.includes(o1), 'its answer decides');
+  assert.ok(!o1.del, 'not marked as a deletion');
+  assert.equal(lb.ui.alerts.length, 0);
+  assert.ok(lb.placed(s12.id) > 0, 'his line stays as he made it');
+});
+
+test('notes (125): a note on a line that is away («Περασμένα» closed) asks, like a change he has not seen', () => {
+  const d = BASE(); d.today = '2026-12-09';
+  d.notes = { 11: [{ id: 5, kind: 'vs_pallets_changed', data: { from: 10, to: 8, on_loads: 0 } }] };
+  const lb = based(d);
+  assert.equal(lb.showF(lb.S.frames[0]), false, 'the load of 7/12 is away');
+  assert.equal(lb.awayAsks('A'), true);
+  lb.markRead([5]);
+  assert.equal(lb.awayAsks('A'), false);
+});
+
+test('notes (125): by point, they bring a hidden line back; «Το είδα» takes them off and a read that still has them does not bring them back', () => {
+  const lb = based();
+  const d = BASE(); d.notes = { 21: [{ id: 5, kind: 'vs_pallets_changed', data: { from: 10, to: 8, on_loads: 0 } }] }; d.left = [{ id: 6, text: 'x' }];
+  lb.sync(d);
+  const s21 = lb.byDb(21);
+  assert.deepEqual(lb.notesOf(s21).map((n) => n.id), [5]);
+  assert.equal(lb.showS(lb.find(s21.id).o, s21), true);
+  lb.markRead([5, 6]);
+  assert.deepEqual(lb.notesOf(s21), []); assert.deepEqual(lb.ui.left, []);
+  lb.sync(d);
+  assert.deepEqual(lb.notesOf(s21), [], 'marked here, not yet read back: stays off');
+  lb.unread([5]); lb.sync(d);
+  assert.deepEqual(lb.notesOf(s21).map((n) => n.id), [5], 'not marked in the base: it comes back');
+});
+
+test('noteSay / leftSay: plain words from the notice\'s data, never a code, never a claim the base did not make', () => {
+  const say = LoadBoard.noteSay;
+  assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 10, to: 8, on_loads: 0 } }), 'Τα διεθνή άλλαξαν τις παλέτες από 10 σε 8. Κανένα φορτίο δεν άλλαξε.');
+  assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 8, to: 4, on_loads: 1 } }), 'Τα διεθνή άλλαξαν τις παλέτες από 8 σε 4. Μία βγήκε από φορτίο.');
+  assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 8, to: 4, on_loads: 3 } }), 'Τα διεθνή άλλαξαν τις παλέτες από 8 σε 4. 3 βγήκαν από φορτίο.');
+  assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 10, to: 13 } }), 'Τα διεθνή άλλαξαν τις παλέτες από 10 σε 13. Οι 3 παραπάνω περιμένουν.');
+  assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 10, to: 11, on_loads: 0, struck: 0 } }), 'Τα διεθνή άλλαξαν τις παλέτες από 10 σε 11. Η μία παραπάνω περιμένει.');
+  // nothing waited: the base put them on the truck (on_loads < 0)
+  assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 10, to: 12, on_loads: -2 } }), 'Τα διεθνή άλλαξαν τις παλέτες από 10 σε 12. Οι 2 παραπάνω μπήκαν σε φορτίο.');
+  assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 10, to: 11, on_loads: -1 } }), 'Τα διεθνή άλλαξαν τις παλέτες από 10 σε 11. Η μία παραπάνω μπήκε σε φορτίο.');
+  // a struck piece the base could not split
+  assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 10, to: 12, on_loads: 0, struck: 2 } }), 'Τα διεθνή άλλαξαν τις παλέτες από 10 σε 12. Οι 2 παραπάνω σημειώθηκαν κι αυτές «δεν υπάρχουν».');
+  // coordinator 6/12 (a): which truck and by how much, the truck as the sheet names it; a board load with no truck yet is «φορτίο» and its day
+  // without PlainRef (this test) the board's own short day («Πεμ»); in the app PlainRef's («Πέμ»), below
+  const T = { rt_id: 7, from: 23, to: 20, plate: 'ΚΖΗ-1234', day: '2026-12-10' };
+  assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 26, to: 23, on_loads: 3, trucks: [T] } }),
+    'Τα διεθνή άλλαξαν τις παλέτες από 26 σε 23. 3 βγήκαν από φορτίο: ΚΖΗ-1234 · Πεμ 10/12: 23 → 20.');
+  assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 10, to: 12, on_loads: -2, trucks: [{ rt_id: 8, from: 10, to: 12, partner: 'ΣΥΝΕΡΓΑΤΗΣ', partner_plates: 'ΧΧΧ-1', day: '2026-12-11' }] } }),
+    'Τα διεθνή άλλαξαν τις παλέτες από 10 σε 12. Οι 2 παραπάνω μπήκαν σε φορτίο: ΧΧΧ-1 · Παρ 11/12: 10 → 12.');
+  assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 8, to: 4, on_loads: 4, trucks: [{ rt_id: 9, from: 3, to: 0, day: '2026-12-10' }, T] } }),
+    'Τα διεθνή άλλαξαν τις παλέτες από 8 σε 4. 4 βγήκαν από φορτίο: φορτίο Πεμ 10/12: 3 → 0; ΚΖΗ-1234 · Πεμ 10/12: 23 → 20.');
+  // the same words through PlainRef in the browser (the only maker of a trip's name, CLAUDE.md)
+  globalThis.PlainRef = require('../core/plain-ref.js');
+  try { assert.equal(say({ kind: 'vs_pallets_changed', data: { from: 26, to: 23, on_loads: 3, trucks: [T] } }),
+    'Τα διεθνή άλλαξαν τις παλέτες από 26 σε 23. 3 βγήκαν από φορτίο: ΚΖΗ-1234 · Πέμ 10/12: 23 → 20.'); } finally { delete globalThis.PlainRef; }
+  assert.equal(say({ kind: 'vs_pallets_changed', data: null }), 'Τα διεθνή άλλαξαν τις παλέτες.');
+  assert.equal(say({ kind: 'vs_day_moved_kept' }), 'Τα διεθνή άλλαξαν την ημέρα.');
+  assert.equal(say({ kind: 'vs_place_changed' }), 'Τα διεθνή άλλαξαν τον τόπο.');
+  assert.equal(say({ kind: 'legacy_nl_replaced' }), 'Τα διεθνή άλλαξαν την παραγγελία.');
+  assert.equal(LoadBoard.leftSay(6, 1, 'ΤΕΣΤ, Λάρισα · Τρί 8/12 (-7101)', 'deleted'), 'Σβήστηκε στα διεθνή: ΤΕΣΤ, Λάρισα · Τρί 8/12 (-7101). 6 παλέτες της βγήκαν από φορτίο.');
+  assert.equal(LoadBoard.leftSay(1, 2, 'Χ', 'deleted'), 'Σβήστηκε στα διεθνή: Χ. Μία παλέτα της βγήκε από 2 φορτία.');
+  // switch off, 0 pallets, the stop moved to another order: never «σβήστηκε»
+  assert.equal(LoadBoard.leftSay(5, 1, 'Χ', 'left'), 'Άλλαξε στα διεθνή και βγήκε από τα εθνικά: Χ. 5 παλέτες της βγήκαν από φορτίο.');
+  assert.equal(LoadBoard.leftSay(0, 0, ''), 'Άλλαξε στα διεθνή και βγήκε από τα εθνικά: μια παραγγελία.');
 });
 
 test('sync waits while he carries or types, and never overwrites a fact a write of his still carries', () => {

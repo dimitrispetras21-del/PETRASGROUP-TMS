@@ -282,21 +282,31 @@ const SIDE = { ANODOS: 'A', KATHODOS: 'K' };
 // (the base sends all of an order's points together). A point's count is all of it that is not on a real trip yet:
 // what waits, what he struck out (gone) and what sits on board loads.
 function toData(ans) {
-  const by = {}, rows = [];
+  const by = {}, rows = [], notes = {};
   (ans.points || []).forEach(function (p) {
     const kind = SIDE[p.side]; if (!kind || !(p.n >= 1)) return;
     const key = kind + ':' + (p.order_id != null ? 'o' + p.order_id : 'n' + p.nat_order_id);
     let r = by[key];
     // name: the order in plain words for what the board says about it (CLAUDE.md, messages without codes), never its reference
-    if (!r) { r = by[key] = [kind, p.reference || p.client || '', p.day || ans.from, [], true, { key: key, order_id: p.order_id, nat_order_id: p.nat_order_id, client: p.client || '', places: [] }]; rows.push(r); }
+    if (!r) { r = by[key] = [kind, p.reference || p.client || '', p.day || ans.from, [], true, { key: key, order_id: p.order_id, nat_order_id: p.nat_order_id, client: p.client || '', ref: p.reference || '', places: [] }]; rows.push(r); }
     if (p.day && p.day < r[2]) r[2] = p.day;
     if (p.sent) r[4] = false;
     if (p.place && r[5].places.indexOf(p.place) < 0) r[5].places.push(p.place);
     // tot = the point's own pallets: when only n moves (pallets went on a Weekly truck) the order did not change
     r[3].push([p.place || '', p.n, '', '', { db: p.shipment_id, gone: p.not_there || 0, tot: p.pallets }]);
+    // 125 (E6): what the international desk changed in this point and nobody here has marked yet, for its line's «!». A point all of whose
+    // pallets are on Weekly trucks (n < 1, skipped above) is not on the board: its notices are the Weekly's (its notices strip)
+    if (Array.isArray(p.notes) && p.notes.length) notes[p.shipment_id] = p.notes;
   });
+  // E10 (owner 5/12): the order in plain words with the end of its reference last, «… · Δευ 7/12 (-7101)»
+  const ref4 = function (x) { return String(x || '').slice(-4); };
   rows.forEach(function (r) { const m = r[5], pr = typeof PlainRef !== 'undefined' ? PlainRef : null, pl = m.places.join(', ');
-    m.name = pr ? pr.order(r[0] === 'A' ? { client: m.client, from: pl, day: r[2] } : { client: m.client, to: pl, day: r[2] }) : (m.client || pl); delete m.places; });
+    m.name = pr ? pr.order(r[0] === 'A' ? { client: m.client, from: pl, day: r[2], ref: ref4(m.ref) } : { client: m.client, to: pl, day: r[2], ref: ref4(m.ref) }) : (m.client || pl); delete m.places; });
+  // 125 (E8): a point that left the national side (deleted, or changed so that it no longer goes through the hub) while it was in a load: the
+  // base took its pallets out and it is no longer a point; its notice is said once, until marked
+  const left = (ans.notices || []).map(function (n) { const d = n.data || {}, pr = typeof PlainRef !== 'undefined' ? PlainRef : null, ls = Array.isArray(d.loads) ? d.loads : [];
+    const name = pr ? pr.order(d.side === 'ANODOS' ? { client: d.client, from: d.place, day: d.day, ref: ref4(d.reference) } : { client: d.client, to: d.place, day: d.day, ref: ref4(d.reference) }) : (d.client || '');
+    return { id: n.id, text: LoadBoard.leftSay(ls.reduce(function (t, x) { return t + (+x.pallets || 0); }, 0), ls.length, name, d.why) }; });
   // what a board load carries of the other side is not drawn (a line of one side cannot sit in a load of the other); never hidden in silence
   const other = (ans.loads || []).reduce(function (t, l) { return t + (l.other || 0); }, 0),
         otherLoads = (ans.loads || []).filter(function (l) { return l.other > 0; }).length;
@@ -306,7 +316,7 @@ function toData(ans) {
     return { key: l.rt_id + ':' + l.side, kind: SIDE[l.side], day: l.day, local: !!l.local, truck: truck,
       items: (l.lines || []).map(function (x) { return [x.shipment_id, x.pallets, x.hour || '']; }) };
   });
-  return { kind: 'A', today: ans.today || todayIso(), orders: rows, frames: frames, other: other, otherLoads: otherLoads };
+  return { kind: 'A', today: ans.today || todayIso(), orders: rows, frames: frames, other: other, otherLoads: otherLoads, notes: notes, left: left };
 }
 async function readBase() {
   const from = fromDay();
@@ -322,6 +332,8 @@ async function readBase() {
 let writing = Promise.resolve();
 const SIDE_OF = { A: 'ANODOS', K: 'KATHODOS' };
 const NOT_FIRST = 'Το φορτίο δεν γράφτηκε πρώτο, άρα ούτε αυτή η αλλαγή του.';
+const INTL_TOLD = 'Ενημερώθηκε ο υπεύθυνος διεθνών για όσες δεν υπάρχουν. Την παραγγελία τη διορθώνει εκείνος.';
+const INTL_FOUND = 'Ενημερώθηκε ο υπεύθυνος διεθνών ότι βρέθηκαν τελικά.';
 // an act the sheet cannot send at all (a bug, not a rule): never the free-line words, which would name the wrong cause
 const NOT_HERE = 'Αυτή η κίνηση δεν γράφεται από τον πίνακα. Πες το στον Δημήτρη.';
 // a new load whose answer was lost: it goes back on the screen (with every act built on it) and the read that follows
@@ -397,6 +409,11 @@ function writeBase(p, done) {
     try {
       // one id per act (PlanApi.slot: crypto.randomUUID, or a loud client_no_uuid), the same on a re-send after login (F36)
       const ans = await planFetch('POST', '/plan/loads/apply', { body: body, requestId: PlanApi.slot().id });
+      // E7 (owner 5/12): «δεν υπάρχουν» on a point of an international order went to its dispatcher as a notice; he corrects the order.
+      // ids.told_intl (125, [{id, gone}]) holds only those: notice_ids also carries the act's other notices (a load's new day). gone false =
+      // the notice that cancels («υπάρχουν τελικά», or a step back of a strike), said as what it is
+      const told = (ans && ans.ids && Array.isArray(ans.ids.told_intl)) ? ans.ids.told_intl : [];
+      if (told.length) { const still = told.some(function (x) { return x && x.gone; }); E.external(function () { E.ui.alerts.push(still ? INTL_TOLD : INTL_FOUND); }); }
       const nw = (ans && ans.ids && ans.ids.new) || {};
       Object.keys(made).forEach(function (key) {
         if (nw[key] == null || seen.ui !== my) return;
@@ -489,6 +506,10 @@ function mount() {
   /* ================= drawing ================= */
   function vars(o) { return '--c:' + PAL[o.col]; }
   function bang(t, ack) { return '<em class="nt"' + (ack ? ' data-ack="' + ack + '"' : '') + ' data-tip="' + esc(t) + '" title="" role="img" aria-label="' + esc(t) + '">!</em>'; }
+  /* 125 (E6): what the international desk changed in this point, in plain words, until he marks it seen (it is then marked in the base); the order
+     named once, through PlainRef with the end of its reference last (E10, coordinator 6/12 (a)) */
+  function noteBang(o, s) { var ns = E.notesOf(s); if (!ns.length) return ''; var nm = o && o.db && o.db.name; var t = (nm ? nm + '. ' : '') + ns.map(function (n) { return LoadBoard.noteSay(n); }).join(' ') + ' Κλικ: το είδα.';
+    return '<em class="nt" data-notes="' + s.id + '" data-tip="' + esc(t) + '" title="" role="img" aria-label="' + esc(t) + '">!</em>'; }
   /* a line on the left. The number is what still waits: «26» all of it, «10/15» part of it, and when nothing waits the line is faint and says what was loaded
      (with what the order said struck out, if he marked that some of it does not exist). An order that changed under him carries the «!» until he has dealt with it */
   function rowL(o, s) { var g = goneOf(s), r = rest(s.id), done = r === 0, over = r < 0, late = r > 0 && o.day < E.ui.today, part = !done && r !== s.n, p = placed(s.id);
@@ -497,7 +518,7 @@ function mount() {
     return '<div class="row' + (done ? ' done' : '') + (over ? ' over' : '') + (E.ui.sel[s.id] ? ' sel' : '') + (E.ui.cur === s.id ? ' cur' : '') + (done && E.V.prevDone[s.id] === false && !E.V.quiet ? ' just' : '')
       + '" style="' + vars(o) + '" data-ship="' + s.id + '" title="' + esc(tip) + '">'
       + '<span class="pl"><span class="nm">' + esc(s.place) + '</span>' + (s.from ? '<small>από ' + esc(s.from) + '</small>' : '') + '</span>'
-      + (s.was && E.ui.ack[s.id] !== s.n ? bang('Η παραγγελία άλλαξε: έλεγε ' + (E.ui.ack[s.id] != null ? E.ui.ack[s.id] : s.was) + ', τώρα λέει ' + s.n + '.' + (over ? ' Τα φορτία έχουν ' + (-r) + ' παραπάνω.' : '') + (g ? ' ' + g + ' δεν υπάρχουν.' : '') + ' Κλικ: το είδα.', s.id) : '')
+      + (E.notesOf(s).length ? noteBang(o, s) : s.was && E.ui.ack[s.id] !== s.n ? bang('Η παραγγελία άλλαξε: έλεγε ' + (E.ui.ack[s.id] != null ? E.ui.ack[s.id] : s.was) + ', τώρα λέει ' + s.n + '.' + (over ? ' Τα φορτία έχουν ' + (-r) + ' παραπάνω.' : '') + (g ? ' ' + g + ' δεν υπάρχουν.' : '') + ' Κλικ: το είδα.', s.id) : '')
       + '<span class="n"><b>' + (done ? s.n - g : over ? '−' + (-r) : r) + '</b><small>' + (done ? (g ? '<s>' + s.n + '</s>' : '') : part ? '/' + s.n : '') + '</small></span>'
       + (r > 0 ? '<span class="x" data-x="1" title="Δεν υπάρχουν">⊘</span>' : s.gone ? '<span class="x" data-x="1" data-un="1" title="Υπάρχουν τελικά">↺</span>' : '') + '</div>'; }
   /* the hour of a stop: there when he wrote one; otherwise a small clock that shows only while the pointer is on the line, and takes no room in it */
@@ -512,7 +533,7 @@ function mount() {
     return '<div class="row' + (r < 0 ? ' over' : '') + (E.V.fresh1[f.id + '|' + s.id] && !E.V.quiet ? ' in' : '') + '" style="' + vars(o) + '" data-ship="' + s.id + '" data-frame="' + f.id + '" title="' + esc(tip) + '">'
       + '<i class="mk"></i><span class="pl"><span class="nm">' + esc(s.place) + '</span>' + hourIn(f, it) + (s.from ? '<small>από ' + esc(s.from) + '</small>' : '')
       + '</span>' + hourOut(f, it)
-      + (early ? bang('Φτάνει στον κόμβο ' + dLong(s.arr) + ', μετά από αυτό το φορτίο.') : r < 0 ? bang('Η παραγγελία λέει τώρα ' + s.n + ': τα φορτία έχουν ' + (-r) + ' παραπάνω.') : '')
+      + (E.notesOf(s).length ? noteBang(o, s) : early ? bang('Φτάνει στον κόμβο ' + dLong(s.arr) + ', μετά από αυτό το φορτίο.') : r < 0 ? bang('Η παραγγελία λέει τώρα ' + s.n + ': τα φορτία έχουν ' + (-r) + ' παραπάνω.') : '')
       + '<span class="rf">-' + esc(o.ref) + '</span><span class="n"><b>' + it.n + '</b></span><span class="x" data-x="1" title="Πίσω">×</span></div>'; }
   function freeHTML(it, f) { var c = cands(f.id, it.key)[0], near = c && !c.same ? ' Αριστερά περιμένει το -' + c.o.ref + ' για το ίδιο σημείο.' : '';
     return '<div class="row free" data-ship="' + it.key + '" data-frame="' + f.id + '" title="' + esc(it.place + ' · ' + pals(it.n) + ' · χωρίς παραγγελία ακόμη') + '"><i class="mk"></i><span class="pl"><span class="nm">' + esc(it.place) + '</span>' + hourIn(f, it) + '</span>' + hourOut(f, it) + bang('Χωρίς παραγγελία ακόμη.' + near + ' Κλικ: δέσε τη με παραγγελία, ή κάνε τη παραγγελία.') + '<span class="rf" title="" data-tip="Δέσε τη με παραγγελία, ή κάνε τη παραγγελία.">—</span><span class="n"><b>' + it.n + '</b></span><span class="x" data-x="1" title="Σβήσιμο">×</span></div>'; }
@@ -576,7 +597,7 @@ function mount() {
     $('#right').innerHTML = rh + '</div>'; E.V.fresh1 = {}; E.V.quiet = false;
     $('#left').scrollTop = keepL; $('#right').scrollTop = keepR;
     var hid = E.ui.allAlerts || E.ui.alerts.length <= 2 ? 0 : E.ui.alerts.length - 2; if (E.ui.alerts.length <= 2) E.ui.allAlerts = false;      /* at most two notices stand on the board; the older ones wait behind one line and none is thrown away */
-    $('#msg').innerHTML = (hid ? '<div class="msg" role="alert"><i></i><span>Και ' + hid + ' ακόμη</span><button data-allalerts="1" style="width:auto;padding:0 8px;font-size:12.5px">Όλες</button></div>' : '')
+    $('#msg').innerHTML = E.ui.left.map(function (x) { return '<div class="msg" role="alert"><i></i><span>' + esc(x.text) + '</span><button data-leftread="' + esc(String(x.id)) + '" style="width:auto;padding:0 8px;font-size:12.5px">Το είδα</button></div>'; }).join('') + (hid ? '<div class="msg" role="alert"><i></i><span>Και ' + hid + ' ακόμη</span><button data-allalerts="1" style="width:auto;padding:0 8px;font-size:12.5px">Όλες</button></div>' : '')
       + E.ui.alerts.map(function (a, i) { return i < hid ? '' : '<div class="msg" role="alert"><i></i><span>' + esc(a) + '</span><button data-msgx="' + i + '" aria-label="Κλείσιμο">×</button></div>'; }).join('')
       + (E.ui.msg ? '<div class="msg" role="' + (E.ui.info ? 'status' : 'alert') + '">' + (E.ui.info ? '' : '<i></i>') + '<span>' + esc(E.ui.msg) + '</span><button data-msgx="i" aria-label="Κλείσιμο">×</button></div>' : '');
     status(); if (carry) relift(); if (kb) markKb(); }
@@ -595,7 +616,7 @@ function mount() {
     if ((E.ui.locOpen || E.ui.noOpen) && !t.closest('.lwrap')) { E.ui.locOpen = E.ui.noOpen = false; $$('.lpop').forEach(function (x) { x.remove(); }); $$('[data-locals],[data-noord]').forEach(function (x) { x.classList.remove('on'); }); }      /* the list closes when he presses anywhere else (taken away by hand: a redraw here would eat his press) */
     if (t.closest('.nin,.hin,.addin')) return;
     if (edit) { edit.end(); t = SR.elementFromPoint(e.clientX, e.clientY) || t;      /* a number he left open is settled first (written if it is a number, said if not); only then does the new gesture start, on what is now under the pointer */
-      var ctl = t.closest('button,[data-x],[data-send],[data-unsend],[data-add],[data-slot],[data-ack],.row.free .rf,.row.free .nt'); if (ctl) { synth = true; ctl.click(); return; }
+      var ctl = t.closest('button,[data-x],[data-send],[data-unsend],[data-add],[data-slot],[data-ack],[data-notes],.row.free .rf,.row.free .nt'); if (ctl) { synth = true; ctl.click(); return; }
       var sl = t.closest('select'); if (sl) { sl.focus(); try { sl.showPicker(); } catch (x) {} return; } }      /* the calendar he pressed was redrawn too: it is opened for him */      /* the board was redrawn under his finger, so the browser would drop this click: the control he pressed is pressed for him */
     if (kb) { kb = null; render(); t = SR.elementFromPoint(e.clientX, e.clientY) || t; }
     if (t.closest('.nt') || t.closest('.row.free .rf') || t.closest('[data-x]') || t.closest('select') || t.closest('input') || t.closest('button') || t.closest('[data-add]') || t.closest('[data-unsend]') || t.closest('[data-send]')) return;
@@ -750,6 +771,8 @@ function mount() {
     if (t.closest('[data-out]')) { E.ui.outOpen = !E.ui.outOpen; render(); return; }
     var sd = t.closest('[data-send]'); if (sd) { send(sd.dataset.send); return; }
     var us = t.closest('[data-unsend]'); if (us) { unsend(us.dataset.unsend); return; }
+    var nr = t.closest('[data-notes]'); if (nr) { var qn = find(nr.dataset.notes); if (qn) { E.ui.ack[qn.s.id] = qn.s.n; readNotes(E.notesOf(qn.s).map(function (n) { return n.id; })); } return; }
+    var lr = t.closest('[data-leftread]'); if (lr) { readNotes([+lr.dataset.leftread]); return; }
     var ak = t.closest('[data-ack]'); if (ak) { var qa = find(ak.dataset.ack); if (qa) { E.ui.ack[qa.s.id] = qa.s.n; render(); } return; }
     if (t.closest('[data-past]')) { E.ui.past = !E.ui.past; E.ui.kept = {}; E.ui.stk = {}; render(); return; }      /* closing the door = he is done correcting: everything that was carried out is away again */
     if (t.closest('[data-locals]')) { E.ui.locOpen = !E.ui.locOpen; E.ui.noOpen = false; render(); return; }
@@ -799,6 +822,14 @@ function mount() {
   host.addEventListener('keydown', onKeyIn);
   window.addEventListener('keydown', onKeyOut, true);
   // closing from outside (the Weekly) never writes what he was still typing: it is dropped, as Esc drops it
+  /* «Το είδα» on a notice (125): it leaves the board at once and is marked in the base, one POST per notice (as the Weekly's «Σημείωσα»). One that
+     is not marked comes back, and the board says why (principle 1) */
+  function readNotes(ids) { ids = ids.filter(function (id) { return id != null && !isNaN(id); }); if (!ids.length) { render(); return; }
+    E.markRead(ids); render();
+    (async function () { for (var i = 0; i < ids.length; i++) {
+      try { await planFetch('POST', '/plan/notices/' + Number(ids[i]) + '/read', { body: {} }); }
+      catch (err) { var back = ids.slice(i); E.unread(back); E.external(function () { E.ui.alerts.push('Η ειδοποίηση δεν σημειώθηκε ως διαβασμένη' + (err && err.message ? ': ' + err.message : '.') + ' Ξαναφαίνεται.'); });
+        reread(); return; } } })(); }
   function close() { cancelCarry(); closeLk(); if (edit) { edit.cancel(); edit = null; } kb = null; E.S.open = false; render(); }
   return { E: E, render: render, close: close };
 }

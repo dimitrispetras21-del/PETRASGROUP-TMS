@@ -47,6 +47,13 @@ test('order: client, route, day — each part optional, never a code', () => {
   assert.strictEqual(P.order(null), '');
 });
 
+test('order ref (E10, owner 5/12): the end of the reference last, in brackets; never alone', () => {
+  assert.strictEqual(P.order({ client: 'ΦΑΓΕ', from: 'Βέροια', to: 'Μόναχο', day: '2026-11-02', ref: '7101' }), 'ΦΑΓΕ, Βέροια → Μόναχο · Δευ 2/11 (-7101)');
+  assert.strictEqual(P.order({ client: 'ΦΑΓΕ', ref: '-7101' }), 'ΦΑΓΕ (-7101)');
+  assert.strictEqual(P.order({ ref: '7101' }), '');
+  assert.strictEqual(P.order({ client: 'ΦΑΓΕ', ref: '' }), 'ΦΑΓΕ');
+});
+
 test('trip: plate · driver · day; partner by name; a span only across days', () => {
   assert.strictEqual(P.trip({ plate: 'ΚΖΗ-1234', driver: 'Σαρίδης Γεώργιος', day: '2026-11-02' }), 'ΚΖΗ-1234 · Σαρίδης Γ. · Δευ 2/11');
   assert.strictEqual(P.trip({ plate: 'ΚΖΗ-1234', driver: 'Σαρίδης', day: '2026-11-02', dayEnd: '2026-11-07' }), 'ΚΖΗ-1234 · Σαρίδης · 2/11–7/11');

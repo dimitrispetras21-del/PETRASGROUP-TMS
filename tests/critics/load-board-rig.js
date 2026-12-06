@@ -43,10 +43,11 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
     + "     if (i >= 0) L[i] = l; else L.push(l); }); window.__calls.push(['END', p]);"
     // an answer lost after the base kept the act (net_unknown: it may have been saved)
     + "   if (window.__lostApply) { window.__lostApply = false; const e = new Error('Χάθηκε η απάντηση'); e.kind = 'unknown'; e.maybeSaved = true; throw e; }"
-    + "   return { ok: true, ids: { new: nw } }; }"
+    + "   return { ok: true, ids: { new: nw, told_intl: window.__toldIntl || [] }, notice_ids: (window.__noticeIds || []).concat((window.__toldIntl || []).map((x) => x.id)) }; }"
     + " window.__calls.push(['END', p]); return { ok: true }; }"
     + " var PlanApi = { isDesigned: (e) => !!e && e.kind === 'refusal', slot: () => ({ id: 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16)) }) };"
     + " window.__nextRt = 777;" });
+  await page.addScriptTag({ path: path.join(ROOT, 'core/plain-ref.js') });      /* the order in plain words (app.html loads it before the board) */
   await page.addScriptTag({ path: path.join(ROOT, 'core/load-board.js') });
   await page.addScriptTag({ path: path.join(ROOT, 'tests/fixtures/load-board-scenarios.js') });
   await page.addScriptTag({ path: path.join(ROOT, 'modules/wn5_loads.js') });
@@ -195,6 +196,58 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
     await new Promise((r) => setTimeout(r, 200)); return { posts: window.__calls.slice(n0).filter((c) => c[0] === 'POST').length, frames: B.S.frames.filter((x) => x.day === '2026-12-10').length, alert: B.ui.alerts.slice(a0).join(' ') }; });
   ok(free.posts === 0 && free.frames === 0 && /χωρίς παραγγελία δεν γράφεται ακόμη/.test(free.alert), 'a free line goes back until wave 4, and says so: ' + JSON.stringify(free));
   await page.screenshot({ path: path.join(OUT, 'built-6-real-read.png') });
+  // ── wave 3 (125, owner 5/12 E6 / E7 / E8): what comes from the international side. The read brings a note on a point (E6: the pallets
+  // changed and two left a load) and a deleted order that left a load (E8); the line's «!» says it in plain words, the strip says the deletion
+  // with «Το είδα», and each «Το είδα» marks its notice in the base (POST /plan/notices/:id/read). E7: an act whose answer has notice_ids says
+  // that the international dispatcher was told. The checks run on every run; the pictures in every folder the rig writes.
+  {
+    const w3 = await page.evaluate(async () => {
+      const R = window.__read, p11 = R.points.find((p) => p.shipment_id === 11);
+      p11.notes = [{ id: 41, kind: 'vs_pallets_changed', at: '2026-12-06T10:00:00Z', by: 'test', data: { shipment_id: 11, from: 12, to: 10, on_loads: 2, rt_ids: [501], trucks: [{ rt_id: 501, from: 6, to: 4, plate: 'TST-1001', day: '2026-12-08' }] } }];
+      R.notices = [{ id: 42, kind: 'vs_withdrawn', at: '2026-12-06T10:01:00Z', by: 'test', data: { shipment_id: 99, reference: 'ORD-7101', client: 'Client Z', why: 'deleted',
+        side: 'ANODOS', place: 'Trikala', day: '2026-12-08', pallets: 6, loads: [{ rt_id: 501, pallets: 6 }] } }];
+      WN5Loads.close(); await WN5Loads.open(); await new Promise((r) => setTimeout(r, 300));
+      const B = WN5Loads.board, SR = document.getElementById('wn5-loads').shadowRoot, sh = B.byDb(11);
+      const bang = SR.querySelector('[data-notes="' + sh.id + '"]');
+      return { tip: bang ? bang.getAttribute('data-tip') : '', strip: (SR.querySelector('[data-leftread="42"]') || {}).parentElement ? SR.querySelector('[data-leftread="42"]').parentElement.textContent : '',
+        name: (B.find(sh.id).o.db || {}).name || '' };
+    });
+    ok(/^Client A, από Larisa · .+ \(-1005\)\. Τα διεθνή άλλαξαν τις παλέτες από 12 σε 10\. 2 βγήκαν από φορτίο: TST-1001 · Τρί 8\/12: 6 → 4\. Κλικ: το είδα\.$/.test(w3.tip), 'E6 + (a): the line says the order, the change and which truck by how much, in plain words: ' + w3.tip);
+    // E10 on the board's own orders: the end of the order's reference, never of its client
+    ok(/\(-1005\)$/.test(w3.name), 'E10: the order\'s name ends with its reference: ' + w3.name);
+    ok(w3.strip.startsWith('Σβήστηκε στα διεθνή: Client Z, από Trikala · Τρί 8/12 (-7101). 6 παλέτες της βγήκαν από φορτίο.') && !/ORD-|#/.test(w3.strip.replace('(-7101)', '')),
+      'E8 + E10: the deletion is said once, in plain words with the end of the reference last: ' + w3.strip);
+    await page.screenshot({ path: path.join(OUT, 'built-10-notes.png') });
+    await page.locator('[data-notes]').first().hover(); await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(OUT, 'built-11-note-tip.png') });
+    await page.mouse.move(5, 5);
+    const seen = await page.evaluate(async () => {
+      const B = WN5Loads.board, SR = document.getElementById('wn5-loads').shadowRoot, sh = B.byDb(11), n0 = window.__calls.length;
+      SR.querySelector('[data-notes="' + sh.id + '"]').click(); SR.querySelector('[data-leftread="42"]').click();
+      await new Promise((r) => setTimeout(r, 200));
+      return { posts: window.__calls.slice(n0).filter((c) => c[0] === 'POST').map((c) => c[1]), bang: !!SR.querySelector('[data-notes]'), strip: !!SR.querySelector('[data-leftread]') };
+    });
+    ok(JSON.stringify(seen.posts) === JSON.stringify(['/plan/notices/41/read', '/plan/notices/42/read']) && !seen.bang && !seen.strip,
+      '«Το είδα» takes the notes off and marks each in the base: ' + JSON.stringify(seen));
+    // E7: the apply's answer carries ids.told_intl → the board says the international dispatcher was told; other notices of an act
+    // (notice_ids alone, e.g. a load's new day) say nothing of the kind
+    const told = await page.evaluate(async () => {
+      const B = WN5Loads.board, a0 = B.ui.alerts.length, sh = B.S.orders.flatMap((o) => o.ships).find((x) => B.rest(x.id) > 0); window.__noticeIds = [76];
+      const did = B.strike(sh.id); await new Promise((r) => setTimeout(r, 600)); window.__noticeIds = null;
+      const other = B.ui.alerts.slice(a0).join(' '), a1 = B.ui.alerts.length;
+      // the fake base keeps no strike, so the read after the write gives the line its pallets back: struck again, now with an E7 notice
+      const sh2 = B.S.orders.flatMap((o) => o.ships).find((x) => B.rest(x.id) > 0);
+      window.__toldIntl = [{ id: 77, gone: true }]; const did2 = sh2 && B.strike(sh2.id); await new Promise((r) => setTimeout(r, 600)); window.__toldIntl = null;
+      const toldS = B.ui.alerts.slice(a1).join(' '), a2 = B.ui.alerts.length;
+      // «υπάρχουν τελικά»: the notice that cancels is said as what it is
+      const sh3 = B.S.orders.flatMap((o) => o.ships).find((x) => B.rest(x.id) > 0);
+      window.__toldIntl = [{ id: 78, gone: false }]; const did3 = sh3 && B.strike(sh3.id); await new Promise((r) => setTimeout(r, 600)); window.__toldIntl = null;
+      return { other: did ? other : 'nothing to strike', told: did2 ? toldS : 'nothing to strike', found: did3 ? B.ui.alerts.slice(a2).join(' ') : 'nothing to strike' };
+    });
+    ok(!/Ενημερώθηκε ο υπεύθυνος διεθνών/.test(told.other) && told.other !== 'nothing to strike', 'E7: a notice that is not E7 does not say the international dispatcher was told: ' + told.other);
+    ok(/Ενημερώθηκε ο υπεύθυνος διεθνών για όσες δεν υπάρχουν/.test(told.told), 'E7: «δεν υπάρχουν» on an international order says that its dispatcher was told: ' + told.told);
+    ok(/Ενημερώθηκε ο υπεύθυνος διεθνών ότι βρέθηκαν τελικά/.test(told.found) && !/δεν υπάρχουν/.test(told.found), 'E7: the notice that cancels is said as «βρέθηκαν τελικά»: ' + told.found);
+  }
   // the flag closed: no door, open() does nothing
   ok(await page.evaluate(async () => { FEATURES.WN_LOADS = false; WN5Loads.close(); return !WN5Loads.on() && (await WN5Loads.open()) === false; }), 'flag closed: WN5Loads.on() is false and open() does nothing');
   // ── wave 2c: the Weekly Εθνικών (BUILD-PROPOSAL wave 2γ, weekly-notes §1, E2) ──

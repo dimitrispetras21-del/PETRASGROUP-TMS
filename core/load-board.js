@@ -36,6 +36,33 @@ function dShort(iso) { const d = dObj(iso); return DN[d.getDay()] + ' ' + d.getD
 function dLong(iso) { const d = dObj(iso); return DNL[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1); }
 function dAdd(iso, k) { const d = dObj(iso); d.setDate(d.getDate() + k); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 function pals(n) { return n + (n === 1 ? ' παλέτα' : ' παλέτες'); }
+/* 125 (owner 5/12, E6 / E8): what the international desk changed in a point, said on its line from the notice's data (plan_notices.data), never
+   with a code. A notice from before 125 has no data: it says only what kind of change it was */
+function num(x) { return x == null || x === '' || isNaN(+x) ? null : +x; }
+/* each trip whose share changed (125 data.trucks, coordinator 6/12): «ΚΖΗ-1234 · Πέμ 10/12: 5 → 4». The truck as the sheet names it (plate, a
+   partner by its plates, else its name) through PlainRef; a board load with no truck yet is «φορτίο» and its day */
+function truckSay(t) { const who = t.plate || t.partner_plates || t.partner || '', pr = typeof PlainRef !== 'undefined' ? PlainRef : null;
+  const lab = pr ? pr.trip({ plate: who, day: t.day }) : [who, t.day ? dShort(String(t.day).slice(0, 10)) : ''].filter(Boolean).join(' · ');
+  return (who ? lab : 'φορτίο' + (lab ? ' ' + lab : '')) + ': ' + num(t.from) + ' → ' + num(t.to); }
+function noteSay(n) { const d = (n && n.data) || {}, k = n && n.kind, a = num(d.from), b = num(d.to), cut = num(d.on_loads) || 0, st = num(d.struck) || 0;
+  const tr = Array.isArray(d.trucks) && d.trucks.length ? ': ' + d.trucks.map(truckSay).join('; ') + '.' : null;
+  if (k === 'vs_pallets_changed' && a != null && b != null) { const head = 'Τα διεθνή άλλαξαν τις παλέτες από ' + a + ' σε ' + b + '. ';
+    // «φορτίο», not «φορτίο σου»: the trip the base names may be a board load or a Weekly truck (on_loads counts both). Since the coordinator's
+    // (b) of 6/12 a lower count that changed no load writes no notice; «Κανένα φορτίο δεν άλλαξε» stays for the notices written before it
+    if (b < a) return head + (cut > 0 ? (cut === 1 ? 'Μία βγήκε' : cut + ' βγήκαν') + ' από φορτίο' + (tr || '.') : 'Κανένα φορτίο δεν άλλαξε.');
+    const one = b - a === 1, up = one ? 'Η μία παραπάνω ' : 'Οι ' + (b - a) + ' παραπάνω ';
+    // the base puts more pallets on a truck only when nothing of the point waits (on_loads < 0), and keeps a struck count struck only when it cannot
+    // split it (struck > 0)
+    if (cut < 0) return head + up + (one ? 'μπήκε' : 'μπήκαν') + ' σε φορτίο' + (tr || '.');
+    if (st > 0) return head + up + (one ? 'σημειώθηκε κι αυτή' : 'σημειώθηκαν κι αυτές') + ' «δεν υπάρχουν».';
+    return head + up + (one ? 'περιμένει.' : 'περιμένουν.'); }
+  return ({ vs_pallets_changed: 'Τα διεθνή άλλαξαν τις παλέτες.', vs_place_changed: 'Τα διεθνή άλλαξαν τον τόπο.', vs_day_moved: 'Τα διεθνή άλλαξαν την ημέρα.',
+    vs_day_moved_kept: 'Τα διεθνή άλλαξαν την ημέρα.', vs_changed_after_execution: 'Τα διεθνή άλλαξαν την παραγγελία ενώ είχε ήδη εκτελεστεί.' }[k] || 'Τα διεθνή άλλαξαν την παραγγελία.'); }
+/* E8: a point that left the national side has left his loads by itself (125 retire): n pallets out of k loads; `name` is the order in plain words
+   (PlainRef). `why` is the base's: 'deleted' (the order or its point was deleted) or anything else (it changed so that it no longer goes through the
+   hub: switch off, 0 pallets, moved to another order) - the words never claim a deletion that did not happen */
+function leftSay(n, k, name, why) { return (why === 'deleted' ? 'Σβήστηκε στα διεθνή: ' : 'Άλλαξε στα διεθνή και βγήκε από τα εθνικά: ') + (name || 'μια παραγγελία') + '.'
+  + (n > 0 ? ' ' + (n === 1 ? 'Μία παλέτα της βγήκε' : pals(n) + ' της βγήκαν') + ' από ' + (k > 1 ? k + ' φορτία' : 'φορτίο') + '.' : ''); }
 /* «8», «830», «8:30», «8.30», «8-10»: as he would jot it. Anything else is refused (null), never guessed; '' = no hour */
 function hour1(v) { const m = /^(\d{1,2})(?:[:.]?(\d{2}))?$/.exec(v); if (!m) return null; const h = +m[1], mi = m[2] ? +m[2] : 0; if (h > 23 || mi > 59) return null; return (h < 10 ? '0' : '') + h + ':' + (mi < 10 ? '0' : '') + mi; }
 function hourOf(v) { v = String(v == null ? '' : v).replace(/\s+/g, ''); if (!v) return ''; const a = v.split(/[-–]/); if (a.length > 2) return null; const x = hour1(a[0]), y = a.length === 2 ? hour1(a[1]) : ''; return x === null || y === null ? null : y ? x + '–' + y : x; }
@@ -52,7 +79,10 @@ function create(hooks) {
   let SEQ = 1; function nid(p) { return p + (SEQ++); }
   function freshUi(today, arrive) {
     return { moves: 0, undo: [], redo: [], pending: [], ext: [], msg: '', alerts: [], allAlerts: false, ack: {}, locOpen: false, noOpen: false, past: false, kept: {}, stk: {},
-      hmem: {}, info: false, note: '', today: today, outOpen: false, arrive: (arrive || []).slice(), sel: {}, cur: null, last: null };
+      hmem: {}, info: false, note: '', today: today, outOpen: false, arrive: (arrive || []).slice(), sel: {}, cur: null, last: null,
+      // 125: the base's unread notices - by point (notes: point db id → [notice]) and the deleted orders that left his loads (left: [{id, text}]).
+      // Outside his history like every other fact from outside; `read` = the ids he has marked, kept out until a read no longer has them
+      notes: {}, left: [], read: {} };
   }
   ui = freshUi('1970-01-01');
 
@@ -68,10 +98,17 @@ function create(hooks) {
      dropped in silence (principle 1) */
   function frameItems(fr, lost) { const a = []; (fr.items || []).forEach((x) => { const s = byDb(x[0]); if (!s) { lost.push(x[0]); return; } const it = { ship: s.id, n: x[1] }; if (x[2]) it.h = x[2]; a.push(it); }); return a; }
   function makeFrame(fr, lost) { return { id: nid('f'), kind: fr.kind, day: fr.day, items: frameItems(fr, lost), truck: fr.truck || null, local: !!fr.local, db: fr.key }; }
+  function takeNotes(data) { const r = ui.read, notes = {}, sn = data.notes || {}; for (const k in sn) { const a = (sn[k] || []).filter((x) => !r[x.id]); if (a.length) notes[k] = a; }
+    ui.notes = notes; ui.left = (data.left || []).filter((x) => !r[x.id]); }
+  function notesOf(s) { return (s && s.db != null && ui.notes[s.db]) || []; }
+  /* he has seen them: they leave the board now; the caller marks them in the base (POST /plan/notices/:id/read) and calls unread() for any that failed */
+  function markRead(ids) { ids.forEach((id) => { ui.read[id] = 1; }); for (const k in ui.notes) { ui.notes[k] = ui.notes[k].filter((x) => !ui.read[x.id]); if (!ui.notes[k].length) delete ui.notes[k]; }
+    ui.left = ui.left.filter((x) => !ui.read[x.id]); }
+  function unread(ids) { ids.forEach((id) => { delete ui.read[id]; }); }
   function lostSay(lost) { if (lost.length) ui.alerts.push('Ένα φορτίο έχει γραμμή που ο πίνακας δεν βρίσκει (' + lost.length + '). Πες το στον Δημήτρη.'); }
   /* the board as it comes in: { kind, today, orders: [[kind, full reference, day, [[place, pallets, from, arrives, {db, gone}], …], notSent, {key}], …],
      frames: [{ key, kind, day, local, truck: [plate, driver] | null, items: [[point db id, pallets, hour], …] }], arrive } */
-  function load(data) { SEQ = 1; const open = S ? S.open : true, lost = []; ui = freshUi(data.today, data.arrive); S = { kind: data.kind || 'A', orders: [], frames: [], open: open };
+  function load(data) { SEQ = 1; const open = S ? S.open : true, lost = []; ui = freshUi(data.today, data.arrive); S = { kind: data.kind || 'A', orders: [], frames: [], open: open }; takeNotes(data);
     (data.orders || []).forEach((o) => S.orders.push(makeOrder(o[0], o[1], o[2], o[3], o[4], o[5]))); (data.frames || []).forEach((fr) => S.frames.push(makeFrame(fr, lost)));
     lostSay(lost); V.prevDone = {}; V.fresh1 = {}; H.render(); }
 
@@ -112,7 +149,8 @@ function create(hooks) {
         // a step back or forward (or a write that failed) may take a load that has a truck to another day: it is his own earlier work, so it is not
         // refused (moves after the fact are allowed, owner 15/11); it is said, with the plate
         if (f.truck && f.day && f.day !== x[1]) went.push('Το φορτίο του ' + f.truck[0] + ' πήγε ' + dLong(x[1]) + '.');
-        f.kind = x[0]; f.day = x[1]; f.local = !!x[3]; f.items = x[2].filter((it) => it.free || find(it.ship)); }
+        // E8: a line of an order deleted outside never comes back with a step back or forward (the base took it out and would refuse it)
+        f.kind = x[0]; f.day = x[1]; f.local = !!x[3]; f.items = x[2].filter((it) => { if (it.free) return true; const q = find(it.ship); return !!q && !q.o.del; }); }
       else if (t === 'G') { const q = find(id); if (q) q.s.gone = v === null ? 0 : +v; }
       else { const o = order(id); if (o) o.sent = v === '1'; } });
     S.frames.sort((a, b) => +a.id.slice(1) - +b.id.slice(1)); prune(); return went; }
@@ -260,8 +298,11 @@ function create(hooks) {
      line he loads from there keeps its place, faint, until he closes «Περασμένα» or the day ends (ui.stk), so nothing jumps under his hand */
   function stays(s) { return rest(s.id) > 0 || ui.stk[s.id] === ui.today; }
   function inStock(o) { return o.day < ui.today && o.ships.some(stays); }
-  function showS(o, s) { return !inStock(o) || ui.past || stays(s) || rest(s.id) < 0 || !!(s.was && ui.ack[s.id] !== s.n); }
-  function awayAsks(kind) { if (ui.past) return false; return S.frames.some((f) => f.kind === kind && !showF(f) && asks(f)) || S.orders.some((o) => o.kind === kind && o.sent && !o.del && !showO(o) && o.ships.some((s) => s.was && ui.ack[s.id] !== s.n)); }
+  function showS(o, s) { return !inStock(o) || ui.past || stays(s) || rest(s.id) < 0 || !!(s.was && ui.ack[s.id] !== s.n) || notesOf(s).length > 0; }
+  /* 125: a note from the international desk asks like a change he has not seen, also on a line that is away («Περασμένα» closed) */
+  function awayAsks(kind) { if (ui.past) return false; const said = (s) => (s.was && ui.ack[s.id] !== s.n) || notesOf(s).length > 0;
+    return S.frames.some((f) => f.kind === kind && !showF(f) && (asks(f) || f.items.some((it) => { if (it.free) return false; const q = find(it.ship); return !!q && notesOf(q.s).length > 0; })))
+      || S.orders.some((o) => o.kind === kind && o.sent && !o.del && !showO(o) && o.ships.some(said)); }
   function gone(kind) { const was = ui.past; ui.past = false; const n = S.frames.filter((f) => f.kind === kind && !showF(f)).length + (S.orders.some((o) => o.kind === kind && o.sent && !o.del && !showO(o)) ? 0.5 : 0); ui.past = was; return n; }
   function keep(p) { if (ui.past) return; [p.b, p.a].forEach((side) => { Object.keys(side).forEach((k) => { const id = k.slice(2), c = k.charAt(0); let f, q, o;
       if (c === 'F') { f = frame(id); if (f && f.day < ui.today) ui.kept[f.id] = ui.today; const v = side[k]; if (v) JSON.parse(v)[2].forEach((it) => { q = it.free ? null : find(it.ship); if (q && q.o.day < ui.today) ui.kept[q.o.id] = ui.today; }); }
@@ -290,14 +331,15 @@ function create(hooks) {
     if (!hit) S.orders.forEach((o) => { if (o.kind === S.kind && o.sent && !o.del) o.ships.forEach((s) => { if (!hit && !s.was) hit = s.id; }); });
     if (hit) external(() => { const q = find(hit); if (!q || q.o.del) return; const n = Math.max(1, q.s.n + d); if (n === q.s.n) return; q.s.was = q.s.was || q.s.n; q.s.n = n; if (q.s.n === q.s.was) q.s.was = 0; });
     return hit; }
-  /* an order is deleted outside while pallets of it may already sit in his loads. The board never empties a load by itself (rule 8): the pallets stay
-     where he put them, each line says its order is gone and he decides. What was still waiting of it on the left goes with the order. The order stays
-     in the state, only marked: his history still points at its shipments, so no step back or forward can ever lose a line */
+  /* an order is deleted outside (the prototype's and the rig's stand-in for what the base does). E8 (owner 5/12, «βγαίνει + ειδοποίηση»; before it
+     rule 8 kept the pallets in his loads and asked him): its pallets leave his loads by themselves and the board says so once. The order stays in
+     the state, only marked: his history still points at its shipments, so no step back or forward can ever fail on a line it cannot find */
   function extDelete(id) { let hit = id || null;
     if (!hit) S.orders.forEach((o) => { if (!hit && o.kind === S.kind && o.sent && !o.del && o.ships.some((s) => placed(s.id) > 0)) hit = o.id; });
     if (!hit) S.orders.forEach((o) => { if (!hit && o.kind === S.kind && o.sent && !o.del) hit = o.id; });
-    if (hit) external(() => { const o = order(hit); let n = 0; if (!o || o.del) return; o.del = true; o.ships.forEach((s) => { n += placed(s.id); delete ui.sel[s.id]; if (ui.cur === s.id) ui.cur = null; });
-      ui.alerts.push('Η παραγγελία ' + o.full + ' σβήστηκε.' + (n ? ' ' + (n === 1 ? 'Μία παλέτα της μένει' : n + ' παλέτες της μένουν') + ' στα φορτία σου: οι γραμμές της έχουν το «!».' : '')); });
+    if (hit) external(() => { const o = order(hit); let n = 0, k = 0; if (!o || o.del) return; o.del = true; const mineS = {}; o.ships.forEach((s) => { mineS[s.id] = 1; delete ui.sel[s.id]; if (ui.cur === s.id) ui.cur = null; });
+      S.frames.forEach((f) => { const was = f.items.length; f.items = f.items.filter((it) => { if (it.free || !mineS[it.ship]) return true; n += it.n; return false; }); if (f.items.length < was) k++; });
+      prune(); ui.alerts.push(leftSay(n, k, o.db && o.db.name, 'deleted')); });
     return hit; }
   /* the Weekly gives a truck [plate, driver] to a load that is written (never to one whose write is still on its way) */
   function extTruck(id, truck) { const wait = {}; ui.pending.forEach((p) => { for (const k in p.t) wait[k] = 1; });
@@ -306,10 +348,16 @@ function create(hooks) {
   /* a fresh read of the base (every 30″ and after each of his writes, owner 5/12 E11), laid over what he sees. It waits like any change from
      outside (never under his hand), and it never overwrites a fact one of his writes still carries: that write's answer decides it. Matched by
      the base's ids: orders by their key, points by theirs, loads by theirs. An order that left the read was planned elsewhere or deleted: with
-     nothing of it in his loads it simply goes; with pallets in a load of his it stays, marked, as a deletion */
+     nothing of it in the base's loads (E8: a deleted order's pallets leave them in the base, and its notice says so) it simply goes; only with
+     pallets still in a load of the base (a base before 125) does it stay, marked, as a deletion */
   function sync(data) { external(() => { reconcile(data); }); }
-  function reconcile(data) { const pend = {}, lost = [], seenO = {}, seenF = {}; ui.pending.forEach((p) => { for (const k in p.t) pend[k] = 1; });
-    if (data.today) ui.today = data.today;
+  function reconcile(data) { const pend = {}, lost = [], seenO = {}, seenF = {}, inBase = {}; ui.pending.forEach((p) => { for (const k in p.t) pend[k] = 1; });
+    if (data.today) ui.today = data.today; takeNotes(data);
+    (data.frames || []).forEach((fr) => { (fr.items || []).forEach((x) => { inBase[x[0]] = 1; }); });
+    // what of a point still sits in a load: a load of the base only when the base itself still has the point in one (a base before 125; E8
+    // takes the pallets of a point that left out of the loads, and its notice says so), and a load the base does not have at all (never a
+    // line left pointing at nothing). placed() alone would count the old copy of a base load that this read replaces below
+    const held = (sh) => S.frames.reduce((t, f) => t + (f.db && !inBase[sh.db] ? 0 : f.items.reduce((u, it) => u + (it.ship === sh.id ? it.n : 0), 0)), 0);
     (data.orders || []).forEach((r) => { const key = r[5] && r[5].key; if (key == null) return; seenO[key] = 1; let o = S.orders.filter((x) => x.db && x.db.key === key)[0];
       if (!o) { S.orders.push(makeOrder(r[0], r[1], r[2], r[3], r[4], r[5])); return; }
       o.db = r[5]; o.day = r[2]; o.del = false; if (!pend['T:' + o.id]) o.sent = !r[4];
@@ -322,10 +370,12 @@ function create(hooks) {
         if (x[1] !== sh.n) { if (!(m.tot != null && m.tot === sh.tot)) sh.was = sh.was || sh.n; sh.n = x[1]; if (sh.n === sh.was) sh.was = 0; }
         sh.tot = m.tot;
         sh.gone = m.gone || 0; });
-      o.ships = o.ships.filter((sh) => sh.db == null || seenS[sh.db] || placed(sh.id) > 0 || pend['S:' + sh.id]); });
+      o.ships = o.ships.filter((sh) => sh.db == null || seenS[sh.db] || held(sh) > 0 || pend['S:' + sh.id]); });
     S.orders = S.orders.filter((o) => { if (!o.db || seenO[o.db.key] || o.del) return true;
       if (pend['T:' + o.id] || o.ships.some((sh) => pend['S:' + sh.id])) return true;
-      const n = o.ships.reduce((a, sh) => a + placed(sh.id), 0); o.ships.forEach((sh) => { delete ui.sel[sh.id]; if (ui.cur === sh.id) ui.cur = null; });
+      // (a load of his whose write is still on its way and holds a line of it is in pend 'S:' above - touch() - so that write's answer decides)
+      const n = o.ships.reduce((a, sh) => a + held(sh), 0);
+      o.ships.forEach((sh) => { delete ui.sel[sh.id]; if (ui.cur === sh.id) ui.cur = null; });
       if (!n) return false;
       o.del = true; ui.alerts.push('Η παραγγελία ' + ((o.db && o.db.name) || o.full) + ' δεν είναι πια στον πίνακα. ' + (n === 1 ? 'Μία παλέτα της μένει' : n + ' παλέτες της μένουν') + ' στα φορτία σου: οι γραμμές της έχουν το «!».'); return true; });
     (data.frames || []).forEach((fr) => { seenF[fr.key] = 1; const f = S.frames.filter((x) => x.db === fr.key)[0];
@@ -357,11 +407,11 @@ function create(hooks) {
     get S() { return S; }, get ui() { return ui; }, V: V, CAP: CAP, PAL: PAL,
     load, sync, byDb, find, order, placed, goneOf, rest, frame, keyOf, item, total, check, overs, mine, nameOf, placeOf, hint, untouched,
     say, put, moveItem, setQty, setDay, setLocal, setHour, addFreeDay, addFree, loose, cands, linkFree, orderFromFree, locals, asks,
-    showF, showO, showS, stays, inStock, awayAsks, gone, send, unsend, strike, unstrike, sheet, undo, redo,
+    showF, showO, showS, stays, inStock, awayAsks, gone, send, unsend, strike, unstrike, sheet, undo, redo, notesOf, markRead, unread,
     external, flushExt, extChange, extDelete, extTruck, extArrive, shown, inkIds, selIds, dayList, calDays, waits, byDay
   };
 }
 
-const LoadBoard = Object.freeze({ create, PAL, dShort, dLong, dAdd, pals, hourOf, caps });
+const LoadBoard = Object.freeze({ create, PAL, dShort, dLong, dAdd, pals, hourOf, caps, noteSay, leftSay });
 if (typeof module !== 'undefined') module.exports = LoadBoard; else window.LoadBoard = LoadBoard;
 })();
