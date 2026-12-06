@@ -512,7 +512,7 @@ function placeFind(text) {
   if (hub && normPlace(hub.name) === want) return { why: 'Η Βέροια είναι ο κόμβος: γράψε το άλλο άκρο.' };
   // two places of one name (6/12: 37 names in the catalogue, 30 of them the same address too): the list cannot tell them
   // apart either, so «pick from the list» would be a dead end; the base needs one of them gone, and that is said
-  return { why: hit.length ? 'Η τοποθεσία «' + String(text).trim() + '» υπάρχει δύο φορές στις Τοποθεσίες: η γραμμή δεν μπαίνει ώσπου να μείνει μία. Πες το στον Δημήτρη.' : 'Η τοποθεσία «' + String(text).trim() + '» δεν είναι στις Τοποθεσίες: διάλεξε από τη λίστα.' };
+  return { why: hit.length ? 'Η τοποθεσία «' + String(text).trim() + '» υπάρχει ' + (hit.length === 2 ? 'δύο' : hit.length) + ' φορές στις Τοποθεσίες: η γραμμή δεν μπαίνει ώσπου να μείνει μία. Πες το στον Δημήτρη.' : 'Η τοποθεσία «' + String(text).trim() + '» δεν είναι στις Τοποθεσίες: διάλεξε από τη λίστα.' };
 }
 // the order of a line is made in the national order form (WN5Form.openOrder), filled with the line; the board learns its id
 function newOrderForm(o) {
@@ -845,7 +845,7 @@ function mount() {
   function addLine(el, pl0, n0, on, caret) { var fid = el.dataset.add || '', day = fid ? '' : el.dataset.slot, box = document.createElement('div'); box.className = 'addin';
     // 126: the places of the catalogue are offered while he types (one list per sheet, in its own shadow tree)
     var A = adapter(), names = A.places ? A.places() : [];
-    if (names.length && !$('#lbplaces')) { var dl = document.createElement('datalist'); dl.id = 'lbplaces'; dl.innerHTML = names.filter(function (x, i) { return names.findIndex(function (y) { return y.label === x.label; }) === i; }).map(function (x) { return '<option value="' + esc(x.label) + '">'; }).join('');      /* a name twice in the catalogue is offered once: two equal choices tell him nothing */ ROOT.appendChild(dl); }
+    if (names.length && !$('#lbplaces')) { var dl = document.createElement('datalist'); dl.id = 'lbplaces'; var once = new Set(); dl.innerHTML = names.filter(function (x) { if (once.has(x.label)) return false; once.add(x.label); return true; }).map(function (x) { return '<option value="' + esc(x.label) + '">'; }).join('');      /* a name twice in the catalogue is offered once: two equal choices tell him nothing */ ROOT.appendChild(dl); }
     box.innerHTML = '<input placeholder="Τοποθεσία" aria-label="Τοποθεσία"' + (names.length ? ' list="lbplaces"' : '') + '><input inputmode="numeric" placeholder="παλ." aria-label="Παλέτες">';
     if (fid) el.replaceWith(box); else { var host = document.createElement('div'); host.className = 'frame typing'; host.appendChild(box);      /* a load opened by typing: the «+» of a day becomes the place where its first line is written */
       if (el.classList.contains('frame')) el.replaceWith(host); else { el.closest('.rday').after(host); el.style.visibility = 'hidden'; } }
