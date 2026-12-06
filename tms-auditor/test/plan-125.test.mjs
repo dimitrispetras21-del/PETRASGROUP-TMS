@@ -149,6 +149,8 @@ test('125 on the production-shaped copy (6/12): dry run, GO, E6, E7, E8, the boa
     let ns = await notices(db, 'intl', 'board_not_there', o);
     assert.strictEqual(ns.length, 1);
     assert.deepStrictEqual(a1.notice_ids.map(N), [N(ns[0].id)]);
+    // apart from the act's other notices, so the board says "told" only for these
+    assert.deepStrictEqual(a1.ids.told_intl.map(N), [N(ns[0].id)]);
     assert.deepStrictEqual({ ...ns[0].data, shipment_id: N(ns[0].data.shipment_id) },
       { shipment_id: s, pallets: 10, not_there: 2, was: 0 });
     assert.match(ns[0].message, /TEST 125 GR/);
@@ -176,7 +178,7 @@ test('125 on the production-shaped copy (6/12): dry run, GO, E6, E7, E8, the boa
     await again(db);
     const before = (await notices(db, 'intl', 'board_not_there')).length;
     const a = await apply(db, { [`gone:${s}`]: null }, { [`gone:${s}`]: 1 });
-    assert.deepStrictEqual(a.notice_ids, []);
+    assert.deepStrictEqual([a.notice_ids, a.ids.told_intl], [[], []]);
     assert.strictEqual((await notices(db, 'intl', 'board_not_there')).length, before);
   }));
 

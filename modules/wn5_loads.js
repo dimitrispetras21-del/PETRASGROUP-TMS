@@ -408,8 +408,9 @@ function writeBase(p, done) {
     try {
       // one id per act (PlanApi.slot: crypto.randomUUID, or a loud client_no_uuid), the same on a re-send after login (F36)
       const ans = await planFetch('POST', '/plan/loads/apply', { body: body, requestId: PlanApi.slot().id });
-      // E7 (owner 5/12): «δεν υπάρχουν» on a point of an international order went to its dispatcher as a notice; he corrects the order
-      if (ans && Array.isArray(ans.notice_ids) && ans.notice_ids.length) E.external(function () { E.ui.alerts.push(INTL_TOLD); });
+      // E7 (owner 5/12): «δεν υπάρχουν» on a point of an international order went to its dispatcher as a notice; he corrects the order.
+      // ids.told_intl (125) holds only those: notice_ids also carries the act's other notices (a load's new day)
+      if (ans && ans.ids && Array.isArray(ans.ids.told_intl) && ans.ids.told_intl.length) E.external(function () { E.ui.alerts.push(INTL_TOLD); });
       const nw = (ans && ans.ids && ans.ids.new) || {};
       Object.keys(made).forEach(function (key) {
         if (nw[key] == null || seen.ui !== my) return;

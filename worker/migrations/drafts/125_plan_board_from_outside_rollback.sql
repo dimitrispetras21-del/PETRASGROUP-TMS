@@ -16,7 +16,7 @@ DECLARE
   m_retire_live CONSTANT text := 'af362bc81559d49e570fdca5f7c86f2c';
   m_retire_new CONSTANT text := 'a53c8fc0ce990a96fed0358329b8b02c';
   m_apply_live CONSTANT text := '02a08263138d3246b5c8bee3504de355';
-  m_apply_new CONSTANT text := '6de6168afcdd914088cee593021ea2ea';
+  m_apply_new CONSTANT text := '91e4d911495f826fd1424252e71a32a9';
   m_read_live CONSTANT text := 'f203ca03fb83b959091e587ad84cbc5b';
   m_read_new CONSTANT text := 'd0a1749849d42ca43bf1514147949fed';
   m_notice_live CONSTANT text := '879f3396df6c4c730edb27550ff08c6b';
@@ -179,10 +179,18 @@ $h$;
         jsonb_build_object('shipment_id', (L->>'ship')::bigint, 'pallets', v_x.pallets,
                            'not_there', (L->>'set')::numeric, 'was', (L->>'exp')::numeric), p_actor, p_role);
       v_notices := v_notices || to_jsonb(v_pid);
+      v_told := v_told || to_jsonb(v_pid);
     end loop;
   end loop;
 
-  v_ans := plan_h_ok('plan_board_apply', jsonb_build_object('loads', v_loads, 'new', v_newmap), v_warn, v_notices);
+  -- told_intl: the E7 notices apart from the others in notice_ids (a load's new day writes its own, plan_h_vs_follow),
+  -- so the board says "the international dispatcher was told" only when he was
+  v_ans := plan_h_ok('plan_board_apply', jsonb_build_object('loads', v_loads, 'new', v_newmap, 'told_intl', v_told), v_warn, v_notices);
+$h$;
+  a_2a CONSTANT text := $h$  v_specs jsonb; v_t jsonb; v_put jsonb; v_warn jsonb := '[]'; v_notices jsonb := '[]'; v_loads jsonb := '{}';
+$h$;
+  a_2b CONSTANT text := $h$  v_specs jsonb; v_t jsonb; v_put jsonb; v_warn jsonb := '[]'; v_notices jsonb := '[]'; v_loads jsonb := '{}';
+  v_told jsonb := '[]';  -- 125 (E7): the notices to the international desk this act wrote
 $h$;
   -- plan_loads_read
   l_1a CONSTANT text := $h$                 'board_at', pc.board_at, 'board_by', pc.board_by)
@@ -230,7 +238,7 @@ BEGIN
   FOR v_g IN SELECT * FROM (VALUES
       ('public.plan_h_bridge_recut(bigint,text,text,text)', m_recut_new, m_recut_live, ARRAY[r_1a, r_2a, r_3a, r_4a, r_5a, r_6a, r_7a, r_8a], ARRAY[r_1b, r_2b, r_3b, r_4b, r_5b, r_6b, r_7b, r_8b]),
       ('public.plan_h_bridge_retire(bigint,text,text,text)', m_retire_new, m_retire_live, ARRAY[t_1a, t_2a, t_3a], ARRAY[t_1b, t_2b, t_3b]),
-      ('public.plan_board_apply(jsonb,text,text)', m_apply_new, m_apply_live, ARRAY[a_1a], ARRAY[a_1b]),
+      ('public.plan_board_apply(jsonb,text,text)', m_apply_new, m_apply_live, ARRAY[a_1a, a_2a], ARRAY[a_1b, a_2b]),
       ('public.plan_loads_read(date,text)', m_read_new, m_read_live, ARRAY[l_1a, l_2a], ARRAY[l_1b, l_2b])) g(sig, m_new, m_live, a, b) LOOP
     SELECT * INTO p FROM pg_proc WHERE oid = to_regprocedure(v_g.sig);
     IF md5(p.prosrc) IS DISTINCT FROM v_g.m_new THEN

@@ -347,6 +347,10 @@ function create(hooks) {
   function reconcile(data) { const pend = {}, lost = [], seenO = {}, seenF = {}, inBase = {}; ui.pending.forEach((p) => { for (const k in p.t) pend[k] = 1; });
     if (data.today) ui.today = data.today; takeNotes(data);
     (data.frames || []).forEach((fr) => { (fr.items || []).forEach((x) => { inBase[x[0]] = 1; }); });
+    // what of a point still sits in a load: a load of the base only when the base itself still has the point in one (a base before 125; E8
+    // takes the pallets of a point that left out of the loads, and its notice says so), and a load the base does not have at all (never a
+    // line left pointing at nothing). placed() alone would count the old copy of a base load that this read replaces below
+    const held = (sh) => S.frames.reduce((t, f) => t + (f.db && !inBase[sh.db] ? 0 : f.items.reduce((u, it) => u + (it.ship === sh.id ? it.n : 0), 0)), 0);
     (data.orders || []).forEach((r) => { const key = r[5] && r[5].key; if (key == null) return; seenO[key] = 1; let o = S.orders.filter((x) => x.db && x.db.key === key)[0];
       if (!o) { S.orders.push(makeOrder(r[0], r[1], r[2], r[3], r[4], r[5])); return; }
       o.db = r[5]; o.day = r[2]; o.del = false; if (!pend['T:' + o.id]) o.sent = !r[4];
@@ -359,13 +363,11 @@ function create(hooks) {
         if (x[1] !== sh.n) { if (!(m.tot != null && m.tot === sh.tot)) sh.was = sh.was || sh.n; sh.n = x[1]; if (sh.n === sh.was) sh.was = 0; }
         sh.tot = m.tot;
         sh.gone = m.gone || 0; });
-      o.ships = o.ships.filter((sh) => sh.db == null || seenS[sh.db] || placed(sh.id) > 0 || pend['S:' + sh.id]); });
+      o.ships = o.ships.filter((sh) => sh.db == null || seenS[sh.db] || held(sh) > 0 || pend['S:' + sh.id]); });
     S.orders = S.orders.filter((o) => { if (!o.db || seenO[o.db.key] || o.del) return true;
       if (pend['T:' + o.id] || o.ships.some((sh) => pend['S:' + sh.id])) return true;
       // (a load of his whose write is still on its way and holds a line of it is in pend 'S:' above - touch() - so that write's answer decides)
-      // what still holds it: a load of the base only when the base itself still has the point in one (a base before 125; E8 takes a deleted
-      // order's pallets out of the loads, and its notice says so), and a load the base does not have at all (never a line left pointing at nothing)
-      const n = o.ships.reduce((a, sh) => a + S.frames.reduce((t, f) => t + (f.db && !inBase[sh.db] ? 0 : f.items.reduce((u, it) => u + (it.ship === sh.id ? it.n : 0), 0)), 0), 0);
+      const n = o.ships.reduce((a, sh) => a + held(sh), 0);
       o.ships.forEach((sh) => { delete ui.sel[sh.id]; if (ui.cur === sh.id) ui.cur = null; });
       if (!n) return false;
       o.del = true; ui.alerts.push('Η παραγγελία ' + ((o.db && o.db.name) || o.full) + ' δεν είναι πια στον πίνακα. ' + (n === 1 ? 'Μία παλέτα της μένει' : n + ' παλέτες της μένουν') + ' στα φορτία σου: οι γραμμές της έχουν το «!».'); return true; });

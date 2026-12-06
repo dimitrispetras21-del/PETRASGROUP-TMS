@@ -227,6 +227,17 @@ test('sync, E8 (125): an order the base took out of its loads simply goes - no l
   assert.deepEqual(lb.check(), []);
 });
 
+test('sync, E8: a point the base took out of a load while its order stays goes at once - no waiting line of pallets that no longer exist', () => {
+  const lb = based();
+  const d = BASE(); d.orders[0][3].splice(0, 1); d.frames[0].items = [];
+  lb.sync(d);
+  assert.ok(!lb.byDb(11), 'the point is gone');
+  assert.ok(lb.byDb(12), 'the order\'s other point stays');
+  assert.deepEqual(lb.S.frames[0].items, []);
+  assert.equal(lb.ui.alerts.length, 0);
+  assert.deepEqual(lb.check(), []);
+});
+
 test('sync, E8: an order that left the read while a write of his holds a line of it waits for that write - not marked, no «μένουν»', () => {
   const q = [];
   const lb = based(BASE(), { write(p, done) { q.push(done); } });

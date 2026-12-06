@@ -3,7 +3,7 @@
 SELECT
   (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_h_bridge_recut(bigint,text,text,text)'::regprocedure) = '3dbf1da7ec37babc056ffe2047e73ef9' AS recut_ok,
   (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_h_bridge_retire(bigint,text,text,text)'::regprocedure) = 'a53c8fc0ce990a96fed0358329b8b02c' AS retire_ok,
-  (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_board_apply(jsonb,text,text)'::regprocedure) = '6de6168afcdd914088cee593021ea2ea' AS apply_ok,
+  (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_board_apply(jsonb,text,text)'::regprocedure) = '91e4d911495f826fd1424252e71a32a9' AS apply_ok,
   (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_loads_read(date,text)'::regprocedure) = 'd0a1749849d42ca43bf1514147949fed' AS read_ok,
   EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'plan_notices' AND column_name = 'data') AS data_column,
   EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'plan_notices_data_object') AS data_check,
