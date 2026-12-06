@@ -22,10 +22,9 @@
   - PGlite 125: 15/15 (τρεις μειώσεις και δύο αυξήσεις, όπως τις ζήτησε ο συντονιστής)· PGlite 124: 18/18· builder `--check`: 0 drift·
   - rig `LB_RIG_OUT=wave3`: 45/45, εικόνες στο `docs/national-v5/load-board-2026-11-29/wave3/`·
   - `/code-review xhigh` σε κάθε νέο tip: 9 + 2 + 1 ευρήματα, όλα διορθωμένα ή εξηγημένα· μετά από αυτά, καθαρό.
-- **Μένει για τον owner:**
-  1. merge·
-  2. μετά τις 15:00: `125_…_dryrun.sql` → `125_…sql` → `125_…_verify.sql` (η 124 έχει ήδη τρέξει)·
-  3. τα αρχεία βγαίνουν από το `drafts/`.
+- **Έγινε (6/12, Κυριακή):**
+  1. merge (#389)·
+  2. η 125 εκτελέστηκε (Κυριακή πρωί, με ρητή εντολή owner): το dry run έφτασε ως το τέλος («column yes, helper yes, recut 125, retire 125, apply 125, read 125, triggers 68»), το run πέρασε, το verify έδωσε μία γραμμή όλο true· τα αρχεία βγήκαν από το `drafts/`. Επαναφορά: `125_plan_board_from_outside_rollback_dryrun.sql` → `125_plan_board_from_outside_rollback.sql`, πριν από της 124.
 
   Κανένα deploy Worker. Το `WN_LOADS` μένει false.
 - **Επόμενα:** κύμα 4 (Local, ώρες φόρτωσης, «πρώτα φορτίο»). Μια ειδοποίηση από πριν την 125 δεν έχει σημείο, οπότε φαίνεται σε κάθε σημείο της παραγγελίας της.
