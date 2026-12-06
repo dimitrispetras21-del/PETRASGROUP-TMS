@@ -394,6 +394,43 @@ function _tile(s, multi, c) {
   t.line2 = s.driver || 'χωρίς οδηγό';
   return t;
 }
+// 127 («Τοπικό», owner 6/12/2026: «αν φορτιο ειναι τοπικο, τοτε δεν ειναι στον πινακα μακρινων»): a load of the board
+// marked local (plan_board cycles[].board [{side, local}]) is the local driver's work. It is never a line of the trucks'
+// lanes nor «ΠΡΟΣ ΑΝΑΘΕΣΗ»; the ΤΟΠΙΚΑ panel holds it, one item per load. null when the cycle has no local board side.
+//   only    - every side the cycle has is a local board side: the row leaves the lanes (model() puts it in m.boardLocals);
+//   parts   - one per local side, each with its points and loadings summed as below (the panel's items);
+//   points  - its loading points (a stop of a local side with a load leg; for a ΚΑΘΟΔΟΣ that is Veroia), each with its
+//             live local loading (stops[].local_loading) or null;
+//   driver / truck - the one local driver and plate of its loadings, null when none; drivers - every driver named;
+//   vehicle - the trip has a truck or a partner of its own: a local load that should not have one (another path than the
+//             board, e.g. the API; 127 plan_rt_update says board_local_vehicle and B-66 turns red). Said, never hidden.
+function _boardLocal(c, by, tiles) {
+  const sides = Array.isArray(c.board) ? [...new Set(c.board.filter((b) => b && b.local === true && by[b.side]).map((b) => b.side))] : [];
+  if (!sides.length) return null;
+  const points = sides.flatMap((sd) => by[sd].filter((s) => _legs(s, 'load').length).map((s) => {
+    const ll = s.local_loading && typeof s.local_loading === 'object' ? s.local_loading : null;
+    return { stopId: s.stop_id, side: sd, name: s.location || '—', pallets: _sum(_legs(s, 'load')), palUnknown: _unk(_legs(s, 'load')),
+      day: athensDay(s.planned_from), dim: s.dim === true,
+      loading: ll ? { id: ll.local_move_id, driverId: ll.driver_id == null ? null : ll.driver_id, driver: ll.driver || null,
+        truckId: ll.truck_id == null ? null : ll.truck_id, truck: ll.truck || null } : null };
+  }));
+  // the loadings of a set of points: one local driver / plate, or several said as such
+  const sum = (pts) => {
+    const done = pts.filter((p) => p.loading);
+    const drivers = [...new Set(done.map((p) => p.loading.driver || 'χωρίς όνομα'))];
+    const plates = [...new Set(done.map((p) => p.loading.truck).filter(Boolean))];
+    return { points: pts, driver: drivers.length === 1 ? drivers[0] : drivers.length ? drivers.join(' / ') : null, drivers,
+      driverId: done.length && done.every((p) => p.loading.driverId === done[0].loading.driverId) ? done[0].loading.driverId : null,
+      truck: plates.length ? plates.join(' / ') : null,
+      truckId: done.length && done.every((p) => p.loading.truckId === done[0].loading.truckId) ? done[0].loading.truckId : null,
+      missing: done.length ? pts.length - done.length : 0, assigned: done.length > 0 };
+  };
+  // parts: one per local side - the base's act (plan_board_local_assign) takes ONE side, so a load local on both sides is
+  // two items of the panel, each with its own «Ανάθεση» (ux-review 6/12: one item for both left a side unreachable)
+  return Object.assign(sum(points), { sides, only: Object.keys(by).filter((k) => by[k].length).every((k) => sides.includes(k)),
+    parts: sides.map((sd) => Object.assign(sum(points.filter((p) => p.side === sd)), { side: sd })),
+    vehicle: tiles.some((t) => t.type !== 'un') });
+}
 function _cycleRow(c, hubId, nums, errors) {
   if (!Array.isArray(c.stops)) throw new ShapeError(`cycles[${c.rt_id}].stops`);
   const name = c.code || 'RT ' + c.rt_id;
@@ -456,6 +493,7 @@ function _cycleRow(c, hubId, nums, errors) {
       pickup, forStops: forStops.map((f) => ({ stopId: f.stopId, name: f.names.join(', '), n: f.n })) };
   });
   const legs = stops.flatMap((s) => s.legs || []);
+  const boardLocal = _boardLocal(c, by, tiles);
   const clients = [...new Set(legs.map(_who).filter(Boolean))];
   const refs = [...new Set([c.code, ...legs.map((l) => l.reference)].filter(Boolean))];
   const places = [...new Set(stops.map((s) => s.location).filter(Boolean))];
@@ -474,6 +512,8 @@ function _cycleRow(c, hubId, nums, errors) {
     rail: tiles.some((t) => t.type === 'un') ? 'red' : null,
     // no vehicle at all (wave 2c): the screen names every place of the line, never «+N» (weekly-notes §1)
     bare,
+    // 127 («Τοπικό», owner 6/12): a load of the board marked local, or null - see _boardLocal
+    boardLocal,
     rowDim: stops.length > 0 && stops[0].cycle_dim === true,
     rates: { partner_rate: c.partner_rate == null ? null : Number(c.partner_rate), missing: c.trip_type === 'PARTNER' && c.partner_rate == null },
     pieceIds: [...new Set(legs.map((l) => l.piece_id))], group: null, vs: false, clients, refs,
@@ -691,9 +731,13 @@ function model(board, opts) {
     return current || (r.readyDay != null && r.readyDay >= week) ? week : null;
   };
   const shown = new Set();
+  const boardLocals = [];
   for (const r of rows) {
     const k = placeOf(r);
     if (k == null) continue;
+    // 127: a local load is the ΤΟΠΙΚΑ panel's, on its day, never a lane's row nor «ΠΡΟΣ ΑΝΑΘΕΣΗ» (owner 6/12); it has no
+    // truck, so it takes no number (boardNumbers counts the lanes)
+    if (r.kind === 'cycle' && r.boardLocal && r.boardLocal.only) { boardLocals.push({ day: k, row: r }); continue; }
     // A cycle whose day (dayKey) is in another week belongs to THAT week: its number is there (3d, coordinator 1/11 —
     // else one truck had two numbers, 15 in W44 and 2 in W45). Owner 8/11 («να εμφανίζονται και στην άλλη ολόκληρα
     // όμως με ένα διακριτικό»): here it is the WHOLE row too, marked as the other week's (away), on this week's first
@@ -740,6 +784,8 @@ function model(board, opts) {
   return {
     // current: the week on screen is the TMS week of today — the board dims what is done only there (3b)
     week, today, current, hubId, days, queue,
+    // 127: the week's local loads of the board, { day, row } - drawn by localPanel only
+    boardLocals,
     // 087: orders without a truck per week (A-3, the tab badges) and the last partner rates (P-8); null before 087,
     // so a screen can tell «none» from «not sent» (principle 1)
     waitingWeeks: Array.isArray(board.waiting_weeks) ? board.waiting_weeks.filter(isW).map((x) => ({ week: x.week, orders: Number(x.orders) })) : null,
@@ -797,11 +843,35 @@ function localPanel(m) {
   const days = new Map();
   const add = (day, it) => { if (!day) return; if (!days.has(day)) days.set(day, []); days.get(day).push(it); };
   const seen = new Set();
+  // 127 (owner 6/12): one item per local load of the board, whatever its loadings; its own loadings are not repeated
+  // as «Φόρτωση» items. «!» (warn) = something to do: the trip has a truck of its own, or a point has no loading
+  const week = new Set(((m && m.days) || []).map((d) => d.date));
+  const boardItem = (r, day) => {
+    const b = r.boardLocal;
+    for (const q of b.parts) {
+      const warn = [b.vehicle ? 'Έχει και φορτηγό: είτε βγάλε το φορτηγό είτε το «Τοπικό»' : null,
+        q.missing ? `${q.missing === 1 ? 'Ένα σημείο' : q.missing + ' σημεία'} χωρίς φόρτωση με τοπικό` : null,
+        q.drivers.length > 1 ? 'Δύο οδηγοί στο ίδιο φορτίο' : null].filter(Boolean);
+      // the item's day: its side's first loading point (a load local on both sides may load on two days) - when that
+      // day is in the week drawn; else the row's own, so no side of a load out of the lanes is drawn nowhere
+      // (/code-review xhigh 6/12: a ΚΑΘΟΔΟΣ on Sunday and an ΑΝΟΔΟΣ on the next Monday)
+      const pd = q.points[0] && q.points[0].day;
+      add(pd && (week.has(pd) || !week.has(day)) ? pd : day, { kind: 'board', rtId: r.rtId, id: r.rtId + ':' + q.side, side: q.side,
+        driver: q.driver || 'χωρίς τοπικό οδηγό', vehicle: q.truck, at: '', assigned: q.assigned, driverId: q.driverId, truckId: q.truckId,
+        what: q.points.map((p) => `${p.name} · ${palText(p.pallets, p.palUnknown)}π`).join(', ') || '—',
+        why: r.clients.join(', '), warn: warn.length ? warn.join(' · ') : null, dim: q.points.length > 0 && q.points.every((p) => p.dim) });
+    }
+  };
+  for (const x of (m && m.boardLocals) || []) { seen.add(x.row.rtId); boardItem(x.row, x.day); }
   for (const d of (m && m.days) || []) for (const r of d.rows || []) {
     if (r.kind !== 'cycle' || seen.has(r.rtId)) continue;
     seen.add(r.rtId);
     const truck = (r.tiles && r.tiles[0] && r.tiles[0].line1) || null;
+    // a local board side on a trip that also has another side (only through another path than the board): the load is
+    // an item of its own, with its «!», and the trip stays in the lanes for the rest
+    if (r.boardLocal) boardItem(r, loadDayOf(r) || d.date);
     for (const lm of r.local || []) {
+      if (r.boardLocal && r.boardLocal.sides.includes(lm.side)) continue;
       add(lm.move_date || null, { kind: 'load', rtId: r.rtId, id: lm.local_move_id, driver: lm.driver || 'χωρίς οδηγό', vehicle: lm.truck || null, side: lm.side || 'KATHODOS',
         at: [lm.time_from, lm.time_to].filter(Boolean).map((t) => String(t).slice(0, 5)).join('–'),
         what: lm.pickup ? `${lm.pickup.who ? lm.pickup.who + ', ' : ''}${lm.pickup.place} → Βέροια · ${palText(lm.pickup.pallets, lm.pickup.palUnknown)}π` : (lm.stopName || '—'),

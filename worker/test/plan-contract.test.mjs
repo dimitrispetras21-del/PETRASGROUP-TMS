@@ -93,6 +93,7 @@ const f102 = () => readOne(['drafts/102_plan_drafts.sql', '102_plan_drafts.sql']
 const f121 = () => readOne(['drafts/121_plan_load_board.sql', '121_plan_load_board.sql'], 'it travels with this Worker change (owner 5/12)');
 const f123 = () => readOne(['drafts/123_plan_board_apply.sql', '123_plan_board_apply.sql'], 'it travels with this Worker change (owner 5/12)');
 const f124 = () => readOne(['drafts/124_plan_board_join.sql', '124_plan_board_join.sql'], 'it travels with this Worker change (owner 5/12)');
+const f127 = () => readOne(['drafts/127_plan_board_local.sql', '127_plan_board_local.sql'], 'it travels with this Worker change (owner 6/12)');
 const f111 = () => readOne(['111_intl_form_stops.sql', 'drafts/111_intl_form_stops.sql'], 'it ran 8/11 and is on main');
 const f113 = () => readOne(['drafts/113_stop_load_seq.sql', '113_stop_load_seq.sql'], 'it travels with this Worker change (owner 15/11)');
 // 074 may still be in review when deploy 1 goes (it runs on day L): null when no copy is on this branch
@@ -141,6 +142,8 @@ const CODES_121 = ['board_changed', 'board_in_use', 'board_no_points'];
 const CODES_123 = ['board_line', 'board_short'];
 // 124 (owner 5/12, E2): the undo of a join refuses in one code (the detail says :ran / :across)
 const CODES_124 = ['board_unjoin'];
+// 127 («Τοπικό», owner 6/12): the local driver of a local board load; bad_input is 072's
+const CODES_127 = ['board_local_empty', 'board_local_gone', 'board_not_local'];
 // Retired by the spec §7 — must appear nowhere (plan Interfaces).
 const RETIRED = ['hub_endpoint', 'piece_planned', 'bridge_moved', 'bridge_split', 'legacy_nl', 'frozen',
   'restore_expired', 'restore_conflict', 'partner_rate_on_owned', 'window_order'];
@@ -296,7 +299,8 @@ test('every plan: code has its own Greek text, the DB detail apart (owner 8/11: 
   assert.deepEqual(codesLater(f121().sql, EARLIER()), CODES_121, '121 codes');
   assert.deepEqual(codesLater(f123().sql, [...EARLIER(), ...CODES_121]), CODES_123, '123 codes');
   assert.deepEqual(codesLater(f124().sql, [...EARLIER(), ...CODES_121, ...CODES_123]), CODES_124, '124 codes');
-  const all = [...EARLIER(), 'seg_place_text', 'rt_changed', ...CODES_098, ...CODES_099, ...CODES_102, ...CODES_121, ...CODES_123, ...CODES_124];
+  assert.deepEqual(codesLater(f127().sql, [...EARLIER(), ...CODES_121, ...CODES_123, ...CODES_124]), CODES_127, '127 codes');
+  const all = [...EARLIER(), 'seg_place_text', 'rt_changed', ...CODES_098, ...CODES_099, ...CODES_102, ...CODES_121, ...CODES_123, ...CODES_124, ...CODES_127];
   for (const code of all) {
     assert.ok(Object.prototype.hasOwnProperty.call(W.PLAN_RULE_TEXT, code), `«${code}» has no Greek text in PLAN_RULE_TEXT`);
     const r = W.stockRuleError({ pg: { code: '23514', hint: 'plan:' + code, message: `plan rule broken: ${code}:RT-1280` } });
@@ -478,7 +482,7 @@ test('every PLAN_ROUTES rpc exists in 072 / 072b with the argument names the Wor
   assert.ok(routes, 'PLAN_ROUTES not found in worker/src/index.js');
   // the 074a and 077 reads have their own tests below
   const routed = new Set([...routes[0].matchAll(/"(plan_[a-z_]+)"/g)].map((m) => m[1])
-    .filter((fn) => !Object.hasOwn(READS_074A, fn) && !Object.hasOwn(READS_077, fn) && !Object.hasOwn(ROAD_RPCS, fn) && !Object.hasOwn(LOADS_121, fn) && fn !== 'plan_board_apply' && fn !== 'plan_board_unjoin'));
+    .filter((fn) => !Object.hasOwn(READS_074A, fn) && !Object.hasOwn(READS_077, fn) && !Object.hasOwn(ROAD_RPCS, fn) && !Object.hasOwn(LOADS_121, fn) && fn !== 'plan_board_apply' && fn !== 'plan_board_unjoin' && fn !== 'plan_board_local_assign'));
   for (const fn of routed) assert.deepEqual(sigs[fn], want[fn] || WRITE, `${fn}: 072 signature vs the Worker's args`);
   assert.deepEqual([...routed].sort(), Object.keys(sigs).filter((x) => x !== 'plan_rt_create').sort(),
     'every public plan_* routed once; plan_rt_create internal (decision 3)');
@@ -576,6 +580,20 @@ test('124 creates POST /plan/loads/unjoin\'s RPC with the argument names the Wor
   assert.match(t, /FUNCTION public\.plan_board_unjoin\([^)]*\) RETURNS jsonb\s+LANGUAGE plpgsql SECURITY DEFINER/);
   assert.match(t, /EXECUTE format\('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', c_unjoin\);\s+EXECUTE format\('GRANT EXECUTE ON FUNCTION %s TO service_role', c_unjoin\);/);
   assert.match(t, /EXECUTE format\('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', c_helper\);/);
+});
+// 127 («Τοπικό», owner 6/12): the local driver of a local board load, created with exactly the argument names the
+// Worker sends, definer, EXECUTE for the service role only; its three helpers revoked from every API role; routed once
+test('127 creates POST /plan/loads/local\'s RPC with the argument names the Worker sends, service role only', () => {
+  const t = f127().sql;
+  const sigs = Object.fromEntries([...t.matchAll(/CREATE FUNCTION public\.(plan_[a-z_]+)\(([^)]*)\)/g)]
+    .map((m) => [m[1], m[2].split(',').map((a) => a.trim().split(/\s+/)[0]).filter(Boolean)]));
+  // plan_h_board_local_set (owner 6/12): «Τοπικό» off, ONE helper for the board's untick and the Weekly's «Σε μακρινό»
+  assert.deepEqual(Object.keys(sigs).sort(), ['plan_board_local_assign', 'plan_h_board_local_off', 'plan_h_board_local_set', 'plan_h_local_cancel']);
+  assert.deepEqual(sigs.plan_board_local_assign, ['p', 'p_actor', 'p_role']);
+  assert.equal(src.split('rpc: "plan_board_local_assign"').length - 1, 1, 'plan_board_local_assign is routed once in PLAN_ROUTES');
+  assert.match(t, /FUNCTION public\.plan_board_local_assign\([^)]*\) RETURNS jsonb\s+LANGUAGE plpgsql SECURITY DEFINER/);
+  assert.match(t, /EXECUTE format\('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', c_act\);\s+EXECUTE format\('GRANT EXECUTE ON FUNCTION %s TO service_role', c_act\);/);
+  assert.match(t, /EXECUTE format\('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', v_f\);/);
 });
 const ROAD_RPCS = {
   plan_transfer: ['p', 'p_actor', 'p_role'],

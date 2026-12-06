@@ -53,9 +53,10 @@ const DRY_ROUTES = Object.freeze(['POST /plan/move', 'PATCH /plan/rt/:id', 'POST
 // The 072 / 072b / 077 / 099 / 102 RPCs whose key list holds request_id — held equal by the same test. 077 (F21): the
 // edit of an order takes one too, required when it adds or removes a point (a creation / a removal replays on a second
 // press). 099 / 102 (owner 2/11): the transfer, the creation of a draft and its realize («Δημιουργία»). 123 (owner 5/12):
-// an act of the load board's sheet (it may create a load: a lost answer sent again must not make a second one).
+// an act of the load board's sheet (it may create a load: a lost answer sent again must not make a second one). 127
+// (owner 6/12): the local driver of a local load (it creates one local loading per point).
 const REQUEST_ROUTES = Object.freeze(['POST /plan/orders', 'POST /plan/pieces/split', 'POST /plan/local-loading', 'POST /plan/rt/:id/handover',
-  'PATCH /plan/orders/:id', 'POST /plan/transfer', 'POST /plan/drafts', 'POST /plan/drafts/:id/realize', 'POST /plan/loads/apply']);
+  'PATCH /plan/orders/:id', 'POST /plan/transfer', 'POST /plan/drafts', 'POST /plan/drafts/:id/realize', 'POST /plan/loads/apply', 'POST /plan/loads/local']);
 // 072 plan_h_replay accepts a uuid in either case; crypto.randomUUID() gives lower case v4.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

@@ -187,6 +187,13 @@ CREATE TABLE public.ct_v_rt_partner_cost (
   unmatched boolean,
   rate_missing boolean
 );
+CREATE TABLE public.plan_board_loads (
+  rt_id bigint NOT NULL,
+  side text NOT NULL,
+  local boolean NOT NULL DEFAULT false,
+  created_by text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 ALTER TABLE public.ct_round_trips ADD COLUMN model smallint;
 ALTER TABLE public.ct_round_trips ADD COLUMN start_at timestamptz;
 ALTER TABLE public.ct_round_trips ADD COLUMN end_at timestamptz;
