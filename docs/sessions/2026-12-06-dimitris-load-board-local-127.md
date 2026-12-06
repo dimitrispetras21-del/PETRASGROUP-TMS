@@ -23,8 +23,10 @@
   - rig `load-board-local-rig.js`: GO· εικόνες στο `docs/national-v5/load-board-2026-11-29/local127/`·
   - UX Engine: ux-design (στην πρόταση), ux-review, ux-audit, restyle·
   - auditor: 729/735. Τα 6 που αποτυγχάνουν (097/098/099, σταθερές ημερομηνίες 2/12) αποτυγχάνουν ίδια και στη βάση 5172a459.
+- **Έγινε (6/12, Κυριακή βράδυ):**
+  - #391 και #392 merged· 126 και 127 εκτελέστηκαν (verify όλα true με SELECT)· τα 5 αρχεία SQL της 127 βγήκαν από το `drafts/` (ο `build-127.mjs` μένει στο `drafts/tools/`, όπως της 125 / 126).
+  - Worker 012cc144 (deploy owner από `main` 0a58391b): φρουρός στη λήψη CF `GUARD OK (56 markers … llocal=1)`, secrets / bindings στη θέση τους, `POST /plan/loads/local` 401 χωρίς token.
+  - Ρόλοι του «Σε μακρινό»: owner 6/12, και οι 5 ρόλοι (DECISION_LOG).
 - **Τι μένει:**
-  - merge του #391 και μετά αυτού·
-  - 126 και μετά 127 (dry run → GO → verify) μετά τις 15:00·
-  - deploy του Worker με `--llocal 1`·
+  - smoke από τον owner: ένα «Ανάθεση» στο ΤΟΠΙΚΑ μόλις υπάρξει τοπικό φορτίο (σήμερα 0, `WN_LOADS` false)·
   - τα 097/098/099 του auditor θέλουν νέες ημερομηνίες (χωριστή δουλειά).
