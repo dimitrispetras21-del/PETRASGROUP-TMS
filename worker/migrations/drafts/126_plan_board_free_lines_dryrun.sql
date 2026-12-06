@@ -15,7 +15,7 @@ DECLARE
   -- ===== CONSTANTS (126) - the dry run, the rollback and verify read this block, never a copy =====
   -- production 6/12 (SELECT md5(prosrc)): the texts 126 patches or calls. Any other text = stop.
   m_apply_live CONSTANT text := '1f186d1d980484d1dc90987d22dcb6e9';
-  m_apply_new CONSTANT text := '3d16797434cb7db8347e26a6ab4e5090';
+  m_apply_new CONSTANT text := '030cbefd2f82f79cb5909400104fca85';
   m_read_live CONSTANT text := 'd0a1749849d42ca43bf1514147949fed';
   m_read_new CONSTANT text := 'e8bdbdfd1c256e270aec39c2b5328868';
   m_load_live CONSTANT text := '2f01697f8ebfd7782cc308093a157b01';
@@ -30,6 +30,7 @@ DECLARE
 $h$;
   a_1b CONSTANT text := $h$  v_seen bigint[]; v_line jsonb; v_follow bigint[]; v_stop bigint; v_pid bigint; v_pal numeric;
   v_free jsonb := '{}'; v_lines jsonb; v_fs bigint;  -- 126: the lines without an order this act made, {"x<k>": point}
+  v_fday date;  -- 126: the day of the one load a line without an order sits on
 $h$;
   a_2a CONSTANT text := $h$    v_rt := case when v_m[1] like 'new%' then null else v_m[1]::bigint end;
 $h$;
@@ -44,6 +45,7 @@ $h$;
           perform plan_h_keys(v_line, array['free', 'location_id', 'pallets', 'hour'], 'line');
           if jsonb_typeof(v_line->'free') is distinct from 'string' or (v_line->>'free') !~ '^x[0-9]{1,9}$'
              or v_free ? (v_line->>'free') or jsonb_typeof(v_line->'location_id') is distinct from 'number'
+             or (v_line->>'location_id') !~ '^[0-9]{1,18}$'
              or jsonb_typeof(v_line->'pallets') is distinct from 'number'
              or jsonb_typeof(v_set->'day') is distinct from 'string' or (v_set->>'day') !~ '^\d{4}-\d{2}-\d{2}$' then
             perform plan_h_raise('bad_input', v_key || ':free');
@@ -106,6 +108,24 @@ $h$;
       update shipments set pallets = v_tgt where id = v_ship;
       perform plan_h_audit(p_actor, p_role, 'update', 'shipments', v_ship::text, jsonb_build_object('pallets', v_n),
                            jsonb_build_object('pallets', v_tgt));
+    end if;
+    -- its window is its load's day, all day: a line moved to a load of another day, or a load whose day moved (7), takes
+    -- the point with it. Left on the old day the Weekly would read the stop as late (code review 6/12)
+    v_fday := (select (x.value->'set'->>'day')::date
+                 from jsonb_array_elements(v_l) x, jsonb_array_elements(x.value->'set'->'lines') y
+                where not (x.value->>'gone')::boolean and jsonb_typeof(x.value->'set') = 'object'
+                  and (y.value->>'shipment_id')::bigint = v_ship limit 1);
+    if v_tgt > 0 and v_fday is not null
+       and (select (s.load_from at time zone 'Europe/Athens')::date from shipments s where s.id = v_ship) is distinct from v_fday then
+      select s.load_from, s.deliver_to into v_y from shipments s where s.id = v_ship;
+      update shipments set load_from = v_fday::timestamp at time zone 'Europe/Athens',
+                           load_to = (v_fday + time '23:59') at time zone 'Europe/Athens',
+                           deliver_from = v_fday::timestamp at time zone 'Europe/Athens',
+                           deliver_to = (v_fday + time '23:59') at time zone 'Europe/Athens'
+       where id = v_ship;
+      perform plan_h_audit(p_actor, p_role, 'update', 'shipments', v_ship::text,
+                           jsonb_build_object('load_from', v_y.load_from, 'deliver_to', v_y.deliver_to),
+                           (select jsonb_build_object('load_from', s.load_from, 'deliver_to', s.deliver_to) from shipments s where s.id = v_ship));
     end if;
   end loop;
 
@@ -324,7 +344,7 @@ END;
     CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'shipments' AND column_name = 'unordered') THEN 'yes' ELSE 'no' END,
     CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'piece_legs' AND column_name = 'hour_at') THEN 'yes' ELSE 'no' END,
     CASE WHEN to_regprocedure('public.plan_h_free_side(bigint)') IS NOT NULL AND to_regprocedure('public.plan_h_board_free(bigint,numeric,text,date,text,text)') IS NOT NULL THEN 'yes' ELSE 'no' END,
-    CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_board_apply(jsonb,text,text)'::regprocedure) WHEN '3d16797434cb7db8347e26a6ab4e5090' THEN '126' WHEN '1f186d1d980484d1dc90987d22dcb6e9' THEN 'as before' ELSE 'OTHER' END,
+    CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_board_apply(jsonb,text,text)'::regprocedure) WHEN '030cbefd2f82f79cb5909400104fca85' THEN '126' WHEN '1f186d1d980484d1dc90987d22dcb6e9' THEN 'as before' ELSE 'OTHER' END,
     CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_loads_read(date,text)'::regprocedure) WHEN 'e8bdbdfd1c256e270aec39c2b5328868' THEN '126' WHEN 'd0a1749849d42ca43bf1514147949fed' THEN 'as before' ELSE 'OTHER' END,
     CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_h_board_load(bigint,text)'::regprocedure) WHEN '2d39a223f227ff29f819aeb9e232ab70' THEN '126' WHEN '2f01697f8ebfd7782cc308093a157b01' THEN 'as before' ELSE 'OTHER' END,
     CASE (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.plan_board(date,text)'::regprocedure) WHEN '134d98c324e05aa84fb582e5fed6ade0' THEN '126' WHEN '72e985f6e09c6b010865f538168a0731' THEN 'as before' ELSE 'OTHER' END,

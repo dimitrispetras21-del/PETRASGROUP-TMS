@@ -236,6 +236,25 @@ test('126 on the production-shaped copy (6/12): dry run, GO, lines without an or
     assert.deepStrictEqual(await live(db, s), { n: 5, pieces: 1, riding: 1 });
   }));
 
+  await t.test('the point keeps its load\'s day: a line moved to a load of another day, or a load whose day moved (code review 6/12)', () => scenario(db, async () => {
+    const day = async (s) => (await one(db, `SELECT (load_from AT TIME ZONE 'Europe/Athens')::date::text AS a,
+      (deliver_to AT TIME ZONE 'Europe/Athens')::date::text AS b FROM shipments WHERE id = $1`, [s]));
+    // DAY is a Monday: its week starts on the Saturday before (plan_board's week)
+    const late = async () => /"has_late": ?true/.test(JSON.stringify((await one(db, `SELECT plan_board($1::date, 'dispatcher') AS b`, [plus(DAY, -2)])).b));
+    const loc = await place(db);
+    const { rt, s } = await freeLoad(db, 'ANODOS', loc, 5);
+    const k = `load:${rt}:ANODOS`, kn = 'load:new2:ANODOS';
+    const a = await apply(db, { [k]: await board(db, rt, 'ANODOS'), [kn]: null },
+      { [k]: null, [kn]: { day: plus(DAY, 1), lines: [{ shipment_id: s, pallets: 5, hour: null }], local: false } });
+    assert.deepStrictEqual(await day(s), { a: plus(DAY, 1), b: plus(DAY, 1) });
+    assert.strictEqual(await late(), false);
+    const k2 = `load:${N(a.ids.new[kn])}:ANODOS`;
+    await apply(db, { [k2]: await board(db, N(a.ids.new[kn]), 'ANODOS') },
+      { [k2]: { day: plus(DAY, 2), lines: [{ shipment_id: s, pallets: 5, hour: null }], local: false } });
+    assert.deepStrictEqual(await day(s), { a: plus(DAY, 2), b: plus(DAY, 2) });
+    assert.strictEqual(await late(), false);
+  }));
+
   await t.test('refused, nothing written: the hub as a place, bad pallets, an unknown key, a free line in expect or on two loads', () => scenario(db, async () => {
     const hub = N((await one(db, 'SELECT id FROM locations WHERE is_hub')).id);
     const loc = await place(db);

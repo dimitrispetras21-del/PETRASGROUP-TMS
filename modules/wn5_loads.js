@@ -510,7 +510,9 @@ function placeFind(text) {
   if (hit.length === 1) return { loc: hit[0].id, name: hit[0].label };
   let hub = null; try { hub = PlanIds.place(PlanIds.hub()); } catch (_) { hub = null; }
   if (hub && normPlace(hub.name) === want) return { why: 'Η Βέροια είναι ο κόμβος: γράψε το άλλο άκρο.' };
-  return { why: hit.length ? 'Δύο τοποθεσίες με αυτό το όνομα: διάλεξε από τη λίστα.' : 'Η τοποθεσία «' + String(text).trim() + '» δεν είναι στις Τοποθεσίες: διάλεξε από τη λίστα.' };
+  // two places of one name (6/12: 37 names in the catalogue, 30 of them the same address too): the list cannot tell them
+  // apart either, so «pick from the list» would be a dead end; the base needs one of them gone, and that is said
+  return { why: hit.length ? 'Η τοποθεσία «' + String(text).trim() + '» υπάρχει δύο φορές στις Τοποθεσίες: η γραμμή δεν μπαίνει ώσπου να μείνει μία. Πες το στον Δημήτρη.' : 'Η τοποθεσία «' + String(text).trim() + '» δεν είναι στις Τοποθεσίες: διάλεξε από τη λίστα.' };
 }
 // the order of a line is made in the national order form (WN5Form.openOrder), filled with the line; the board learns its id
 function newOrderForm(o) {
@@ -843,7 +845,7 @@ function mount() {
   function addLine(el, pl0, n0, on, caret) { var fid = el.dataset.add || '', day = fid ? '' : el.dataset.slot, box = document.createElement('div'); box.className = 'addin';
     // 126: the places of the catalogue are offered while he types (one list per sheet, in its own shadow tree)
     var A = adapter(), names = A.places ? A.places() : [];
-    if (names.length && !$('#lbplaces')) { var dl = document.createElement('datalist'); dl.id = 'lbplaces'; dl.innerHTML = names.map(function (x) { return '<option value="' + esc(x.label) + '">'; }).join(''); ROOT.appendChild(dl); }
+    if (names.length && !$('#lbplaces')) { var dl = document.createElement('datalist'); dl.id = 'lbplaces'; dl.innerHTML = names.filter(function (x, i) { return names.findIndex(function (y) { return y.label === x.label; }) === i; }).map(function (x) { return '<option value="' + esc(x.label) + '">'; }).join('');      /* a name twice in the catalogue is offered once: two equal choices tell him nothing */ ROOT.appendChild(dl); }
     box.innerHTML = '<input placeholder="Τοποθεσία" aria-label="Τοποθεσία"' + (names.length ? ' list="lbplaces"' : '') + '><input inputmode="numeric" placeholder="παλ." aria-label="Παλέτες">';
     if (fid) el.replaceWith(box); else { var host = document.createElement('div'); host.className = 'frame typing'; host.appendChild(box);      /* a load opened by typing: the «+» of a day becomes the place where its first line is written */
       if (el.classList.contains('frame')) el.replaceWith(host); else { el.closest('.rday').after(host); el.style.visibility = 'hidden'; } }
@@ -853,9 +855,12 @@ function mount() {
       // the place is one of the catalogue (126: the base makes the point there). Without a catalogue (a fixture board) the line
       // is kept as typed; the base would refuse it, and the write says so
       var P = ok && pl && n >= 1 && A.place ? A.place(pl) : null;
-      // a place that is not in the catalogue: the line stays open and red with what he typed, on Enter and when he leaves it alike
-      if (P && P.why) { a.classList.add('bad'); a.setAttribute('aria-invalid', 'true'); say(P.why); renderMsg(); if (key) { a.focus(); a.select(); } return; }
+      // a place that is not in the catalogue: on Enter the line stays open and red with what he typed. Left (a press elsewhere,
+      // focus gone) it is dropped and the strip names the place: kept open it would hold the board busy and the press he made
+      // elsewhere would open a second line beside it (code review 6/12)
+      if (P && P.why) { a.classList.add('bad'); a.setAttribute('aria-invalid', 'true'); say(P.why); renderMsg(); if (key) { a.focus(); a.select(); return; } }
       done = true; edit = null; flushExt();
+      if (P && P.why) { render(); flushExt(); return; }
       if (ok && pl && n >= 1) { if (!(fid ? addFree(fid, P ? P.name : pl, n, P ? P.loc : undefined) : addFreeDay(day, P ? P.name : pl, n, P ? P.loc : undefined))) render(); }
       else { if (ok && (pl || b.value)) say('Η γραμμή δεν μπήκε: θέλει τοποθεσία και ακέραιες παλέτες, από 1 ως 99.', true); render(); }
       flushExt(); }
