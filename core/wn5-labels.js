@@ -92,7 +92,7 @@
     // φόρτωση (Σαρίδης Γ.) ακυρώθηκε». The names come in the warning: the re-read board no longer has those loadings
     board_local_off: (w) => {
       const n = Array.isArray(w && w.local_move_ids) ? w.local_move_ids.length : 0;
-      const drv = [...new Set((Array.isArray(w && w.drivers) ? w.drivers : []).map(person).filter(Boolean))];
+      const drv = [...new Set((Array.isArray(w && w.drivers) ? w.drivers : []).filter(Boolean))].map(person).filter(Boolean);
       if (w && w.why === 'off') {
         return (loadName(w.rt_id, w.side) || 'Το φορτίο') + ': γύρισε στα μακρινά'
           + (drv.length ? '· η τοπική φόρτωση (' + drv.join(', ') + ') ακυρώθηκε' : n ? '· η φόρτωση με τοπικό ακυρώθηκε' : '');

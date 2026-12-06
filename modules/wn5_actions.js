@@ -2965,7 +2965,10 @@
     const c = _cycle(_id(rtId));
     if (!c || !_boardLocalOf(c, sd)) { WN5Act.strip(_boardHost(), _clientErr('board_local_gone', 'Το τοπικό φορτίο άλλαξε — ανανέωσε τη σελίδα')); return null; }
     const name = _loadLabel(c, sd) || 'Το φορτίο';
-    const ok = (out) => (out.already ? 'Το φορτίο ήταν ήδη στα μακρινά' : name + ': γύρισε στα μακρινά, στο «ΠΡΟΣ ΑΝΑΘΕΣΗ»');
+    // the strip already names the load when a local loading went (board_local_off): then the toast is short, never the same sentence twice
+    const said = (out) => Array.isArray(out.warnings) && out.warnings.some((w) => w && w.code === 'board_local_off');
+    const ok = (out) => (out.already ? 'Το φορτίο ήταν ήδη στα μακρινά'
+      : said(out) ? 'Γύρισε στα μακρινά, στο «ΠΡΟΣ ΑΝΑΘΕΣΗ»' : name + ': γύρισε στα μακρινά, στο «ΠΡΟΣ ΑΝΑΘΕΣΗ»');
     const req = { method: 'POST', path: '/plan/loads/local', body: { rt_id: c.rt_id, side: sd, local: false } };
     const ll = _boardLocalPts(c, sd).map((s) => s.local_loading).filter(Boolean);
     const who = [...new Set(ll.map((x) => x.driver).filter(Boolean))].map((x) => (typeof PlainRef !== 'undefined' ? PlainRef.person(x) : x));
