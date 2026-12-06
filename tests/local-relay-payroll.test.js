@@ -7,7 +7,7 @@
 // Names and ids are fictional (public repo).
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { dlIsLocal, dlRelayList, dlRelayRtCodes, dlLocalLabel, dlRelayTitle, dlRelayShort, dlLocalCanCancel, dlPeriod } = require('../modules/payroll.js');
+const { dlIsLocal, dlRelayList, dlRelayRtCodes, dlLocalLabel, dlLocalCodes, dlRelayTitle, dlRelayShort, dlLocalCanCancel, dlPeriod } = require('../modules/payroll.js');
 
 const localDay = (moves, extra) => Object.assign({ entry_type: 'trip', local_move_id: moves[0] ? moves[0].id : 1,
   relay_info: { kind: 'local_day', moves } }, extra);
@@ -40,6 +40,17 @@ test('local label = the trigger\'s route text (one source), never an empty cell'
   assert.strictEqual(dlLocalLabel({ local_move_id: 1, route_text: 'ΤΟΠΙΚΟ · παράδοση 9001 · φόρτωση 9002' }), 'ΤΟΠΙΚΟ · παράδοση 9001 · φόρτωση 9002');
   assert.strictEqual(dlLocalLabel({ local_move_id: 1, route_text: '  ' }), 'ΤΟΠΙΚΟ');
   assert.strictEqual(dlLocalLabel({ local_move_id: 1, route_text: null }), 'ΤΟΠΙΚΟ');
+});
+
+test('127: a national loading names no trip code on the line (owner 8/11), counted; the code stays in the tooltip', () => {
+  const one = { local_move_id: 1, route_text: 'ΤΟΠΙΚΟ · φόρτωση RT-9101' };
+  assert.strictEqual(dlLocalLabel(one), 'ΤΟΠΙΚΟ · φόρτωση εθνικού');
+  assert.strictEqual(dlLocalCodes(one), 'ΤΟΠΙΚΟ · φόρτωση RT-9101');
+  const mix = { local_move_id: 1, route_text: 'ΤΟΠΙΚΟ · παράδοση 9001 · φόρτωση RT-9101 · φόρτωση RT-9101' };
+  assert.strictEqual(dlLocalLabel(mix), 'ΤΟΠΙΚΟ · παράδοση 9001 · 2 φορτώσεις εθνικού');
+  assert.doesNotMatch(dlLocalLabel(mix), /RT-\d/);
+  // a label with no trip code is the trigger's text as it was, with nothing for the tooltip
+  assert.strictEqual(dlLocalCodes({ local_move_id: 1, route_text: 'ΤΟΠΙΚΟ · παράδοση 9001' }), '');
 });
 
 test('RT line: who did the local part and when — tooltip and the words on the line, no amount', () => {

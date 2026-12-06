@@ -2844,6 +2844,99 @@
   };
   ACTS['local-cancel'] = (el) => WN5Act.localCancel(_id(el.dataset.lm));
 
+  // ═══ 127 · a local load of the board (owner 6/12/2026) ═══
+  // «Τοπικό» on the board means the local driver loads it, never a truck of the lanes («αν φορτιο ειναι τοπικο, τοτε δεν
+  // ειναι στον πινακα μακρινων»). This form gives the load its local driver and vehicle: POST /plan/loads/local writes one
+  // local loading per point in one transaction, and 060 writes the day's ΤΟΠΙΚΟ payroll line, without an amount. The
+  // same form changes them (a point already loaded by the same driver and vehicle is kept). A truck for the load is not
+  // here: the dispatcher first takes «Τοπικό» off on the board, and the load goes back to «ΠΡΟΣ ΑΝΑΘΕΣΗ».
+  const _boardLocalOf = (c, side) => (c && Array.isArray(c.board) ? c.board.find((b) => b && b.side === side && b.local === true) : null);
+  // the points of the load: a stop of that side with a load leg (a ΚΑΘΟΔΟΣ loads at Veroia), as the base's act counts them
+  const _boardLocalPts = (c, side) => (c.stops || []).filter((s) => s.side === side && (s.legs || []).some((l) => l.act === 'load'));
+  const _boardLocalWhat = (c, side) => _boardLocalPts(c, side).map((s) => (s.location || '—') + ' · '
+    + (s.legs || []).filter((l) => l.act === 'load').reduce((n, l) => n + (Number(l.pallets) || 0), 0) + 'π').join(', ');
+  WN5Act.localBoard = async function localBoard(rtId, side) {
+    const sd = side === 'ANODOS' ? 'ANODOS' : 'KATHODOS';
+    const c = _cycle(_id(rtId));
+    if (!c || !_boardLocalOf(c, sd)) { WN5Act.strip(_boardHost(), _clientErr('board_local_gone', 'Το τοπικό φορτίο άλλαξε — ανανέωσε τη σελίδα')); return null; }
+    const pts = _boardLocalPts(c, sd);
+    const ll = pts.map((s) => s.local_loading).filter(Boolean);
+    const same = (k) => (ll.length && ll.every((x) => x[k] === ll[0][k]) ? ll[0][k] : null);
+    const st = { driver: same('driver_id'), truck: same('truck_id'), trailer: null, ids: { ok: false },
+      // one id per open creation window (decision 44), as the per-stop local loading
+      slot: PlanApi.slot() };
+    st.ids = typeof PlanIds !== 'undefined' ? await PlanIds.load() : { ok: false };
+    const lists = st.ids.ok ? { d: PlanIds.list('driver'), t: PlanIds.list('truck'), r: PlanIds.list('trailer') } : { d: [], t: [], r: [] };
+    const day = pts.length ? _ymdOf(pts[0].planned_from) : null;
+    const d = _dlg('local', 'Τοπικό φορτίο · ' + (sd === 'ANODOS' ? 'Άνοδος' : 'Κάθοδος') + (day ? ' · ' + _dayShort(day) : ''), { onClose: () => st.slot.close() });
+    d.ft.innerHTML = '<button type="button" class="wi4-btn" data-act="cancel">Άκυρο</button><button type="button" class="wi4-btn pri" data-act="save">Αποθήκευση</button>';
+    d.body.innerHTML = (st.ids.ok ? '' : '<div class="wn5-miss" data-ids-miss>Οι κατάλογοι δεν είναι διαθέσιμοι ακόμη: οδηγός και φορτηγό διαλέγονται όταν έρθουν.</div>')
+      + '<p data-what>' + _esc(_boardLocalWhat(c, sd) || '—') + '</p>'
+      + '<label class="wn5-field"><span>Οδηγός *</span><select data-driver data-fh-search><option value="">—</option>' + _optsHTML(lists.d, st.driver) + '</select></label>'
+      + '<label class="wn5-field"><span>Φορτηγό *</span><select data-truck data-fh-search><option value="">—</option>' + _optsHTML(lists.t, st.truck) + '</select></label>'
+      + '<label class="wn5-field"><span>Ρυμούλκα</span><select data-trailer data-fh-search><option value="">—</option>' + _optsHTML(lists.r, null) + '</select></label>';
+    if (typeof fhSelectSearchIn === 'function') fhSelectSearchIn(d.body);
+    d.refresh = () => {
+      const b = d.dlg.querySelector('[data-act="save"]');
+      if (b) b.disabled = d.locked || d.busy || !st.ids.ok || !pts.length || !st.driver || !st.truck;
+      const lack = st.ids.ok ? [!st.driver && 'οδηγός', !st.truck && 'φορτηγό'].filter(Boolean) : [];
+      _why(d.ft.querySelector('[data-act="cancel"]'), 'beforebegin', !st.ids.ok ? 'Λείπουν οι κατάλογοι: δεν φορτώθηκαν, κλείσε και ξανάνοιξε'
+        : !pts.length ? 'Το φορτίο δεν έχει σημεία φόρτωσης' : lack.length ? 'Λείπει: ' + lack.join(', ') : null);
+    };
+    d.dlg.addEventListener('change', (ev) => {
+      const el = ev.target;
+      if (el.matches('[data-driver]')) st.driver = _id(el.value);
+      else if (el.matches('[data-truck]')) st.truck = _id(el.value);
+      else if (el.matches('[data-trailer]')) st.trailer = _id(el.value);
+      else return;
+      d.refresh();
+    });
+    d.dlg.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-act]');
+      if (!b || b.disabled || !_live()) return;
+      if (b.dataset.act === 'cancel') { if (!d.busy) _close(d); return; }
+      if (b.dataset.act !== 'save') return;
+      const body = { rt_id: c.rt_id, side: sd, driver_id: st.driver, truck_id: st.truck };
+      if (st.trailer) body.trailer_id = st.trailer;
+      const driverId = st.driver;
+      _send(d, { method: 'POST', path: '/plan/loads/local', body, requestId: st.slot.id }, 'Γράφτηκε ο τοπικός οδηγός του φορτίου', {
+        slot: st.slot,
+        // request_reused = the first press was saved: the board must show every point loaded by this driver first
+        onReused: (b2) => {
+          const cy = ((b2 && b2.cycles) || []).find((x) => x.rt_id === c.rt_id);
+          const ps = cy ? _boardLocalPts(cy, sd) : [];
+          return ps.length && ps.every((s) => s.local_loading && s.local_loading.driver_id === driverId) ? cy : null;
+        },
+      });
+    });
+    d.refresh();
+    _gate(d);
+    return d;
+  };
+  WN5Act.localBoardCancel = function localBoardCancel(rtId, side) {
+    const sd = side === 'ANODOS' ? 'ANODOS' : 'KATHODOS';
+    const c = _cycle(_id(rtId));
+    if (!c || !_boardLocalOf(c, sd)) { WN5Act.strip(_boardHost(), _clientErr('board_local_gone', 'Το τοπικό φορτίο άλλαξε — ανανέωσε τη σελίδα')); return null; }
+    const ll = _boardLocalPts(c, sd).map((s) => s.local_loading).filter(Boolean);
+    const d = _dlg('local', 'Ακύρωση τοπικού οδηγού');
+    d.body.innerHTML = '<p>' + _esc([[...new Set(ll.map((x) => x.driver).filter(Boolean))].join(' / ') || '—', _boardLocalWhat(c, sd)].filter(Boolean).join(' · ')) + '</p>'
+      + '<p class="wn5-none">Οι φορτώσεις ακυρώνονται· το φορτίο μένει «Τοπικό», χωρίς οδηγό.</p>';
+    d.ft.innerHTML = '<button type="button" class="wi4-btn" data-act="cancel">Πίσω</button><button type="button" class="wi4-btn pri wn5-danger" data-act="confirm">Ακύρωση φορτώσεων</button>';
+    d.dlg.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-act]');
+      if (!b || b.disabled || !_live()) return;
+      if (b.dataset.act === 'cancel') { if (!d.busy) _close(d); return; }
+      if (b.dataset.act !== 'confirm') return;
+      // no request_id on a cancel (127, as 072's local loading); a second cancel answers already:true
+      _send(d, { method: 'POST', path: '/plan/loads/local', body: { rt_id: c.rt_id, side: sd, cancel: true } },
+        (out) => (out.already ? 'Το φορτίο δεν είχε τοπικό οδηγό' : 'Ακυρώθηκε ο τοπικός οδηγός του φορτίου'));
+    });
+    _gate(d);
+    return d;
+  };
+  ACTS['local-board'] = (el) => WN5Act.localBoard(_id(el.dataset.rt), el.dataset.side);
+  ACTS['local-board-cancel'] = (el) => WN5Act.localBoardCancel(_id(el.dataset.rt), el.dataset.side);
+
   // ═══ T18 · order card and «Διαγραφή παραγγελίας» (Figma 2011:10496), from the loaded board only (Ε-9) ═══
   // Everything the board knows of one national order: its waiting pieces and its legs on the week's cycles.
   function _orderFacts(natOrderId) {

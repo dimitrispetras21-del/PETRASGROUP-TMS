@@ -352,6 +352,8 @@ async function readBase() {
 let writing = Promise.resolve();
 const SIDE_OF = { A: 'ANODOS', K: 'KATHODOS' };
 const NOT_FIRST = 'Το φορτίο δεν γράφτηκε πρώτο, άρα ούτε αυτή η αλλαγή του.';
+// 127: the words of a cancelled local loading when the labels (core/wn5-labels.js) are not loaded - never silent
+const LOCAL_OFF = 'Οι φορτώσεις με τοπικό αυτού του φορτίου ακυρώθηκαν.';
 const INTL_TOLD = 'Ενημερώθηκε ο υπεύθυνος διεθνών για όσες δεν υπάρχουν. Την παραγγελία τη διορθώνει εκείνος.';
 const INTL_FOUND = 'Ενημερώθηκε ο υπεύθυνος διεθνών ότι βρέθηκαν τελικά.';
 // an act the sheet cannot send at all (a bug, not a rule): never the free-line words, which would name the wrong cause
@@ -458,6 +460,10 @@ function writeBase(p, done) {
       // the notice that cancels («υπάρχουν τελικά», or a step back of a strike), said as what it is
       const told = (ans && ans.ids && Array.isArray(ans.ids.told_intl)) ? ans.ids.told_intl : [];
       if (told.length) { const still = told.some(function (x) { return x && x.gone; }); E.external(function () { E.ui.alerts.push(still ? INTL_TOLD : INTL_FOUND); }); }
+      // 127 (owner 6/12): «Τοπικό» taken off, a point that left a local load, or a local load taken apart cancels its local
+      // loadings in the same act; a ΤΟΠΙΚΟ line with an amount goes to review. Said on the sheet, never silent (principle 1)
+      const lw = (ans && Array.isArray(ans.warnings) ? ans.warnings : []).filter(function (w) { return w && (w.code === 'board_local_off' || w.code === 'local_payroll_review'); });
+      if (lw.length) E.external(function () { lw.forEach(function (w) { E.ui.alerts.push(typeof WN5Lab !== 'undefined' ? WN5Lab.warningLine(w).text : LOCAL_OFF); }); });
       const nw = (ans && ans.ids && ans.ids.new) || {};
       Object.keys(made).forEach(function (key) {
         if (nw[key] == null || seen.ui !== my) return;

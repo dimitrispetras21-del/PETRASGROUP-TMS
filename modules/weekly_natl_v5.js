@@ -837,12 +837,18 @@ function _localsHTML(m) {
     const head = `<span class="wn5-loc-day${x ? ' on' : ''}">${_esc(_dl(day))}</span>`;
     if (!x) return `<div class="wn5-loc-row">${head}<span class="wn5-loc-none">κανένας τοπικός</span></div>`;
     return x.drivers.map((g, gi) => `<div class="wn5-loc-row">${gi ? '<span class="wn5-loc-day"></span>' : head}`
-      + `<span class="wn5-loc-who"><span class="wi4-l1">${_esc(g.driver)}</span><span class="wi4-l2">${_esc(g.vehicle ? g.vehicle + ' · τοπικός' : 'τοπικός')}</span></span>`
-      + '<span class="wn5-loc-moves">' + g.moves.map((mv, i) => `<span class="wn5-loc-mv${mv.dim ? ' wn5-dim' : ''}"><b class="wn5-loc-n">${circ(i)}</b>`
-        + `<span class="wn5-loc-k ${mv.kind}">${mv.kind === 'load' ? 'Φόρτωση' : 'Παράδοση'}</span>`
+      + `<span class="wn5-loc-who"><span class="wi4-l1">${_esc(g.driver)}</span><span class="wi4-l2">${_esc(g.vehicle ? g.vehicle + ' · τοπικός' : g.moves.every((mv) => mv.kind === 'board' && !mv.assigned) ? 'προς ανάθεση' : 'τοπικός')}</span></span>`
+      + '<span class="wn5-loc-moves">' + g.moves.map((mv, i) => `<span class="wn5-loc-mv${mv.dim ? ' wn5-dim' : ''}"${mv.kind === 'board' ? ` data-lb="${_id(mv.rtId)}"` : ''}><b class="wn5-loc-n">${circ(i)}</b>`
+        + `<span class="wn5-loc-k ${mv.kind}">${mv.kind === 'load' ? 'Φόρτωση' : mv.kind === 'board' ? 'Φορτίο' : 'Παράδοση'}</span>`
         + `<span class="wn5-loc-w">${_esc([mv.at, mv.what].filter(Boolean).join(' · '))}</span>`
+        // 127: what needs doing on a local load is a «!» whose words are on hover (owner 14/11: no explanations on screen);
+        // it takes focus, so the words reach the keyboard too (ux-review 6/12)
+        + (mv.warn ? `<span class="wn5-loc-bang" role="img" tabindex="0" title="${_esc(mv.warn)}" aria-label="${_esc(mv.warn)}">!</span>` : '')
         + `<span class="wn5-loc-y">${_esc([mv.side ? (mv.side === 'ANODOS' ? 'άνοδος' : 'κάθοδος') : '', mv.why].filter(Boolean).join(' · '))}</span>`
         + (mv.kind === 'load' ? `<button type="button" class="wi4-link" data-act="local-cancel" data-lm="${_id(mv.id)}">Ακύρωση</button>`
+          // 127 (owner 6/12): a local load of the board gets its local driver here, never a truck (that is «Τοπικό» off, on the board)
+          : mv.kind === 'board' ? `<button type="button" class="wi4-link" data-act="local-board" data-rt="${_id(mv.rtId)}" data-side="${_esc(mv.side)}">${mv.assigned ? 'Αλλαγή' : 'Ανάθεση'}</button>`
+            + (mv.assigned ? `<button type="button" class="wi4-link" data-act="local-board-cancel" data-rt="${_id(mv.rtId)}" data-side="${_esc(mv.side)}">Ακύρωση</button>` : '')
           : `<button type="button" class="wi4-link" onclick="WN5Hand.cycleCard(${_id(mv.rtId)})">Άνοιγμα</button>`)
         + '</span>').join('') + '</span></div>').join('');
   };

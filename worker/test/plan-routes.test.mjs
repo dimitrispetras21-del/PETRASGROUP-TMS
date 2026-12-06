@@ -737,8 +737,8 @@ test('schema_behind names 072b on the three handover routes and 072 elsewhere; s
       ['plan_transfer', '099'], ['plan_drafts_read', '102'], ['plan_draft_history', '102'], ['plan_draft_create', '102'],
       ['plan_draft_move', '102'], ['plan_draft_update', '102'], ['plan_draft_pieces', '102'], ['plan_draft_delete', '102'],
       ['plan_draft_realize', '102'], ['plan_loads_read', '121'], ['plan_board_send', '121'],
-      ['plan_board_apply', '123'], ['plan_board_unjoin', '124']],
-    'only the four 074a reads (F5), the 077 order read, the three handover routes, the transfer (099) and the eight draft routes (102), the load board two (121), its loads (123) and the undo of a join (124) name another migration');
+      ['plan_board_apply', '123'], ['plan_board_unjoin', '124'], ['plan_board_local_assign', '127']],
+    'only the four 074a reads (F5), the 077 order read, the three handover routes, the transfer (099) and the eight draft routes (102), the load board two (121), its loads (123), the undo of a join (124) and the local driver (127) name another migration');
   // the Move that would narrow a cycle past a handover with the list bypassed: 422, the RT and the time in brackets
   routes.length = 0;
   on('POST', 'rpc/plan_move_pieces', () => planReject('seg_outside', 'RT-1290 26/10 09:00'));
@@ -1323,6 +1323,38 @@ test('124: POST /plan/loads/unjoin → one plan_board_unjoin {p, p_actor, p_role
     assert.match(r.json.error.message, /δεν βγαίνει πια χωριστά/);
     assert.doesNotMatch(r.json.error.message, /RT-\d|\(\d/, 'no code in the text (owner 8/11)');
   }
+});
+
+test('127: POST /plan/loads/local → one plan_board_local_assign {p, p_actor, p_role} for the five roles of local-loading; its three refusals → 422 in Greek, no code; 503 before 127', async () => {
+  const ok = { ok: true, op: 'plan_board_local_assign', dry_run: false, already: false,
+    ids: { rt_id: 9, side: 'ANODOS', local_move_ids: [51, 52], kept: [] },
+    warnings: [{ code: 'board_local_vehicle', rt_id: 9, side: 'ANODOS' }], notice_ids: [] };
+  on('POST', 'rpc/plan_board_local_assign', () => json(ok));
+  const body = { rt_id: 9, side: 'ANODOS', driver_id: 4, truck_id: 7, request_id: '7a1c0e52-2b8e-4f0a-9d55-0c6a3e7d9b21' };
+  for (const role of ALL_ROLES) {
+    calls.length = 0;
+    const r = await callOpen(role, 'POST', '/plan/loads/local', body);
+    assert.equal(r.status, 200, `${role}: ${r.text}`);
+    assert.deepEqual(r.json, ok, 'the warning board_local_vehicle reaches the screen as is');
+    assert.deepEqual(rpcCalls().map((c) => c.table), ['rpc/plan_board_local_assign']);
+    assert.deepEqual(rpcCalls()[0].body.p, body);
+    assert.equal(rpcCalls()[0].body.p_role, role);
+  }
+  for (const [code, words] of [['board_local_gone', /δεν υπάρχει πια/], ['board_not_local', /δεν είναι πια «Τοπικό»/], ['board_local_empty', /σημεία φόρτωσης/]]) {
+    routes.length = 0;
+    on('POST', 'rpc/plan_board_local_assign', () => planReject(code, '9:ANODOS'));
+    const r = await callOpen('dispatcher', 'POST', '/plan/loads/local', body);
+    assert.equal(r.status, 422, r.text);
+    assert.equal(r.json.error.code, code);
+    assert.equal(r.json.error.detail, '9:ANODOS');
+    assert.match(r.json.error.message, words);
+    assert.doesNotMatch(r.json.error.message, /RT-\d|\(\d/, 'no code in the text (owner 8/11)');
+  }
+  routes.length = 0;
+  on('POST', 'rpc/plan_board_local_assign', () => pgError(404, { code: 'PGRST202', details: null, hint: null, message: 'Could not find the function public.plan_board_local_assign in the schema cache' }));
+  const r = await callOpen('owner', 'POST', '/plan/loads/local', body);
+  assert.equal(r.status, 503, r.text);
+  assert.equal(r.json.error.message, 'Η βάση δεν έχει ακόμη το migration 127 (Εβδομαδιαίο Εθνικών) — ενημέρωσε τον Δημήτρη');
 });
 
 test('099 dry run: the preview is served as is (trucks, vs_day, waiting, whole_vehicle) to every role; its conflict gets the Greek text', async () => {

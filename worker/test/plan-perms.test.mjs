@@ -64,7 +64,10 @@ const EXPECT = {
   // 123 the board's loads and «δεν υπάρχουν» (owner 5/12, E1): only owner + dispatcher write them
   'loads-apply': { POST: DESK },
   // 124 the undo of a join (owner 5/12, E1/E2): only owner + dispatcher, as the loads themselves
-  'loads-unjoin': { POST: DESK }
+  'loads-unjoin': { POST: DESK },
+  // 127 the local driver of a local board load (owner 6/12): given in the Weekly's ΤΟΠΙΚΑ panel, so the same roles as
+  // 'local-loading', which it calls per point - not the board's DESK
+  'loads-local': { POST: ROLES }
 };
 
 test('PLAN_PERMS equals the plan\'s table, cell by cell (nothing more, nothing less)', () => {
@@ -153,7 +156,8 @@ const REQ = {
   'loads GET': ['GET', '/plan/loads?from=2026-12-07'],
   'loads-send POST': ['POST', '/plan/loads/send', { order_id: 5, sent: true, expect: false }],
   'loads-apply POST': ['POST', '/plan/loads/apply', { request_id: 'r', expect: { 'gone:41': null }, set: { 'gone:41': 2 } }],
-  'loads-unjoin POST': ['POST', '/plan/loads/unjoin', { rt_id: 9, side: 'ANODOS' }]
+  'loads-unjoin POST': ['POST', '/plan/loads/unjoin', { rt_id: 9, side: 'ANODOS' }],
+  'loads-local POST': ['POST', '/plan/loads/local', { rt_id: 9, side: 'ANODOS', driver_id: 4, truck_id: 7, request_id: 'r' }]
 };
 // every route of the two families is refused to an unknown role and needs a token (the table test above covers the
 // resource / method cells; these are the remaining paths of the same resources)

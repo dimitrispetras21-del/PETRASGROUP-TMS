@@ -148,7 +148,21 @@ function dlRelayWord(m) { return (m.move_kind === 'relay_loading' ? 'φόρτω�
 // The day's label is the trigger's own route text («ΤΟΠΙΚΟ · παράδοση 415 ·
 // φόρτωση 431», dl_local_day_sync) — one source for card, A4 and CSV; the DB
 // also compares it to know that the day's relays changed.
-function dlLocalLabel(e) { return String(e.route_text || '').trim() || 'ΤΟΠΙΚΟ'; }
+// 127 (owner 6/12, the coordinator's rule for «ΤΟΠΙΚΟ»): a local loading of a national load has no order, so the
+// trigger names its trip by code («φόρτωση RT-1543», 071) - the base keeps that text, it is how it sees the day's moves
+// change. A person reads no code (owner 8/11): those parts read «φόρτωση εθνικού», counted; the line is already the
+// driver's and the day's, and the whole route text stays in the tooltip for search (dlLocalCodes).
+const DL_NAT_LOADING = /^φόρτωση RT-\S+$/;
+function dlLocalLabel(e) {
+  const t = String(e.route_text || '').trim();
+  if (!t) return 'ΤΟΠΙΚΟ';
+  const parts = t.split(' · ');
+  const nat = parts.filter(p => DL_NAT_LOADING.test(p)).length;
+  if (!nat) return t;
+  return parts.filter(p => !DL_NAT_LOADING.test(p)).concat(nat === 1 ? 'φόρτωση εθνικού' : nat + ' φορτώσεις εθνικού').join(' · ');
+}
+// the route text as the base wrote it, only when the label hid a code of it (the tooltip's search words)
+function dlLocalCodes(e) { const t = String(e.route_text || '').trim(); return t && t !== dlLocalLabel(e) ? t : ''; }
 // The international RT line: who did the local part and when — never an
 // amount. OWNER-Q4 answered 4/10 («οχι»): the international's trip value is
 // never reduced automatically; accounting sees «⇄ τοπ.» and judges.
@@ -510,7 +524,7 @@ function dlEntryRowHtml(e) {
   const relayBadge = (isTrip && e.rt_id && dlRelayList(e).length) ? `<span class="dl-relay" title="${escapeHtml(dlRelayTitle(e))}">${escapeHtml(dlRelayShort(e))}</span>` : '';
   const localRts = isLocal ? dlRelayRtCodes(e).join(', ') : '';
   const localTitle = isLocal ? 'Γραμμή τοπικού οδηγού: τη μέρα και τη διαδρομή τις κρατούν οι τοπικές κινήσεις (Weekly) — εδώ μόνο ποσά. Αξία 0 = δεν πληρώνεται χωριστά.'
-    + (localRts ? '\nΕξυπηρέτησε: ' + localRts : '') + (e.note ? '\nΣημείωση: ' + e.note : '') : '';
+    + (localRts ? '\nΕξυπηρέτησε: ' + localRts : '') + (dlLocalCodes(e) ? '\n' + dlLocalCodes(e) : '') + (e.note ? '\nΣημείωση: ' + e.note : '') : '';
   // 042 (owner 21/9, w11 θέμα 3): when the trip has CASH lines in Έξοδα
   // Δρομολογίων, Μετρητά Μ is THEIR sum — the DB writes it and refuses a
   // hand-typed value (dl_cash_lock), so the cell is read-only here too.
@@ -1759,5 +1773,5 @@ async function dlBulkSubmit() {
 // node:test reads these; the browser ignores the guard.
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { dlEur, dlBalanceWord, dlDelta, dlTypeLabel, dlDateRange, dlMoney, dlPeriod, dlEntryAmounts, dlReviewNote, dlReviewPersisted,
-    dlIsLocal, dlRelayList, dlRelayRtCodes, dlLocalLabel, dlRelayTitle, dlRelayShort, dlLocalCanCancel };
+    dlIsLocal, dlRelayList, dlRelayRtCodes, dlLocalLabel, dlLocalCodes, dlRelayTitle, dlRelayShort, dlLocalCanCancel };
 }
