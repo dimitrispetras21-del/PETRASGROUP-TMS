@@ -82,7 +82,10 @@ function create(hooks) {
       hmem: {}, info: false, note: '', today: today, outOpen: false, arrive: (arrive || []).slice(), sel: {}, cur: null, last: null,
       // 125: the base's unread notices - by point (notes: point db id → [notice]) and the deleted orders that left his loads (left: [{id, text}]).
       // Outside his history like every other fact from outside; `read` = the ids he has marked, kept out until a read no longer has them
-      notes: {}, left: [], read: {} };
+      notes: {}, left: [], read: {},
+      // 126: a line without an order that the base holds is a point of its own (shipments.unordered). key → its point id, for this opening
+      // only and outside his history: a step back that brings the line back after the base deleted the point sends it as a new line
+      fdb: {} };
   }
   ui = freshUi('1970-01-01');
 
@@ -96,7 +99,12 @@ function create(hooks) {
   function byDb(db) { for (let i = 0; i < S.orders.length; i++) for (let j = 0; j < S.orders[i].ships.length; j++) if (S.orders[i].ships[j].db === db) return S.orders[i].ships[j]; return null; }
   /* a load of the base: its lines name points by the base's id. A line whose point the read did not bring cannot be drawn: it is said, never
      dropped in silence (principle 1) */
-  function frameItems(fr, lost) { const a = []; (fr.items || []).forEach((x) => { const s = byDb(x[0]); if (!s) { lost.push(x[0]); return; } const it = { ship: s.id, n: x[1] }; if (x[2]) it.h = x[2]; a.push(it); }); return a; }
+  /* 126: a line of the base with no order behind it (x[3] = {free: place, loc}) is a free line again, under the key it already had on this
+     sheet: a fresh read never renames what he is looking at or what his history names */
+  function freeKey(db) { for (const k in ui.fdb) if (ui.fdb[k] === db) return k; const k = nid('x'); ui.fdb[k] = db; return k; }
+  function frameItems(fr, lost) { const a = []; (fr.items || []).forEach((x) => { const m = x[3];
+      if (m && m.free != null) { const it = { free: 1, key: freeKey(x[0]), place: String(m.free), n: x[1] }; if (m.loc != null) it.loc = m.loc; if (x[2]) it.h = x[2]; a.push(it); return; }
+      const s = byDb(x[0]); if (!s) { lost.push(x[0]); return; } const it = { ship: s.id, n: x[1] }; if (x[2]) it.h = x[2]; a.push(it); }); return a; }
   function makeFrame(fr, lost) { return { id: nid('f'), kind: fr.kind, day: fr.day, items: frameItems(fr, lost), truck: fr.truck || null, local: !!fr.local, db: fr.key }; }
   function takeNotes(data) { const r = ui.read, notes = {}, sn = data.notes || {}; for (const k in sn) { const a = (sn[k] || []).filter((x) => !r[x.id]); if (a.length) notes[k] = a; }
     ui.notes = notes; ui.left = (data.left || []).filter((x) => !r[x.id]); }
@@ -108,7 +116,9 @@ function create(hooks) {
   function lostSay(lost) { if (lost.length) ui.alerts.push('Ένα φορτίο έχει γραμμή που ο πίνακας δεν βρίσκει (' + lost.length + '). Πες το στον Δημήτρη.'); }
   /* the board as it comes in: { kind, today, orders: [[kind, full reference, day, [[place, pallets, from, arrives, {db, gone}], …], notSent, {key}], …],
      frames: [{ key, kind, day, local, truck: [plate, driver] | null, items: [[point db id, pallets, hour], …] }], arrive } */
-  function load(data) { SEQ = 1; const open = S ? S.open : true, lost = []; ui = freshUi(data.today, data.arrive); S = { kind: data.kind || 'A', orders: [], frames: [], open: open }; takeNotes(data);
+  /* 126 (owner 29/11, «θυμάται την τελευταία ώρα ανά τόπο»): the base's last hour per side and place; what he types afterwards replaces it */
+  function takeHours(data) { const h = data.hours || {}; for (const k in h) if (h[k]) ui.hmem[k] = h[k]; }
+  function load(data) { SEQ = 1; const open = S ? S.open : true, lost = []; ui = freshUi(data.today, data.arrive); S = { kind: data.kind || 'A', orders: [], frames: [], open: open }; takeNotes(data); takeHours(data);
     (data.orders || []).forEach((o) => S.orders.push(makeOrder(o[0], o[1], o[2], o[3], o[4], o[5]))); (data.frames || []).forEach((fr) => S.frames.push(makeFrame(fr, lost)));
     lostSay(lost); V.prevDone = {}; V.fresh1 = {}; H.render(); }
 
@@ -248,7 +258,7 @@ function create(hooks) {
       if (b && (t.fit || (t.head && it.n > CAP - total(b)))) { n = Math.min(it.n, CAP - total(b)); if (n < 1) { full = true; return false; } }
       const all = n === it.n; if (all) a.items.splice(i, 1); else it.n -= n;
       if (!b) { b = target(t, a.kind, a.day); if (!b) return false; }
-      if (it.free) { const x = all ? it : { free: 1, key: nid('x'), place: it.place, n: n }; if (!all && it.h) x.h = it.h; if (t.at == null || t.at >= b.items.length) b.items.push(x); else b.items.splice(t.at, 0, x); } else addTo(b, it.ship, n, t.at, it.h); },
+      if (it.free) { const x = all ? it : freeIt(it.place, n, it.loc); if (!all && it.h) x.h = it.h; if (t.at == null || t.at >= b.items.length) b.items.push(x); else b.items.splice(t.at, 0, x); } else addTo(b, it.ship, n, t.at, it.h); },
       what + (t.frame === fromId ? ', σειρά' : t.del ? ', σβήσιμο' : ''));
     if (!ok && full) { say('Το φορτίο είναι γεμάτο: δεν μπήκε τίποτα.', true); H.render(); }
     return ok; }
@@ -272,8 +282,10 @@ function create(hooks) {
      («Χωρίς παραγγελία N») for as long as it has none, even after its load has left the board (rule 9). It gets its order from its own «—»: tied to an
      order that waits on the left (the same place first), or made a new order. Tied, it takes as many pallets as the order still has; what is over
      stays a line without an order */
-  function addFreeDay(day, place, n) { return act(() => { const f = target({ day: day }, S.kind, day); if (!f) return false; f.items.push({ free: 1, key: nid('x'), place: place, n: n }); }, place + ' ' + n + ', νέο φορτίο ' + dShort(day)); }
-  function addFree(fid, place, n) { return act(() => { const f = frame(fid); if (!f) return false; f.items.push({ free: 1, key: nid('x'), place: place, n: n }); }, place + ' ' + n); }
+  /* `loc` = the place's id in the catalogue (126: the base makes the point there); the board that types a place it cannot name gives none */
+  function freeIt(place, n, loc) { const it = { free: 1, key: nid('x'), place: place, n: n }; if (loc != null) it.loc = loc; return it; }
+  function addFreeDay(day, place, n, loc) { return act(() => { const f = target({ day: day }, S.kind, day); if (!f) return false; f.items.push(freeIt(place, n, loc)); }, place + ' ' + n + ', νέο φορτίο ' + dShort(day)); }
+  function addFree(fid, place, n, loc) { return act(() => { const f = frame(fid); if (!f) return false; f.items.push(freeIt(place, n, loc)); }, place + ' ' + n); }
   function loose() { const a = []; S.frames.forEach((f) => { f.items.forEach((it) => { if (it.free || find(it.ship).o.del) a.push({ f: f, it: it }); }); }); return a.sort((x, y) => (x.f.day < y.f.day ? -1 : x.f.day > y.f.day ? 1 : 0)); }
   function cands(fid, key) { const f = frame(fid), it = f && item(f, key), a = []; if (!it || !it.free) return a; const pl = it.place.toLowerCase();
     S.orders.forEach((o) => { if (o.kind === f.kind && o.sent && !o.del) o.ships.forEach((s) => { if (rest(s.id) > 0) a.push({ o: o, s: s, same: s.place.toLowerCase() === pl ? 0 : 1 }); }); });
@@ -352,7 +364,7 @@ function create(hooks) {
      pallets still in a load of the base (a base before 125) does it stay, marked, as a deletion */
   function sync(data) { external(() => { reconcile(data); }); }
   function reconcile(data) { const pend = {}, lost = [], seenO = {}, seenF = {}, inBase = {}; ui.pending.forEach((p) => { for (const k in p.t) pend[k] = 1; });
-    if (data.today) ui.today = data.today; takeNotes(data);
+    if (data.today) ui.today = data.today; takeNotes(data); takeHours(data);
     (data.frames || []).forEach((fr) => { (fr.items || []).forEach((x) => { inBase[x[0]] = 1; }); });
     // what of a point still sits in a load: a load of the base only when the base itself still has the point in one (a base before 125; E8
     // takes the pallets of a point that left out of the loads, and its notice says so), and a load the base does not have at all (never a
