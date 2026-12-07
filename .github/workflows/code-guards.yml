@@ -206,3 +206,18 @@ jobs:
         run: >-
           node --test
           tests/sql-116-retention.test.js tests/sql-117-audit-standard.test.js tests/audit-updates-changed-only.test.js
+
+  driver-avail-stamp:
+    name: The driver queue's «Updated By» and reset time come from the Worker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # T245 (ValueDriven 7/12, Dimitris's question 5/12): on the four facade write paths and DELETE the Worker writes «Updated By»
+      # from the token and «Deleted At» from its own clock, null kept for a restore, a non-date refused; the deploy guard's --dstamp marker.
+      # Node only, no npm install.
+      - name: Run the driver availability stamp tests
+        run: node --test worker/test/driver-avail-stamp.test.mjs worker/test/local-relay.test.mjs

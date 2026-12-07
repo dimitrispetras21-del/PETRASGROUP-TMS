@@ -29,7 +29,7 @@ const parts = [
   fn('columnToLabel'), fn('fieldsToColumns'), fn('filterFieldMap'), fn('toAirtableRecord'),
   lift(/\/\/ src\/lib\/formula-translate\.js[\s\S]*?(?=\/\/ src\/lib\/facade-links\.js)/, 'formula-translate section'),
   fn('preResolveLinkTerms'), fn('resolveLinksOnWrite'),
-  fn('authorizeWrite'), fn('refuseReadOnly'), fn('buildWriteRow'), fn('buildWriteRows'),
+  fn('authorizeWrite'), fn('refuseReadOnly'), fn('applyServerStamps'), fn('buildWriteRow'), fn('buildWriteRows'),
   fn('invoiceMarkError'), fn('invoiceNeedsBefore'),
   // one mapper for the stock (057), relay (060) and national v5 (071/072)
   // families: all five tables

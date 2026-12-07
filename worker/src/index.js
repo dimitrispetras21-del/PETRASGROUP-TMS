@@ -2236,7 +2236,12 @@ var TABLES = {
       "Deleted At": "deleted_at"
     },
     links: { Driver: { column: "driver_id", table: "drivers" } },
-    computed: { "Updated At": "updated_at" }
+    computed: { "Updated At": "updated_at" },
+    // Who changed it and when it was reset come from the Worker, never the browser (Dimitris's question 5/12/2026,
+    // ops T245): «Updated By» = the token's name on every POST and PATCH, whatever the request sent; «Deleted At» =
+    // the server's time when the request sets it, and null passes through so «bring back» still works. The real
+    // actor was already in audit_log (caller.sub); this makes the panel's «άλλαξε από» line agree with it.
+    serverStamps: { actor: "updated_by", now: ["deleted_at"] }
   }
 };
 function tableConfig(tableId) {
@@ -2830,6 +2835,29 @@ function refuseReadOnly(cfg, fieldsList, origin, env) {
     : `Τα πεδία ${named} τα υπολογίζει η βάση και δεν γράφονται`, 400, origin, env);
 }
 __name(refuseReadOnly, "refuseReadOnly");
+// A table's `serverStamps` (opt-in, today only tblDriverAvail): columns the Worker writes itself on every facade
+// POST and PATCH, applied after the «No writable fields» check so a stamp alone never makes an empty request a write.
+//   actor: column set to the caller's name from the token (sub when the token has no name), the browser's value ignored
+//   now:   columns that get the server's time when the request gives them a date; null is kept (a restore), and
+//          anything else ("" included) is refused, never read as «set» (principle 1)
+// Returns an error message for a 400, or null.
+function applyServerStamps(cfg, row, caller) {
+  const s = cfg.serverStamps;
+  if (!s || !row) return null;
+  for (const col of s.now || []) {
+    const v = row[col];
+    if (v !== void 0 && v !== null && !(typeof v === "string" && !Number.isNaN(Date.parse(v)))) {
+      return `Invalid value for ${col}: a date or null`;
+    }
+  }
+  if (s.actor) row[s.actor] = caller.name || caller.sub;
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  for (const col of s.now || []) {
+    if (row[col] !== void 0 && row[col] !== null) row[col] = now;
+  }
+  return null;
+}
+__name(applyServerStamps, "applyServerStamps");
 async function buildWriteRow(cfg, fields, origin, env) {
   const readOnlyErr = refuseReadOnly(cfg, [fields], origin, env);
   if (readOnlyErr) return { error: readOnlyErr, dropped: [] };
@@ -2966,6 +2994,8 @@ async function handleFacadeCreate(request, tableId, origin, env, ctx) {
   if (Object.keys(row).length === 0) {
     return jsonError("No writable fields in request", 400, origin, env);
   }
+  const stampErr = applyServerStamps(cfg, row, caller);
+  if (stampErr) return jsonError(stampErr, 400, origin, env);
   row.legacy_id = mintLegacyId();
   let created;
   try {
@@ -3116,6 +3146,8 @@ async function facadeBatchCreate(entries, cfg, caller, origin, env, ctx) {
     if (Object.keys(row).length === 0) {
       return jsonError("No writable fields in request", 400, origin, env);
     }
+    const stampErr = applyServerStamps(cfg, row, caller);
+    if (stampErr) return jsonError(stampErr, 400, origin, env);
     row.legacy_id = mintLegacyId();
   }
   // ONE insert = one transaction: every row lands or none does. The old
@@ -3232,6 +3264,8 @@ async function handleFacadeBatchUpdate(request, tableId, origin, env, ctx) {
     if (Object.keys(patch).length === 0) {
       return jsonError("No writable fields in request", 400, origin, env);
     }
+    const stampErr = applyServerStamps(cfg, patch, caller);
+    if (stampErr) return jsonError(stampErr, 400, origin, env);
   }
   // Το «πριν» για όλες τις γραμμές σε ΜΙΑ ανάγνωση — τεκμηρίωση, όχι προϋπόθεση.
   let beforeBy = /* @__PURE__ */ new Map();
@@ -4130,6 +4164,8 @@ async function handleFacadeUpdate(request, tableId, recId, origin, env, ctx) {
   if (Object.keys(patch).length === 0) {
     return jsonError("No writable fields in request", 400, origin, env);
   }
+  const stampErr = applyServerStamps(cfg, patch, caller);
+  if (stampErr) return jsonError(stampErr, 400, origin, env);
   // Διαβάζεται ΠΡΙΝ το dbUpdate — μετά δεν υπάρχει τρόπος να ανακτηθεί.
   const before = await readRowBefore(env, cfg.pg, recId);
   const owned = planOwnedRefusal(cfg, before, origin, env);
@@ -4297,10 +4333,11 @@ async function handleFacadeDelete(request, tableId, recId, origin, env) {
     if (rowClosed) return rowClosed;
   }
   let deleted;
+  // A table with serverStamps also records who deleted it (T245: the owner reaches tblDriverAvail DELETE through «*»)
+  const softDelete = { deleted_at: (/* @__PURE__ */ new Date()).toISOString() };
+  applyServerStamps(cfg, softDelete, caller);
   try {
-    deleted = await dbUpdate(env, cfg.pg, "legacy_id", recId, {
-      deleted_at: (/* @__PURE__ */ new Date()).toISOString()
-    });
+    deleted = await dbUpdate(env, cfg.pg, "legacy_id", recId, softDelete);
   } catch (e) {
     console.error(`DELETE facade ${cfg.name}`, e.message);
     // e.g. unmarking a lot that already has pieces (stock_guard_lots).
