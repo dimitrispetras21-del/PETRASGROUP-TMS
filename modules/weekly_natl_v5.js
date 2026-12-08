@@ -819,8 +819,9 @@ function _boardHTML(m, known) {
 }
 // «ΤΟΠΙΚΑ» under the board (owner 8/11, Figma 2607:8131 approved; the v4 board's «ΤΟΠΙΚΕΣ» section back): one line per
 // day of the week, one local driver per line, his moves ①② in time order — Φόρτωση (a local loading) or Παράδοση
-// (✈ «Παράδοση με τοπικό», a vehicle change). The words are WN5L.localPanel's; every day is drawn (days always open,
-// owner 12/10), an empty one says «κανένας τοπικός». A move's button acts on THAT move: «Ακύρωση» of a loading
+// (✈ «Παράδοση με τοπικό», a vehicle change). The words are WN5L.localPanel's. Only the days with a move are drawn
+// (owner 8/12/2026, «να χωράνε περισσότερες γραμμές»: seven «κανένας τοπικός» lines took a screen's worth of height);
+// a week with none says so on one line. A move's button acts on THAT move: «Ακύρωση» of a loading
 // (the T17 cancel), «Άνοιγμα» of a delivery (the cycle card where the change lives).
 function _localsHTML(m) {
   if (!m || !m.week) return '';
@@ -856,7 +857,9 @@ function _localsHTML(m) {
     // owner 14/11: no explanations on screen - the rule for a move of another week's trip is a «!» with its words on hover;
     // inside <summary>, so a click on it must not fold the panel (ux-review 8/12)
     + '</span><span class="wn5-loc-bang" role="img" tabindex="0" onclick="event.preventDefault()" title="Κίνηση για δρομολόγιο άλλης εβδομάδας: στην εβδομάδα εκείνη" aria-label="Κίνηση για δρομολόγιο άλλης εβδομάδας: στην εβδομάδα εκείνη">!</span></summary>'
-    + days.map(dayHTML).join('') + '</details>';
+    + (days.some((d) => byDay.has(d)) ? days.filter((d) => byDay.has(d)).map(dayHTML).join('')
+      : '<div class="wn5-loc-row wn5-loc-empty wn5-loc-wk"><span class="wn5-loc-none">κανένας τοπικός αυτή την εβδομάδα</span></div>')
+    + '</details>';
 }
 function _addDay(ymd, n) { const [y, mo, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, mo - 1, d + n)).toISOString().slice(0, 10); }
 function _qbandHTML(m, known) {

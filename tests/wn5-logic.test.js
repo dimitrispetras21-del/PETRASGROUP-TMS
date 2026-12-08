@@ -36,11 +36,12 @@ const dayOf = (m, key) => (m.days.find((d) => d.rows.some((r) => r.key === key))
 test("owner 8/11: ΚΑΘΟΔΟΣ by its first delivery day, a row without ΚΑΘΟΔΟΣ by its ΑΝΟΔΟΣ loading day; 'Χωρίς κάθοδο'", () => {
   const m = M();
   assert.deepStrictEqual(m.days.map((d) => d.head), ['ΣΑΒΒΑΤΟ 10/10', 'ΚΥΡΙΑΚΗ 11/10', 'ΔΕΥΤΕΡΑ 12/10', 'ΤΡΙΤΗ 13/10', 'ΤΕΤΑΡΤΗ 14/10', 'ΠΕΜΠΤΗ 15/10', 'ΠΑΡΑΣΚΕΥΗ 16/10']);
-  // inside a day: cycles first by that delivery's time, then the loads waiting for a vehicle; RT-108 loads Fri 16/10
+  // inside a day: cycles first, in tiers (owner 8/12: RT-102 down and back, RT-103 down only, RT-104 partner), each by
+  // that delivery's time, then the loads waiting for a vehicle; RT-108 loads Fri 16/10
   // and delivers Sat 17/10 — next week's row, drawn whole at the bottom of this Friday (away 'to'). Owner 8/12: the
   // stock (4301) and the piece a cycle unloaded at Veroia (4302) are rows too, each alone (the Veroia board is gone)
   assert.deepStrictEqual(m.days.map((d) => d.rows.map((r) => r.key)), [
-    [], [], ['rt:101', 'wait:4101', 'wait:4103', 'wait:4301'], ['rt:103', 'rt:102', 'rt:104', 'wait:4302'],
+    [], [], ['rt:101', 'wait:4101', 'wait:4103', 'wait:4301'], ['rt:102', 'rt:103', 'rt:104', 'wait:4302'],
     ['rt:106', 'wait:4105'], ['rt:105', 'rt:107'], ['wait:4104', 'rt:108']]);
   assert.strictEqual(rowOf(m, 'rt:106').kath, null, 'an ANODOS-only cycle has no ΚΑΘΟΔΟΣ («Χωρίς κάθοδο»)');
   assert.strictEqual(rowOf(m, 'rt:106').dayKey, rowOf(m, 'rt:106').anod.day, 'without ΚΑΘΟΔΟΣ: the ΑΝΟΔΟΣ loading day');
@@ -641,4 +642,16 @@ test('128: the hunk adds to hub[] the very board_sent definition waiting[] has h
   assert.ok(def(src124, 'ps'), '124 waiting[]');
   assert.ok(def(src128, 'hb'), '128 hub[]');
   assert.strictEqual(def(src128, 'hb').replace(/\s+/g, ' ').replace('hb.', 'ps.'), def(src124, 'ps').replace(/\s+/g, ' '));
+});
+
+test('owner 8/12: a day\'s cycles in tiers — our truck both sides, our truck one side, partner, no vehicle — then time', () => {
+  const m = M();
+  assert.deepStrictEqual(['rt:102', 'rt:103', 'rt:104', 'rt:108'].map((k) => rowOf(m, k).tier), [0, 1, 2, 3]);
+  const r = (key, tier, at) => ({ dayKey: '2026-10-13', kind: 'cycle', tier, sortAt: at, key });
+  const rows = [r('par', 2, '2026-10-13T04:00:00Z'), r('one', 1, '2026-10-13T03:00:00Z'), { dayKey: '2026-10-13', kind: 'unassigned', sortAt: '2026-10-13T01:00:00Z', key: 'w' },
+    r('both-late', 0, '2026-10-13T09:00:00Z'), r('both', 0, '2026-10-13T05:00:00Z'), r('bare', 3, '2026-10-13T02:00:00Z')];
+  assert.deepStrictEqual(rows.sort(L.rowOrder).map((x) => x.key), ['both', 'both-late', 'one', 'par', 'bare', 'w']);
+  // the truck numbers follow the new order (boardNumbers counts the rows as they stand)
+  const no = L.boardNumbers(m);
+  assert.ok(no.get(102) < no.get(103) && no.get(103) < no.get(104));
 });
