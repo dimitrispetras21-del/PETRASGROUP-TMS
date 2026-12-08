@@ -187,12 +187,13 @@ button.mnt-kpi:hover { background:var(--surface-sunken); }
 .mnt-bad { color:var(--danger); font-weight:500; }
 .mnt-warn { color:var(--warn); font-weight:500; }
 .mnt-ok { color:var(--ok); font-weight:700; }
-/* Expiry scale (_dueText band): solid colours, text ≥ 6.4:1 on each; printed as shown. */
+/* Expiry scale (_dueText band): each band louder than the one before (yellow, orange, red,
+   solid red when expired) so a lone badge reads on its own; text ≥ 5.8:1; printed as shown. */
 .mnt-due { display:inline-block; padding:1px 6px; border-radius:4px; font-weight:600; line-height:1.4; white-space:nowrap; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
 .mnt-due-g { background:#DCFCE7; color:#166534; }
-.mnt-due-lg { background:#ECFCCB; color:#3F6212; }
-.mnt-due-o { background:#FFEDD5; color:#9A3412; }
-.mnt-due-r { background:#FEE2E2; color:#991B1B; }
+.mnt-due-y { background:#FEF9C3; color:#854D0E; }
+.mnt-due-o { background:#FDBA74; color:#431407; }
+.mnt-due-r { background:#F87171; color:#450A0A; }
 .mnt-due-x { background:#B91C1C; color:#FFFFFF; }
 .mnt-cell-edit { cursor:pointer; }
 .mnt-cell-edit:hover { text-decoration:underline dotted; }
@@ -355,7 +356,9 @@ function _expiryWarnDays(country, label) {
 function _dueText(days, warn = 30) {
   if (days === null) return { cls: 'mnt-dim', band: '', text: '—' };
   if (days < 0) return { cls: 'mnt-bad', band: 'mnt-due mnt-due-x', text: `ληγμένο ${-days} ημ.` };
-  const band = 'mnt-due ' + (days <= 14 ? 'mnt-due-r' : days <= Math.max(30, warn) ? 'mnt-due-o' : days <= 60 ? 'mnt-due-lg' : 'mnt-due-g');
+  // Thodoris's bands (call 15/10): red from 10 days, orange from 20, yellow from 30
+  // (or the document's own warning, e.g. 60 for a Bulgarian ΚΤΕΟ), green before.
+  const band = 'mnt-due ' + (days <= 10 ? 'mnt-due-r' : days <= 20 ? 'mnt-due-o' : days <= Math.max(30, warn) ? 'mnt-due-y' : 'mnt-due-g');
   if (days <= warn) return { cls: 'mnt-warn', band, text: `σε ${days} ημ.` };
   return { cls: 'mnt-dim', band, text: `σε ${days} ημ.` };
 }
@@ -1996,7 +1999,8 @@ function _mreqSheetFields(f) {
     ['Κατάσταση', MREQ_STATUS_LABEL[f['Status']] || f['Status'] || '—'],
     ['Ημ. αναφοράς', _fmtDMY(f['Date Reported'], true)],
     ['Συνεργείο', f['Workshop'] || '—'],
-    ['Εκτ. κόστος', _fmtCost(f['Estimated Cost'])],
+    // No estimated cost on the sheet or the WhatsApp text (owner, call 16/10/2026: «δεν υπάρχει λόγος να το
+    // κρατήσουμε»). The form field stays until he says it goes too.
   ];
 }
 function _mreqText(recId) {
