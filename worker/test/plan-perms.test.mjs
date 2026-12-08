@@ -58,15 +58,14 @@ const EXPECT = {
   // 102 «Σύνθεση φορτίων» (owner 2/11, E3): read, create, change and delete a draft - every role that writes on the
   // board; its realize is resource legs (above), as POST /plan/legs
   drafts: { GET: ROLES, POST: ROLES, PATCH: ROLES },
-  // 121 the national load board (owner 5/12, E1): every role reads it; only owner + dispatcher send to it
+  // 121 / 123 / 124 the national load board: every role reads it. Its writes (send, the loads and «δεν υπάρχουν», the
+  // undo of a join) were owner + dispatcher (E1, 5/12); the owner opened them to every role on 8/12 (wave 5)
   loads: { GET: ROLES },
-  'loads-send': { POST: DESK },
-  // 123 the board's loads and «δεν υπάρχουν» (owner 5/12, E1): only owner + dispatcher write them
-  'loads-apply': { POST: DESK },
-  // 124 the undo of a join (owner 5/12, E1/E2): only owner + dispatcher, as the loads themselves
-  'loads-unjoin': { POST: DESK },
+  'loads-send': { POST: ROLES },
+  'loads-apply': { POST: ROLES },
+  'loads-unjoin': { POST: ROLES },
   // 127 the local driver of a local board load (owner 6/12): given in the Weekly's ΤΟΠΙΚΑ panel, so the same roles as
-  // 'local-loading', which it calls per point - not the board's DESK
+  // 'local-loading', which it calls per point
   'loads-local': { POST: ROLES }
 };
 
@@ -193,9 +192,9 @@ test('every refused (role, route) → 403 in the /plan/* shape, before any DB ca
       }
     }
   }
-  // 3 delete-type resources × 3 roles (decision 41), minus the accountant's order delete (owner 4/12/2026, T162),
-  // plus the load board's send, its act (123) and the undo of a join (124) × 3 roles each (owner 5/12, E1)
-  assert.equal(refused, 17, 'refused cells of the table');
+  // 3 delete-type resources × 3 roles (decision 41), minus the accountant's order delete (owner 4/12/2026, T162).
+  // The load board's three writes (9 cells under E1, 5/12) are open to every role since 8/12 (wave 5).
+  assert.equal(refused, 8, 'refused cells of the table');
 });
 
 test('an unknown role (forged or stale JWT role) is refused everywhere', async () => {
