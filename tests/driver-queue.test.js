@@ -210,3 +210,32 @@ test('export after import: no return', () => {
   const ok = [{ direction: 'EXPORT', order_id: 2, seq: 1 }, { direction: 'IMPORT', order_id: 1, seq: 2 }, { direction: 'IMPORT', order_id: 3, seq: 2 }];
   require('node:assert').deepStrictEqual(DQ.returnLegs({ ct_rt_legs: ok }).map((l) => l.order_id), [1, 3]);
 });
+
+// Owner 8/12 (W51): a trip counts in the week its RETURN loads, not the week it starts. Five drivers left on
+// Wednesday–Friday of W−2, loaded their return in W−1 and sat on top as «back from W−2 · ΤΩΡΑ».
+test('splitWeeks: by the return loading day; no return = by start', () => {
+  const DQ = require('../core/driver-queue.js');
+  const assert = require('node:assert');
+  const W = '2026-12-12'; // W51 board week (Sat); W−1 from 5/12, W−2 from 28/11, W−3 from 21/11
+  const o = (load, del) => ({ fields: { 'Loading DateTime': load, 'Delivery DateTime': del } });
+  const orders = { a: o('2026-12-08', '2026-12-10'), b: o('2026-12-03', '2026-12-05'), c: o('2026-12-01', '2026-12-03'),
+    d: o('2026-12-14', '2026-12-16'), e: o('2026-11-26', '2026-11-28') };
+  const rt = (id, start, ret) => ({ id, scope: 'INTL', status: 'planned', driver_id: id, date_start: start,
+    ct_rt_legs: [{ direction: 'EXPORT', order_id: 'x', seq: 1 }].concat(ret ? [{ direction: 'IMPORT', order_id: ret, seq: 2 }] : []) });
+  const all = [
+    rt(1, '2026-12-04', 'a'), // left Fri of W−2, return loads Tue of W−1 → W−1
+    rt(2, '2026-11-30', 'b'), // W−2 both → W−2
+    rt(3, '2026-11-27', 'c'), // left in W−3, return loads in W−2 → W−2
+    rt(4, '2026-12-11', 'd'), // left in W−1, return loads this week → W−1 (still away)
+    rt(5, '2026-12-07', null), // no return yet → by start, W−1
+    rt(6, '2026-12-03', null), // no return yet, started W−2 → W−2
+    rt(7, '2026-11-24', 'e'), // return loaded in W−3 → out of the queue
+  ];
+  const s = DQ.splitWeeks(all, orders, W);
+  assert.deepStrictEqual(s.rtsPrev.map((r) => r.id), [1, 4, 5]);
+  assert.deepStrictEqual(s.rtsPrev2.map((r) => r.id), [2, 3, 6]);
+  const res = DQ.build({ week: W, ...s, ordersById: orders });
+  const one = res.rows.find((r) => r.driver_id === 1);
+  assert.strictEqual(one.fromPrev2, false);
+  assert.strictEqual(one.now, false);
+});
