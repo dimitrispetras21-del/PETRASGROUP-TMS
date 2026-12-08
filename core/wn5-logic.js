@@ -71,10 +71,13 @@ const _ms = (iso) => { const t = new Date(iso).getTime(); return Number.isNaN(t)
 // its ΑΝΟΔΟΣ loading day, owner 8/11 — until then the Veroia loading day); inside a day the cycles first, by that
 // time, then the loads waiting for a vehicle (Figma 2011:7745 row order). ONE rule: «Παραγγελίες ›
 // Εβδομάδα» sorts its national rows with it too, so Ειρήνη compares the two lists row by row (owner 2/11/2026).
-// Rows: { dayKey, kind: 'cycle' | other, sortAt: ISO, key }.
+// Owner 8/12/2026: inside a day the cycles stand in tiers (tierOf) before their time: our trucks that go down AND come
+// back first, then our trucks on one side only, then the partners; the truck numbers follow (boardNumbers).
+// Rows: { dayKey, kind: 'cycle' | other, tier?: 0..3, sortAt: ISO, key }; a row without tier counts as tier 0.
 function rowOrder(a, b) {
   return String(a.dayKey || '').localeCompare(String(b.dayKey || ''))
     || (a.kind === b.kind ? 0 : a.kind === 'cycle' ? -1 : 1)
+    || ((a.tier || 0) - (b.tier || 0))
     || ((_ms(a.sortAt) - _ms(b.sortAt)) || 0)
     || String(a.key).localeCompare(String(b.key));
 }
@@ -431,6 +434,13 @@ function _boardLocal(c, by, tiles) {
     parts: sides.map((sd) => Object.assign(sum(points.filter((p) => p.side === sd)), { side: sd })),
     vehicle: tiles.some((t) => t.type !== 'un') });
 }
+// A cycle's tier (owner 8/12/2026): 0 our truck with ΚΑΘΟΔΟΣ and ΑΝΟΔΟΣ · 1 our truck on one side · 2 partner ·
+// 3 no vehicle yet. A cycle with our truck on any segment is ours (a partner who takes one leg does not make the
+// whole truck a partner's); «both sides» means real stops on each side, never the «Κενό γύρισμα» line of _gapSide.
+function tierOf(tiles, hasK, hasA) {
+  if (tiles.some((t) => t.type === 'own')) return hasK && hasA ? 0 : 1;
+  return tiles.some((t) => t.type === 'par') ? 2 : 3;
+}
 function _cycleRow(c, hubId, nums, errors) {
   if (!Array.isArray(c.stops)) throw new ShapeError(`cycles[${c.rt_id}].stops`);
   const name = c.code || 'RT ' + c.rt_id;
@@ -503,7 +513,7 @@ function _cycleRow(c, hubId, nums, errors) {
   const kDel = kath && kath.to.length ? by.KATHODOS.find((s) => s.stop_id === kath.to[0].stopId) : null;
   const sortStop = kDel || (kath && kath.veroia && by.KATHODOS.find((s) => s.stop_id === kath.veroia.stopId)) || by.KATHODOS[0] || by.ANODOS[0] || null;
   return {
-    key: 'rt:' + c.rt_id, rtId: c.rt_id, kind: 'cycle', dayKey: kath ? kath.toDay || kath.day : anod.day,
+    key: 'rt:' + c.rt_id, rtId: c.rt_id, kind: 'cycle', dayKey: kath ? kath.toDay || kath.day : anod.day, tier: tierOf(tiles, !!K, !!A),
     kath, anod, tiles, segSource: seg.source, cycleNo: no,
     end: A && A.endStop ? { place: 'Βέροια', by: A.endStop.planned_to, stopId: A.endStop.stop_id, dim: A.endStop.dim === true,
       ...(segOf(A.endStop.stop_id) ? { segLabel: segOf(A.endStop.stop_id).label } : {}) } : null,

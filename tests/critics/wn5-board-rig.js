@@ -2639,13 +2639,13 @@ SCN['rota-locals'] = async (browser, origin) => {
       && !(await bHas(page, '.wn5h-handover')) && !S.plan.some((x) => x.m !== 'GET'), ev);
     await page.context().close();
   }
-  { // E · «ΤΟΠΙΚΑ» under the board: every day of the week, the local driver of Monday with his loading
+  { // E · «ΤΟΠΙΚΑ» under the board: only the days with a move (owner 8/12), the local driver of Monday with his loading
     const { page, S } = await bOpen(browser, origin, { board: rotaBoard() });
     const p = await page.evaluate(() => {
       const el = document.querySelector('#content .wn5-locals');
       return el ? { rows: el.querySelectorAll('.wn5-loc-row').length, text: el.innerText, none: el.querySelectorAll('.wn5-loc-none').length } : null;
     }).catch(() => null);
-    ok(scn, 'E the panel is under the board with 7 days, 6 of them «κανένας τοπικός»', !!p && p.rows === 7 && p.none === 6, p && { rows: p.rows, none: p.none });
+    ok(scn, 'E the panel is under the board with only its one day with a move, no «κανένας τοπικός» line (owner 8/12)', !!p && p.rows === 1 && p.none === 0, p && { rows: p.rows, none: p.none });
     ok(scn, 'E the local driver with his truck «TST-LOC1 · τοπικός» (migration 112)', !!p && /TST-LOC1 · τοπικός/.test(p.text), p && p.text);
     ok(scn, 'E Monday: Local Test 1 · ① Φόρτωση 09:00–10:00 · THESSALONIKI → Βέροια · κάθοδος', !!p && /Local Test 1/.test(p.text) && /Φόρτωση/.test(p.text) && /09:00–10:00/.test(p.text) && /THESSALONIKI TEST → Βέροια/.test(p.text), p && p.text);
     await bClick(page, '#content .wn5-locals [data-act="local-cancel"][data-lm="7701"]');

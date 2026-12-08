@@ -9136,9 +9136,10 @@ body.wn5-on .content { padding-left:28px; padding-right:28px; padding-top:10px; 
   font-size:10px; font-weight:600; letter-spacing:.5px; line-height:1.2; color:var(--wi4-grey-2); align-items:end; }
 .wn5-cols > span { min-width:0; padding:0 9px; box-sizing:border-box; }
 .wn5-cols > .wn5-h-asg { padding-left:9px; }
-/* One row height (critics r3, step 2): 44px, the height of a row with two lines (place + «πόλη · ώρα · π», or the day
-   and its «→ Δευ 2/11»), so the rows of a day never alternate 36 / 44 (was 36px, Figma H1 2120:7738). */
-.wn5-row { position:relative; min-height:44px; padding:1px 0 2px; box-sizing:border-box; border-top:1px solid var(--wi4-line); }
+/* One row height: 36px, the Weekly International's (owner 8/12/2026, «σύμπτυξη, να χωράνε περισσότερες γραμμές»). A
+   row's two lines (place + «πόλη · ώρα · π», the day and its «→ Δευ 2/11») fit in it at 1280–1920, the pallets on one
+   line («ΠΕ 28», .wn5-palst); was 44px from critics r3 so the rows never alternate, which 36 keeps as well. */
+.wn5-row { position:relative; min-height:36px; padding:1px 0 2px; box-sizing:border-box; border-top:1px solid var(--wi4-line); }
 .wn5 .wi4-day-body > :first-child { border-top:0; }
 .wn5-row > div, .wn5-sub > span { min-width:0; padding:0 9px; box-sizing:border-box; }
 .wn5-row > .wn5-asg { padding:0; display:flex; gap:4px; }
@@ -9280,9 +9281,9 @@ body.wn5-on .content { padding-left:28px; padding-right:28px; padding-top:10px; 
 .wn5 .wn5-pt > .wi4-l2 > .wi4-pt-dd { font-weight:700; color:var(--wi4-ink); }
 .wn5 .wn5-pts .wi4-more:has(.wi4-more-d) { height:auto; min-height:22px; padding:2px 0; align-content:center; }
 .wn5 .wn5-pts .wi4-more .wi4-more-d { font-size:9px; line-height:10px; }
-/* «PE» on the national board (owner 2/11): the Weekly International's chip, stacked over the pallets so the 50px ΠΑΛ.
-   cell keeps its «+»; two 13–14px lines fit the row's two lines. */
-.wn5 .wn5-palst { display:inline-flex; flex-direction:column; align-items:flex-end; gap:1px; }
+/* «PE» on the national board (owner 2/11): the Weekly International's chip, beside the pallets on one line («PE 28»)
+   since the 36px rows (owner 8/12/2026); it was stacked over them for the 44px row. */
+.wn5 .wn5-palst { display:inline-flex; flex-direction:row; align-items:baseline; gap:3px; }
 .wn5 .wn5-palst > .wi4-pe { padding:0; font-size:8px; line-height:11px; letter-spacing:0; }   /* ≤ the width of «31»: the cell's 38px hold it and the «+» */
 /* More late stops than slots: the «+N» that holds one is amber too (a late stop is never hidden in grey). */
 .wn5 .wn5-pts .wi4-more.wn5-late b { color:var(--wi4-amber); }
@@ -9353,6 +9354,7 @@ body.wn5-on .content { padding-left:28px; padding-right:28px; padding-top:10px; 
 /* a day with no local move is one quiet 26px line (owner 8/12: every day stays drawn, owner 12/10, but seven 40px
    «κανένας τοπικός» lines outweighed the moves) */
 .wn5-loc-row.wn5-loc-empty { padding-top:5px; padding-bottom:5px; }
+.wn5-loc-wk > .wn5-loc-none { grid-column:1 / -1; }
 /* the rule in the head is a hint, not a warning: grey, not amber */
 .wn5-locals > summary > .wn5-loc-bang { align-self:center; border-color:var(--wi4-grey-2); color:var(--wi4-grey-2); }
 .wn5-locals > summary > .wn5-loc-bang:focus-visible { outline-color:var(--wi4-grey-2); }
@@ -9375,7 +9377,7 @@ body.wn5-on .content { padding-left:28px; padding-right:28px; padding-top:10px; 
 .wn5 .wn5-row + .wn5-miss { min-height:22px; border-top:0; margin-top:-2px; }
 .wn5 .wn5-row.wi4-r-red + .wn5-miss { position:relative; }
 .wn5 .wn5-row.wi4-r-red + .wn5-miss::before { content:''; position:absolute; left:0; top:0; bottom:0; border-left:3px solid var(--wi4-red); }
-.wn5-qcards { display:flex; gap:8px; flex:1 1 auto; min-width:0; }
+.wn5-qcards { display:flex; gap:8px; flex:1 1 0; min-width:0; }   /* basis 0: the side counts and «Φορτία» stay on the band's one line (owner 8/12) */
 /* Queue card (Figma H1): the day chip first, grey, at every width — on the national board no other word of the card
    says the day (the Weekly International hides it ≤1600 because its reason does). Then «VS-118 → Rentis +2»: only
    the client gives way. */
