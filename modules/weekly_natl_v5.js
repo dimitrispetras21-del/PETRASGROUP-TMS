@@ -812,8 +812,6 @@ function _boardHTML(m, known) {
   return (preL ? _preLHTML() : '') + _qbandHTML(m, known)
     // Δ12 2069:10269 (fidelity T7 r1): the no-match words are a strip of their own under the band, not text inside it.
     + '<div id="wn5-snone" class="wn5-snone" role="status" hidden></div>'
-    // the national load board (BUILD-PROPOSAL wave 1): its door, only while FEATURES.WN_LOADS is open
-    + (known && typeof WN5Loads !== 'undefined' && WN5Loads.on() ? WN5Loads.doorHTML(m) : '')
     // Δ12 (empty / loading / error frames): no column heads over a board with no row — they head nothing.
     + (m.days.some((d) => d.rows.length) ? _colsHTML() : '')
     + `<div id="wn5-rows">${m.days.map((d) => _dayHTML(d, m, known, no)).join('')}</div>`
@@ -834,7 +832,7 @@ function _localsHTML(m) {
   const dayHTML = (day) => {
     const x = byDay.get(day);
     const head = `<span class="wn5-loc-day${x ? ' on' : ''}">${_esc(_dl(day))}</span>`;
-    if (!x) return `<div class="wn5-loc-row">${head}<span class="wn5-loc-none">κανένας τοπικός</span></div>`;
+    if (!x) return `<div class="wn5-loc-row wn5-loc-empty">${head}<span class="wn5-loc-none">κανένας τοπικός</span></div>`;
     return x.drivers.map((g, gi) => `<div class="wn5-loc-row">${gi ? '<span class="wn5-loc-day"></span>' : head}`
       + `<span class="wn5-loc-who"><span class="wi4-l1">${_esc(g.driver)}</span><span class="wi4-l2">${_esc(g.vehicle ? g.vehicle + ' · τοπικός' : g.moves.every((mv) => mv.kind === 'board' && !mv.assigned) ? 'προς ανάθεση' : 'τοπικός')}</span></span>`
       + '<span class="wn5-loc-moves">' + g.moves.map((mv, i) => `<span class="wn5-loc-mv${mv.dim ? ' wn5-dim' : ''}"${mv.kind === 'board' ? ` data-lb="${_id(mv.rtId)}"` : ''}><b class="wn5-loc-n">${circ(i)}</b>`
@@ -855,7 +853,9 @@ function _localsHTML(m) {
   };
   return `<details class="wn5-locals" open><summary><span class="wn5-loc-h">ΤΟΠΙΚΑ</span><span class="wn5-loc-sub">οδηγός × ημέρα · ${n} ${n === 1 ? 'κίνηση' : 'κινήσεις'}`
     + (typeof TmsWeek !== 'undefined' && TmsWeek.numOf(m.week) ? ' · W' + _esc(String(TmsWeek.numOf(m.week))) : '')
-    + ' · κίνηση για δρομολόγιο άλλης εβδομάδας: στην εβδομάδα εκείνη</span></summary>'
+    // owner 14/11: no explanations on screen - the rule for a move of another week's trip is a «!» with its words on hover;
+    // inside <summary>, so a click on it must not fold the panel (ux-review 8/12)
+    + '</span><span class="wn5-loc-bang" role="img" tabindex="0" onclick="event.preventDefault()" title="Κίνηση για δρομολόγιο άλλης εβδομάδας: στην εβδομάδα εκείνη" aria-label="Κίνηση για δρομολόγιο άλλης εβδομάδας: στην εβδομάδα εκείνη">!</span></summary>'
     + days.map(dayHTML).join('') + '</details>';
 }
 function _addDay(ymd, n) { const [y, mo, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, mo - 1, d + n)).toISOString().slice(0, 10); }
@@ -869,9 +869,13 @@ function _qbandHTML(m, known) {
   // what the count leaves out is said beside it (owner rule 15/11): the local pickups shown this week, in their group
   const nLoc = m.days.reduce((a, d) => a + d.rows.filter((r) => r.kind === 'unassigned' && r.vs && r.pickupLocal).length, 0);
   const locTxt = nLoc ? `<span class="wn5-q-old wn5-q-loc" data-q-loc="${nLoc}" title="Στο τέλος της ημέρας τους, «Τοπικές παραλαβές»">τοπικές παραλαβές · ${nLoc}</span>` : '';
+  // owner 8/12 (graphics): the side counts and the load board's door stand at the band's right end, on its one line -
+  // stacked under «ΕΠΟΜΕΝΑ» they made the band 63px, and the door alone took a 36px band of its own
+  const door = typeof WN5Loads !== 'undefined' && WN5Loads.on() ? WN5Loads.doorHTML(m) : '';
   const oldBtn = locTxt + (qOld.length ? `<button type="button" class="wi4-link wn5-q-old" data-q-old="${qOld.length}" aria-expanded="${_qOld}" onclick="WN5._qOldTog()">παλιά αιτήματα · ${qOld.length} ${_qOld ? '▴' : '▾'}</button>` : '');
   const oldCards = _qOld && qOld.length ? `<div class="wn5-qcards wn5-qcards-old">${qOld.map((it) => _qcardHTML(it, m)).join('')}</div>` : '';
-  if (!q.length) return `<div class="wi4-q wn5-q">${search}<div class="wi4-q-hd"><span>ΕΠΟΜΕΝΑ · <span class="wn5-lc">κανένα</span></span>${oldBtn}</div>${oldCards}</div>`;
+  const side = oldBtn || door ? `<span class="wn5-q-side">${oldBtn}${door}</span>` : '';
+  if (!q.length) return `<div class="wi4-q wn5-q">${search}<div class="wi4-q-hd"><span>ΕΠΟΜΕΝΑ · <span class="wn5-lc">κανένα</span></span></div>${side}${oldCards}</div>`;
   // Three cards at 1920 (Figma 2011:7745 / H1). At ≤1600 three cards of ~350px cut the client and its «+N» away
   // (fidelity T5 r2), so two show and «Όλα 3 ▾» — Figma's own link at the end of the band — opens the rest. The same
   // query and the same one repaint on crossing 1600 as the stops (_visPts).
@@ -881,8 +885,8 @@ function _qbandHTML(m, known) {
   const nVs = String(q.length);
   const more = q.length > max ? `<button type="button" class="wi4-link wi4-q-all" onclick="WN5._qMore()">${_qAll ? 'Λιγότερα ▴' : `Όλες οι ${q.length} ▾`}</button>` : '';
   // Owner 31/10 (no «κομμάτι» on the board): the count is the VS orders, as the cards; their pieces are on the rows.
-  return `<div class="wi4-q wn5-q">${search}<div class="wi4-q-hd"><span>ΕΠΟΜΕΝΑ · ${nVs}</span><span class="wi4-q-n">${_esc(_qSub(q, m.today))}</span>${oldBtn}</div>`
-    + `<div class="wn5-qcards">${shown.map((it) => _qcardHTML(it, m)).join('')}</div>${more}${oldCards}</div>`;
+  return `<div class="wi4-q wn5-q">${search}<div class="wi4-q-hd"><span>ΕΠΟΜΕΝΑ · ${nVs}</span><span class="wi4-q-n">${_esc(_qSub(q, m.today))}</span></div>`
+    + `<div class="wn5-qcards">${shown.map((it) => _qcardHTML(it, m)).join('')}</div>${more}${side}${oldCards}</div>`;
 }
 // «2 VS από Δευ · 1 Παρ» (Figma 2011:7745): how many of the queue fall on each day; «VS» once, on the first.
 function _qSub(q, today) {

@@ -9177,7 +9177,7 @@ body.wn5-on .content { padding-left:28px; padding-right:28px; padding-top:10px; 
 .wn5 .wn5-c-idx .wi4-plane:hover { border-color:var(--wn5-ctl-hover); background:var(--surface-card); color:var(--wi4-ink); }
 /* «Εκτύπωση εβδομάδας»: a bordered control in the head of the number column, seen without looking for it (owner 10/11) */
 .wn5 .wn5-cols > .wn5-c-idx { padding:0 2px 0 10px; }
-.wn5 .wn5-print { display:inline-flex; align-items:center; justify-content:center; width:30px; height:24px; padding:0; cursor:pointer;
+.wn5 .wn5-print { display:inline-flex; align-items:center; justify-content:center; width:28px; height:20px; padding:0; cursor:pointer;
   background:var(--surface-card); border:1px solid var(--wi4-ctl); border-radius:6px; color:var(--wi4-ink); }
 .wn5 .wn5-print:hover { border-color:var(--wn5-ctl-hover); background:var(--wi4-chip); }
 /* 087 + 2f: a waiting VS with pieces at Veroia carries «VS» and ✈ in the 48px index cell — a tighter cell and a
@@ -9330,10 +9330,16 @@ body.wn5-on .content { padding-left:28px; padding-right:28px; padding-top:10px; 
 .wn5-dgrp-old > summary::before { content:'›'; font-size:12px; }
 .wn5-dgrp-old[open] > summary::before { content:'∨'; font-size:10px; }
 .wn5 .wi4-box.un.wn5-un-loc { background:var(--surface-card); border:1px dashed var(--wi4-grey-2); color:var(--wi4-grey-2); }
-.wn5-q-old { margin-left:12px; font-size:11px; color:var(--wi4-grey-2); }
-.wn5-qcards-old { margin-top:6px; opacity:.85; }
+.wn5-q-old { font-size:11px; color:var(--wi4-grey-2); white-space:nowrap; }
+/* owner 8/12 (graphics): one 34px band as the Weekly International's — the side counts and the «Φορτία» door at its
+   right end, the opened old cards on a line of their own under it */
+.wn5 .wn5-q { flex-wrap:wrap; row-gap:6px; min-height:34px; }
+.wn5-q-side { flex:none; display:flex; align-items:center; gap:14px; margin-left:auto; }
+/* the height of the cards' «Ανάθεση»: the door leads to another board, it is not the band's own action (ux-review 8/12) */
+.wn5-q-side .btn-scan { height:26px; padding:0 12px; font-size:12px; }
+.wn5-qcards-old { flex-basis:100%; opacity:.85; }
 /* «ΤΟΠΙΚΑ» under the board (owner 8/11, Figma 2607:8131): a white card, one line per day, the local driver, his moves */
-.wn5-locals { margin:14px 0 24px; background:var(--surface-card); border:1px solid var(--wi4-line); border-radius:8px; font-size:12px; color:var(--wi4-ink); }
+.wn5-locals { margin:16px 0 24px; background:var(--surface-card); border:1px solid var(--wi4-line); border-radius:8px; font-size:12px; color:var(--wi4-ink); }
 .wn5-locals > summary { display:flex; align-items:baseline; gap:10px; padding:10px 16px; cursor:pointer; list-style:none; }
 .wn5-locals > summary::-webkit-details-marker { display:none; }
 .wn5-locals > summary::before { content:'∨'; font-size:11px; color:var(--wi4-grey-2); }
@@ -9344,6 +9350,12 @@ body.wn5-on .content { padding-left:28px; padding-right:28px; padding-top:10px; 
 .wn5-loc-day { font-size:10.5px; font-weight:600; letter-spacing:.3px; color:var(--wi4-grey-2); text-transform:uppercase; }
 .wn5-loc-day.on { color:var(--wi4-blue-ink); }
 .wn5-loc-none { grid-column:2 / -1; font-size:10.5px; color:var(--wi4-grey-2); }
+/* a day with no local move is one quiet 26px line (owner 8/12: every day stays drawn, owner 12/10, but seven 40px
+   «κανένας τοπικός» lines outweighed the moves) */
+.wn5-loc-row.wn5-loc-empty { padding-top:5px; padding-bottom:5px; }
+/* the rule in the head is a hint, not a warning: grey, not amber */
+.wn5-locals > summary > .wn5-loc-bang { align-self:center; border-color:var(--wi4-grey-2); color:var(--wi4-grey-2); }
+.wn5-locals > summary > .wn5-loc-bang:focus-visible { outline-color:var(--wi4-grey-2); }
 .wn5-loc-who { display:flex; flex-direction:column; min-width:0; }
 .wn5-loc-who .wi4-l1 { font-weight:500; }
 .wn5-loc-who .wi4-l2 { font-size:10.5px; color:var(--wi4-grey-2); }

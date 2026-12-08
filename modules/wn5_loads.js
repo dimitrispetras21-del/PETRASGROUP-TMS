@@ -978,9 +978,9 @@ async function open() {
   return true;
 }
 function close() { stopPoll(); if (ctl) ctl.close(); }
-// the door on the Weekly: one line under the band, only while the flag is open
+// the door on the Weekly: at the right end of the ΕΠΟΜΕΝΑ band (owner 8/12), only while the flag is open
 function doorHTML() {
-  return '<div class="wn5-loads-door"><button type="button" class="btn-scan" onclick="WN5Loads.open()" title="Φορτία χωρίς φορτηγό, ανά ημέρα">Φορτία</button></div>';
+  return '<span class="wn5-loads-door"><button type="button" class="btn-scan" onclick="WN5Loads.open()" title="Φορτία χωρίς φορτηγό, ανά ημέρα">Φορτία</button></span>';
 }
 
 const api = { on: on, open: open, close: close, doorHTML: doorHTML, get board() { return ctl ? ctl.E : null; } };
