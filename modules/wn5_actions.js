@@ -1561,11 +1561,14 @@
       const group = it.order_id != null ? { order_id: it.order_id } : (it.nat_order_id != null ? { nat_order_id: it.nat_order_id } : null);
       const dayEl = row && row.closest('.wn5-day[data-date]');
       // 114: a part of a split load is its own row and goes alone; the order's other rows go without its parts
-      // (plan_put_group would take every waiting piece of the order, the parts too)
-      const parts = group ? _groupItems(group).filter((x) => x.parent_piece_id != null) : [];
-      const src = it.parent_piece_id != null ? { pieces: [{ piece_id: pid }] }
+      // (plan_put_group would take every waiting piece of the order, the parts too). Owner 8/12: so does a piece that
+      // waits at Veroia for its own reason (WN5L.atHubAlone: stock, unloaded there, sent to be split), as the removed
+      // Veroia board's «Σε φορτηγό ▾» sent it.
+      const alone = (x) => x.parent_piece_id != null || (x.at_hub === true && WN5L.atHubAlone(x));
+      const parts = group ? _groupItems(group).filter(alone) : [];
+      const src = alone(it) ? { pieces: [{ piece_id: pid }] }
         // band: the order, for the form's «μόνο αυτό το σημείο» and its heading; the body stays these pieces
-        : parts.length ? { pieces: _groupItems(group).filter((x) => x.parent_piece_id == null).map((x) => ({ piece_id: x.piece_id })), band: group }
+        : parts.length ? { pieces: _groupItems(group).filter((x) => !alone(x)).map((x) => ({ piece_id: x.piece_id })), band: group }
           : group ? { group } : { pieces: [{ piece_id: pid }] };
       WN5Act.assign(src,
         // focus: the piece pressed, for «μόνο αυτές οι παλέτες» (F42); anchor: kept for the callers, the form itself is a
@@ -2036,7 +2039,7 @@
         if (!anod && !st.rota) {
           const vsEx = st.groups.find((g) => g.items.some((it) => it.kind === 'vs_import' && it.reference));
           const eg = vsEx ? ' (π.χ. ' + vsEx.items.find((it) => it.kind === 'vs_import' && it.reference).reference + ')' : '';
-          h += '<p class="wn5-grey wn5-pnote">Προειδοποίηση, όχι άρνηση. Ποσότητα («πόσες») μόνο για απόθεμα που είναι ήδη στη Βέροια (owner 21/10): το υπόλοιπο μένει απόθεμα. Φορτίο που φτάνει' + _esc(eg) + ' μπαίνει ολόκληρο· για σπάσιμο → Πίνακας Βέροιας «Σπάσε…».</p>';
+          h += '<p class="wn5-grey wn5-pnote">Προειδοποίηση, όχι άρνηση. Ποσότητα («πόσες») μόνο για απόθεμα που είναι ήδη στη Βέροια (owner 21/10): το υπόλοιπο μένει απόθεμα. Φορτίο που φτάνει' + _esc(eg) + ' μπαίνει ολόκληρο· για σπάσιμο → «⋯ Σπάσε…» στη γραμμή ΠΡΟΣ ΑΝΑΘΕΣΗ.</p>';
         }
       }
       d.body.innerHTML = h;
@@ -2153,15 +2156,9 @@
   }
   KIT.moveParts = _moveParts;   // the drag of a point (wn5_edit.js): one reading of «what a moved piece needs»
 
-  // Where the board shows the pieces after ✈ «Σπάσιμο»: «για μοίρασμα» only when the Veroia board lists them
-  // (072 has no mark for «sent to be split» yet, Ε-41: a piece without a prior drop comes back as «ΠΡΟΣ ΑΝΑΘΕΣΗ»).
-  function _whereBack(pieceIds) {
-    const m = _state().model;
-    const ids = new Set(pieceIds);
-    return ((m && m.hub && m.hub.split) || []).some((h) => ids.has(h.pieceId))
-      ? 'Οι παραδόσεις γύρισαν στη Βέροια για μοίρασμα'
-      : 'Οι παραδόσεις γύρισαν στη Βέροια ως ΠΡΟΣ ΑΝΑΘΕΣΗ';
-  }
+  // Where the board shows the pieces after ✈ «Σπάσιμο»: «ΠΡΟΣ ΑΝΑΘΕΣΗ» (owner 8/12: the Veroia board that listed some
+  // of them «για μοίρασμα» is gone; every piece at Veroia without a truck is such a row)
+  const _whereBack = () => 'Οι παραδόσεις γύρισαν στη Βέροια ως ΠΡΟΣ ΑΝΑΘΕΣΗ';
 
   WN5Act.move = async function move(from, ctx) {
     ctx = ctx || {};
@@ -2221,7 +2218,7 @@
       const out = await WN5Act.twoStep({ method: req.method, path: req.path, body: req.body, kind: 'move',
         title: 'Σπάσιμο παραγγελιών → Βέροια · ' + _cycLabel(src), verb: 'Μεταφορά', host: ctx.host });
       // the words follow the re-read board (_afterSave reloads first), never the promise of the menu line
-      if (out) await _afterSave(out, () => _whereBack(pieceIds), { intl: true });
+      if (out) await _afterSave(out, _whereBack, { intl: true });
       return out;
     }
     if (ctx.direct === 'unlink') {
@@ -2235,7 +2232,7 @@
       const req = _assignReq(st, 'wait');
       const out = await WN5Act.twoStep({ method: req.method, path: req.path, body: req.body, kind: 'move',
         title: 'Αποσύνδεση από το δρομολόγιο · ' + what, verb: 'Αποσύνδεση', host: ctx.host });
-      if (out) await _afterSave(out, () => _whereBack(pieceIds), { intl: true });
+      if (out) await _afterSave(out, _whereBack, { intl: true });
       return out;
     }
     await _loadCands(st);

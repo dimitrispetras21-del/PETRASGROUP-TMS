@@ -812,7 +812,6 @@ function _boardHTML(m, known) {
   return (preL ? _preLHTML() : '') + _qbandHTML(m, known)
     // Δ12 2069:10269 (fidelity T7 r1): the no-match words are a strip of their own under the band, not text inside it.
     + '<div id="wn5-snone" class="wn5-snone" role="status" hidden></div>'
-    + (known && typeof WN5Hub !== 'undefined' && typeof WN5Hub.shelfHTML === 'function' ? WN5Hub.shelfHTML(m) : '')
     // the national load board (BUILD-PROPOSAL wave 1): its door, only while FEATURES.WN_LOADS is open
     + (known && typeof WN5Loads !== 'undefined' && WN5Loads.on() ? WN5Loads.doorHTML(m) : '')
     // Δ12 (empty / loading / error frames): no column heads over a board with no row — they head nothing.
@@ -1032,10 +1031,8 @@ function _rowHTML(r, m, no) {
       // παραγγελιών» (Επεξεργασία, Διαγραφή) — without it an order could not be fixed or deleted before it was on a
       // truck (live F6, 28/10). A VS is the international's order: it changes in the Weekly International.
       : r.kind === 'unassigned' && r.group && r.group.nat_order_id != null ? orderCardBtn(r.group.nat_order_id)
-        // 2f: a VS has no national order card (it changes in the Weekly International): its column says what it is,
-        // and (087, P-11) a VS with pieces at Veroia keeps ✈ «Στον Πίνακα Βέροιας» beside it
-        : r.kind === 'unassigned' && r.vs ? '<span class="wn5-vstag" title="Παραγγελία του Εβδομαδιαίου Διεθνών">VS</span>'
-          + (r.hubPieceIds && r.hubPieceIds.length ? _toPanelBtn(r.hubPieceIds) : '') : '')
+        // 2f: a VS has no national order card (it changes in the Weekly International): its column says what it is
+        : r.kind === 'unassigned' && r.vs ? '<span class="wn5-vstag" title="Παραγγελία του Εβδομαδιαίου Διεθνών">VS</span>' : '')
     + '</div>'
     + _kathHTML(r, m, ok)
     + `<div class="wn5-asg">${r.segSource === 'segments' && r.tiles.length > 1 ? _tilesHTML(r) : r.tiles.map((t) => _boxHTML(t, r)).join('')}${_cpyHTML(r)}</div>`
@@ -1371,11 +1368,6 @@ function _plusHTML(r, side) {
 // International .wi4-cpy shortcut, beside the ✈ line it repeats. The same copyPlatesOf (Ε-22: the cycle's truck and
 // trailer only, the clipboard only, nothing written). No button where there is nothing to copy (a partner's cycle,
 // a cycle without a vehicle): never a control that only says «no plates».
-// P-11 (087, owner 28/10 answer 1): ✈ of a VS that stands at Veroia without a truck — «Στον Πίνακα Βέροιας»
-function _toPanelBtn(ids) {
-  const ok = ids.map(_id).filter((x) => x != null);
-  return ok.length ? `<button type="button" class="wi4-plane" title="Στον Πίνακα Βέροιας" data-act="to-panel" onclick="event.stopPropagation();WN5Hub.toPanel('${ok.join(',')}', this)">${PLANE}</button>` : '';
-}
 function _cpyHTML(r) {
   if (r.kind !== 'cycle' || r.rtId == null) return '';
   const pl = _platesOf(r.rtId);
@@ -1490,13 +1482,10 @@ function _boxHTML(t, r) {
   // the side it assigns, «ΑΝΟΔΟΣ →» / «← ΚΑΘΟΔΟΣ» (owner 28/10, live fix 3): the ΑΝΑΘΕΣΗ column is shared (H1 grid).
   // Red, as the Weekly International's empty assignment (owner 8/11; it replaces 2a's quiet grey mark of 1/11). The
   // side it assigns is the one with content — no «← ΚΑΘΟΔΟΣ» line.
-  // Ε1 (owner 2/11): a part in a draft of «Σύνθεση φορτίων» stays this row, with a small grey «σε πρόχειρο» (filled
-  // by WN5Compose from GET /plan/drafts; '' while its flag is off)
   if (t.type === 'un') {
-    const tail = (typeof WN5Compose !== 'undefined' ? WN5Compose.markHTML(r && r.pieceIds) : '')
-      // 114 (owner 8/11, 25/11): «⋯» → «Σπάσε…» of one load waiting at its loading point (WN5L canSplit: the base allows it).
-      // A local pickup keeps it too: it waits at its own loading point like any other (26/11, the two features met here).
-      + (r && r.canSplit && typeof WN5Hub !== 'undefined'
+    // «⋯» → «Σπάσε…» of one load the base allows to split (WN5L canSplit): at its loading point (114, owner 8/11, 25/11)
+    // or at Veroia (owner 8/12). A local pickup keeps it too: it waits at its own loading point like any other (26/11).
+    const tail = (r && r.canSplit && typeof WN5Hub !== 'undefined'
         ? `<button type="button" class="wn5-wmore" aria-label="Περισσότερα" title="Σπάσε σε μέρη" onclick="event.stopPropagation();WN5Hub.waitMore(${_id(r.pieceIds[0])}, this)">⋯</button>` : '');
     // a local pickup (owner 25/11) is no truck's work: a quiet «ΤΟΠΙΚΟΣ», still the same assignment window if one is needed
     if (r && r.pickupLocal) return '<button type="button" class="wi4-box un wn5-un-loc" data-act="assign" title="Τοπική παραλαβή · ανάθεση οχήματος αν χρειαστεί"><span class="wi4-l1">ΤΟΠΙΚΟΣ</span></button>' + tail;

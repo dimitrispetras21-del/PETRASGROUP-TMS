@@ -1,45 +1,28 @@
-// modules/wn5_veroia.js — National v5 (F4α, T19): the Veroia board (Figma 2011:8744, Δ11 2069:8356), behind
-// FEATURES.WN_V5. The ONLY place a delivery is split (S-111).
+// modules/wn5_veroia.js — National v5: «Σπάσε…», the ONLY place a delivery is split (S-111), behind FEATURES.WN_V5.
+// Until 8/12/2026 this file also drew the Veroia board (the «ΒΕΡΟΙΑ» shelf over the Weekly, its «Νέο φορτίο» and the ✈
+// «Στον Πίνακα Βέροιας»). The owner removed it on 8/12 («οκ τη προταση»): loads are built on the national load board
+// (modules/wn5_loads.js, «Φορτία»), and a piece at Veroia without a truck is a «ΠΡΟΣ ΑΝΑΘΕΣΗ» row of the Weekly
+// (core/wn5-logic.js). What stays here is the split, opened from the «⋯» of such a row (waitMore).
 //
 // Rules:
-//  1. Nothing at load: this file only defines window.WN5Hub. Its buttons are inline handlers of the markup it
-//     returns to WN5.paint() (the v4 pattern), each starting with the WN5.active() guard.
-//  2. Data = Model.hub of core/wn5-logic.js (plan_board.hub[], v_hub_bucket 071:470) and, for ids and windows,
-//     the board JSON (WN5.state). Days are the base's (leave_by, overdue: decision 18); the word «22:00» is the
-//     screen's (S-113). An overdue stock line is red and never dimmed (S-93).
+//  1. Nothing at load: this file only defines window.WN5Hub. Its buttons are inline handlers, each starting with the
+//     WN5.active() guard.
+//  2. Data = the board JSON (WN5.state) and its model (core/wn5-logic.js). Days are the base's (leave_by, overdue:
+//     decision 18).
 //  3. «Σπάσε…» is one of the three creations with a request_id (decision 44): one PlanApi.slot per open window,
 //     memory only, the same id on every press until a confirmed 200; request_reused is checked on the board.
-//  4. «Σε φορτηγό ▾» and the truck of «Νέο φορτίο» are the assignment form of wn5_assign.js (one component, S-115;
-//     owner 31/10: the same form as the Weekly International).
-//  5. Colours only through classes of assets/style.css (critics unit weekly_natl_v5: hex 0).
-//  6. A value that did not come is «—», never a guess; a delivery with no window shows its day («παρ. Τρί 13/10»,
-//     owner 31/10). «Νέο φορτίο» writes once, POST /plan/legs, with no request_id (as «Σε φορτηγό ▾», 072).
+//  4. Colours only through classes of assets/style.css (critics unit weekly_natl_v5: hex 0).
+//  5. A value that did not come is «—», never a guess.
 (function () {
   'use strict';
   const K = () => WN5Act._kit;
   const _live = () => typeof WN5 !== 'undefined' && WN5.active();
-  const DOW_UP = ['ΚΥΡ', 'ΔΕΥ', 'ΤΡΙ', 'ΤΕΤ', 'ΠΕΜ', 'ΠΑΡ', 'ΣΑΒ'];       // typed in capitals (no text-transform)
-  // the closed line's chevron is drawn (Figma 2011:7930 icon/right), its colour from CSS through currentColor
-  const CHEV = '<svg class="wn5-hub-chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 9L7.5 6L4.5 3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  let _open = false;                    // survives a re-read: after «Σπάσε» the panel comes back open
 
-  const _wd = (ymd) => K().dayShort(ymd).split(' ')[0];                  // «Τρί» (Figma: the weekday, no date, in a row)
-  // «φεύγει ως [Τετ] 22:00»: the day is left out when it is the panel's own day (Figma 2011:7745 Theta Berries)
-  const _leaveWord = (ymd, day) => (ymd === day ? '' : _wd(ymd) + ' ') + '22:00';
-  // the line under the window of a stock row: on time «4π · φεύγει ως Τετ 22:00» (orange); overdue starts with the
-  // reference, «N-T014 · έπρεπε να φύγει Κυρ 22:00 · καθυστέρηση» (red, Δ11 2069:8397)
-  function _stockLine(h, raw, day) {
-    const k = K();
-    if (!h.leave_by) return k.pal(h.pallets) + 'π';
-    if (h.overdue) return (raw.reference ? raw.reference + ' · ' : '') + 'έπρεπε να φύγει ' + _wd(h.leave_by) + ' 22:00 · καθυστέρηση';
-    return k.pal(h.pallets) + 'π · φεύγει ως ' + _leaveWord(h.leave_by, day);
-  }
-  // The panel's day = the day its pieces load at Veroia, by the base's days (decision 18): the earliest nat_ready_day of
-  // what waits to be split; with nothing to split, the earliest leave_by of the stock — an overdue one leaves on the
-  // model's hub day (today in the week). The model's hub.day alone is today: on a Tuesday it would list Tuesday's
-  // trucks for a delivery that loads on Monday (rig veroia, Figma 2011:8748 «Δευ 12/10» vs Δ11 2069:8360 «Τρί 13/10»).
+  // A piece's Veroia day when the piece itself names none: the earliest nat_ready_day of what waits there to be split,
+  // else the earliest leave_by of the stock — an overdue one leaves on the model's hub day (today in the week). The
+  // model's hub.day alone is today: on a Tuesday it would offer Tuesday's trucks for a delivery that loads on Monday.
   // Clamped to the loaded week, the only days whose cycles the board has.
-  // a stock line's day: its leave_by, or the model's hub day (today) once overdue — the panel's and «Σε φορτηγό ▾»'s
+  // a stock piece's day: its leave_by, or the model's hub day (today) once overdue
   const _stockDay = (h, hub) => (h.overdue ? hub && hub.day : h.leave_by) || null;
   function _hubDay(model) {
     const k = K();
@@ -50,9 +33,9 @@
     if (d && model.week) { const last = k.addDays(model.week, 6); if (d < model.week) d = model.week; else if (d > last) d = last; }
     return d;
   }
-  // F27: a piece's own Veroia day, the one «Σε φορτηγό ▾» opens on — a VS's cross-dock (vsHubDay), stock the day this
-  // panel gives stock (its own hub.stock entry: overdue, leave_by), a national at Veroia none on the board (its
-  // nat_ready_day is its supplier's, code review r3) → the panel's day, as before
+  // F27: a piece's own Veroia day, the one the split offers trucks on — a VS's cross-dock (vsHubDay), stock its own
+  // hub.stock entry (overdue, leave_by), a national at Veroia none on the board (its nat_ready_day is its supplier's,
+  // code review r3) → _hubDay
   function _pieceDay(it, model) {
     const k = K(), hub = model && model.hub;
     const se = it && it.is_stock && hub ? (hub.stock || []).find((h) => h.pieceId === it.piece_id) : null;
@@ -68,313 +51,7 @@
       return c ? { rtId: r.rtId, c, r, pal: k.sidePal(r, 'KATHODOS'), unk: k.sideUnk(r, 'KATHODOS'), win: k.veroiaOf(r, 'KATHODOS') } : null;
     }).filter(Boolean);
   }
-  // the delivery place, by name, only when the board sent it (Ε-26) and the catalogue has it; else «—» (rule 6), as the
-  // window column's «παρ. —»: an empty line would read as a place nobody needs
-  function _placeOf(raw) {
-    if (raw.nat_to_location_id == null || typeof PlanIds === 'undefined') return '—';
-    const p = PlanIds.place(raw.nat_to_location_id);
-    return p && p.name ? p.name : '—';
-  }
-  // ═══ Veroia board v2 (owner 28/10 answers 4, 10; Figma 2383:7736, 2396:8024; owner 31/10 «εστίαση στη δημιουργία
-  // νέων φορτίων»): the list by day, the oldest on top, a late day red; «Σε φορτηγό ▾» on the row, «Σπάσε…» in «⋯»;
-  // «Νέο φορτίο» on the right builds ONE load — the ticked rows, other loadings of the same truck, the Veroia day and
-  // window — with the truck chosen in the assignment form (WN5Assign.pick), and writes it once (POST /plan/legs).
-  // «Φορτηγό αργότερα» (083, owner 31/10): the load is made with no vehicle (new_rt.later) and shows «ΠΡΟΣ ΑΝΑΘΕΣΗ» on
-  // its day; its truck is given later from that row. «← Weekly» / «→ Βέροια»: 087 (P-11, below).
-  // The new load's state survives a re-read of the board (memory only); a row no longer on the board leaves it.
-  const _nf = { sel: [], extra: [], day: null, win: { all: true, from: '', to: '' }, choice: null, now: null, busy: false, adding: false };
-  // a piece's Veroia day: a VS's cross-dock (vsHubDay), stock its leave day, a national at Veroia its ready day
-  function _rowDay(h, hub) {
-    const k = K(), raw = k.item(h.pieceId) || {};
-    if (raw.is_stock) return _stockDay(h, hub);
-    const vh = k.vsHubDay(raw);
-    return (vh && vh.day) || raw.nat_ready_day || h.nat_due_day || null;
-  }
-  const _late = (h, today) => h.overdue === true || !!(h.nat_due_day && today && h.nat_due_day < today);
-  // «παρ. Τρί 07:00–09:00»; without a window the delivery day «παρ. Τρί 13/10» (owner 31/10, instead of «παρ. —»)
-  function _parText(raw, h) {
-    const k = K();
-    if (raw.deliver_from) return 'παρ. ' + _wd(k.ymdOf(raw.deliver_from)) + ' ' + k.hmw(raw.deliver_from, raw.deliver_to);
-    const due = raw.nat_due_day || h.nat_due_day;
-    return 'παρ. ' + (due ? k.dayShort(due) : '—');
-  }
-  const _tempOf = (raw) => (raw.temperature_c == null || !isFinite(Number(raw.temperature_c)) ? '' : String(Number(raw.temperature_c)).replace('.', ',') + ' °C');
-  function _itemHTML(h, isStock, day) {
-    const k = K();
-    const raw = k.item(h.pieceId) || {};
-    const pid = k.id(h.pieceId);
-    // WN5L's shape check rejects a bad id before paint; if one still slips through, the dropped row is logged (principle 1)
-    if (!pid) { k.log(new Error('wn5: hub item without a valid piece id ' + JSON.stringify(h.pieceId)), 'WN5Hub item'); return ''; }
-    const on = _nf.sel.includes(pid);
-    const sub = isStock
-      ? '<span class="' + (h.overdue ? 'wn5-late' : 'wn5-leave') + '">' + k.esc(_stockLine(h, raw, day)) + '</span>'
-      : '<span>' + k.esc((raw.reference || '—') + (raw.for_split === true ? ' · από ✈' : '')) + '</span>';
-    const tmp = _tempOf(raw);
-    return '<div class="wn5-hub-it' + (on ? ' on' : '') + '" data-piece="' + pid + '">'
-      + '<input type="checkbox" class="wn5-hub-ck" aria-label="Στο νέο φορτίο"' + (on ? ' checked' : '') + ' onclick="event.stopPropagation();WN5Hub.tick(' + pid + ', this.checked)">'
-      + '<span class="wn5-hub-c1"><b>' + k.esc(h.client || '—') + '</b><span>' + k.esc(_placeOf(raw)) + '</span></span>'
-      + '<span class="wn5-hub-c2"><b>' + k.esc(_parText(raw, h)) + '</b>' + sub + '</span><span class="wn5-hub-sp"></span>'
-      + (tmp ? '<span class="wn5-hub-chip">' + k.esc(tmp) + '</span>' : '')
-      + '<span class="wn5-hub-p">' + k.esc(k.pal(h.pallets)) + 'π</span>'
-      // ✈ of a national order (live F23, 28/10): its card — dates, delete — as on its ΠΡΟΣ ΑΝΑΘΕΣΗ row; none for a VS
-      + '<span class="wn5-hub-a">' + WN5.orderCardBtn(raw.nat_order_id)
-      + '<button type="button" class="wi4-btn sm wn5-hub-b" data-hub="truck" onclick="event.stopPropagation();WN5Hub._truck(' + pid + ', this)">Σε φορτηγό ▾</button>'
-      + (isStock ? '' : '<button type="button" class="wi4-btn sm wn5-hub-b wn5-hub-more" data-hub="more" aria-label="Περισσότερα" onclick="event.stopPropagation();WN5Hub.more(' + pid + ', this)">⋯</button>')
-      + '</span></div>';
-  }
-  // the days of the list, the oldest first; stock last, as its own group (Figma 2383:7736)
-  function _groups(model) {
-    const hub = model.hub;
-    const by = new Map();
-    for (const h of hub.split || []) { const d = _rowDay(h, hub) || '—'; if (!by.has(d)) by.set(d, []); by.get(d).push(h); }
-    return [...by.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-  }
-  function _groupHead(day, list, today) {
-    const k = K();
-    const late = list.filter((h) => _late(h, today));
-    const due = late.map((h) => h.nat_due_day).filter(Boolean).sort()[0];
-    const dd = day === '—' ? '—' : DOW_UP[k.dow(day)] + ' ' + k.dm(day);
-    return '<div class="wn5-grp-h wn5-hub-gh">' + k.esc(dd + (day === today ? ' · σήμερα' : '') + ' · ' + list.length + ' · ' + WN5L.palText(k.sum(list.map((h) => h.pallets)), list.filter((h) => h.pallets == null).length) + 'π')
-      + (late.length ? '<span class="wn5-hub-late">' + k.esc('αργό' + (due ? ' · παράδοση ' + k.dayShort(due) : '')) + '</span>' : '') + '</div>';
-  }
-  // ═══ «Νέο φορτίο» ═══
-  const _pieces = () => [..._nf.sel, ..._nf.extra].map((id) => ({ piece_id: id }));
-  const _hubCtx = () => ({ day: _nf.day, side: 'KATHODOS', hub: { day: _nf.day, from: _nf.win.all ? '00:00' : _nf.win.from, to: _nf.win.all ? '23:59' : _nf.win.to } });
-  // the request and the line of the chosen truck, from the same form engine as «Ανάθεση» (one rule for both)
-  const _plan = () => (_nf.choice && _nf.day && _pieces().length ? WN5Assign.forChoice(_pieces(), _hubCtx(), _nf.choice) : null);
-  // the default Veroia day: the earliest ticked row's, never before today (a late row leaves today at the earliest)
-  function _defaultDay(model) {
-    const k = K(), hub = model.hub;
-    const ds = _nf.sel.map((id) => { const h = [...(hub.split || []), ...(hub.stock || [])].find((x) => x.pieceId === id); return h ? _rowDay(h, hub) : null; }).filter(Boolean).sort();
-    let d = ds[0] || hub.day || model.week;
-    if (model.today && d < model.today) d = model.today;
-    if (model.week) { const last = k.addDays(model.week, 6); if (d < model.week) d = model.week; else if (d > last) d = last; }
-    return d;
-  }
-  // the order the base will give the stops (072 plan_h_reseq: by start), the request's own stops
-  function _orderLine(req) {
-    const k = K();
-    if (!req || req.missing || !req.body) return '';
-    const cyc = req.body.target && req.body.target.rt_id != null ? k.cycle(req.body.target.rt_id) : null;
-    const hub = k.hubId();
-    const all = (req.body.stops || []).map((s) => {
-      const ex = s.stop_id != null && cyc ? (cyc.stops || []).find((x) => x.stop_id === s.stop_id) : null;
-      return ex ? { loc: ex.location_id, from: ex.planned_from, to: ex.planned_to } : { loc: s.location_id, from: s.planned_from, to: s.planned_to };
-    }).concat(cyc ? (cyc.stops || []).filter((x) => x.side === 'KATHODOS' && !(req.body.stops || []).some((s) => s.stop_id === x.stop_id)).map((x) => ({ loc: x.location_id, from: x.planned_from, to: x.planned_to })) : [])
-      .sort((a, b) => Date.parse(a.from) - Date.parse(b.from));
-    const loads = new Set(_pieces().map((p) => (k.item(p.piece_id) || {}).at_hub ? hub : (k.item(p.piece_id) || {}).position_location_id));
-    return all.map((s, i) => (i + 1) + ' ' + (s.loc === hub ? 'Βέροια' : k.placeCity(s.loc) || k.placeName(s.loc)) + (loads.has(s.loc) ? ' φόρτωση ' + k.hmw(s.from, s.to) : '')).join(' → ');
-  }
-  // the temperatures of the load: one value ✓; a spread of 2 °C or more is the base's mixed_temp warning (072), amber
-  function _temps() {
-    const ts = [...new Set(_pieces().map((p) => (K().item(p.piece_id) || {}).temperature_c).filter((t) => t != null && isFinite(Number(t))).map(Number))].sort((a, b) => a - b);
-    if (!ts.length) return null;
-    const txt = (ts.length > 1 ? ts[0] + '–' + ts[ts.length - 1] : String(ts[0])).replace(/\./g, ',') + ' °C';
-    return { txt, warn: ts[ts.length - 1] - ts[0] >= 2 };
-  }
-  function _nfHTML(model) {
-    const k = K();
-    const items = _nf.sel.map((id) => k.item(id)).filter(Boolean), extra = _nf.extra.map((id) => k.item(id)).filter(Boolean);
-    const all = items.concat(extra);
-    const pal = k.sum(all.map((x) => x.pallets)), unk = all.filter((x) => x.pallets == null).length;
-    let h = '<div class="wn5-nf"><div class="wn5-nf-hd"><span class="wn5-nf-t">ΝΕΟ ΦΟΡΤΙΟ</span><span class="wn5-hub-sp"></span>'
-      + (all.length ? '<span class="wn5-nf-n">' + k.esc(all.length + (all.length === 1 ? ' επιλεγμένο' : ' επιλεγμένα') + ' · ' + WN5L.palText(pal, unk) + 'π') + '</span>' : '') + '</div>';
-    if (!items.length) return h + '<p class="wn5-none wn5-nf-empty">—</p></div>';
-    const wk = model.week;
-    const days = wk ? [0, 1, 2, 3, 4, 5, 6].map((i) => k.addDays(wk, i)) : [_nf.day];
-    h += '<div class="wn5-nf-row"><span class="wn5-nf-l">Ημέρα φόρτωσης Βέροιας</span><select class="wn5-nf-day" onchange="WN5Hub.nfDay(this.value)">'
-      + days.map((d) => '<option value="' + d + '"' + (d === _nf.day ? ' selected' : '') + '>' + k.esc(k.dayShort(d)) + '</option>').join('') + '</select>'
-      + '<span class="wn5-nf-l">Παράθυρο</span>'
-      + (_nf.win.all
-        ? '<button type="button" class="wn5a-all on" onclick="WN5Hub.nfWin(true)">όλη η ημέρα</button><button type="button" class="wn5a-hrs" onclick="WN5Hub.nfWin(false)">ώρες…</button>'
-        // an hour that is not «ΗΗ:ΛΛ» yet (empty too) is marked, as the «Λείπει» beside the save says (§3.3)
-        : '<input class="wi-pop-inp wn5a-hm' + (k.hhmm(_nf.win.from) ? '' : ' bad') + '" data-nfhm="from" inputmode="numeric" maxlength="5" placeholder="ΗΗ:ΛΛ" value="' + k.esc(_nf.win.from) + '" oninput="WN5Hub.nfHm(\'from\', this.value)" onchange="WN5Hub.nfHm(\'from\', this.value, this)" aria-label="από">'
-          + '<span class="wn5a-dash">–</span><input class="wi-pop-inp wn5a-hm' + (k.hhmm(_nf.win.to) ? '' : ' bad') + '" data-nfhm="to" inputmode="numeric" maxlength="5" placeholder="ΗΗ:ΛΛ" value="' + k.esc(_nf.win.to) + '" oninput="WN5Hub.nfHm(\'to\', this.value)" onchange="WN5Hub.nfHm(\'to\', this.value, this)" aria-label="έως">'
-          + '<button type="button" class="wn5a-all" onclick="WN5Hub.nfWin(true)">όλη η ημέρα</button>')
-      + '</div>';
-    // owner 3/11 («λιγότερα»): a delivery due before the Veroia day is no longer said here («… θα φύγουν αργά»): the
-    // one warning of the board's forms is the busy truck / trailer / driver of the same day (beside the save)
-    const line = (x, place) => '<div class="wn5-nf-it"><b>' + k.esc(x.client || '—') + '</b><span>' + k.esc(place + ' · ' + (x.reference || '—')) + '</span><span class="wn5-hub-sp"></span>'
-      + '<span class="wn5-hub-p">' + k.esc(k.pal(x.pallets)) + 'π</span><button type="button" class="wi4-link wn5-nf-x" aria-label="Αφαίρεση" onclick="WN5Hub.nfDrop(' + x.piece_id + ')">×</button></div>';
-    h += '<div class="wn5-nf-sec">ΠΑΡΑΔΟΣΕΙΣ ΑΠΟ ΒΕΡΟΙΑ · ' + items.length + '</div>' + items.map((x) => line(x, _placeOf(x))).join('');
-    h += '<div class="wn5-nf-sec">ΑΛΛΕΣ ΦΟΡΤΩΣΕΙΣ ΣΤΟ ΙΔΙΟ ΦΟΡΤΗΓΟ' + (extra.length ? ' · ' + extra.length : '') + '</div>'
-      + extra.map((x) => line(x, (k.placeCity(x.position_location_id) || k.placeName(x.position_location_id)) + ' → ' + _placeOf(x) + ' · φόρτωση ' + (x.load_from ? k.hmw(x.load_from, x.load_to) : k.dayShort(x.nat_ready_day)))).join('')
-      + '<button type="button" class="wi4-link wn5-nf-add" onclick="WN5Hub.nfAddOpen(this)">+ φόρτωση από αναμονή</button>';
-    const p = _plan();
-    const ln = p && p.line;
-    if (p && p.req && !p.req.missing) {
-      const tp = _temps();
-      const free = 33 - (ln ? Number(String(ln.after).replace(',', '.').replace(/\+.*$/, '')) : pal);
-      h += '<div class="wn5-nf-order"><div>' + k.esc('Σειρά: ' + _orderLine(p.req)) + '</div><div><b class="' + (ln && ln.over ? 'over' : 'ok') + '">' + k.esc((ln ? ln.after : WN5L.palText(pal, unk)) + '/33' + (isFinite(free) && free >= 0 ? ' · ' + k.pal(free) + ' ελεύθερες' : '')) + '</b>'
-        + (tp ? ' <span class="' + (tp.warn ? 'warn' : 'ok') + '">' + k.esc(tp.txt + (tp.warn ? '' : ' ✓')) + '</span>' : '') + '</div></div>';
-    }
-    const later = !!(_nf.choice && _nf.choice.who === 'later');
-    h += '<div class="wn5-nf-sec">ΦΟΡΤΗΓΟ</div><span class="wn5a-opts wn5-nf-when" role="group">'
-      + '<button type="button" class="wn5a-opt' + (later ? '' : ' on') + '" data-act="nf-now" onclick="WN5Hub.nfLater(false)">Με φορτηγό τώρα</button>'
-      + '<button type="button" class="wn5a-opt' + (later ? ' on' : '') + '" data-act="nf-later" onclick="WN5Hub.nfLater(true)">Φορτηγό αργότερα</button></span>';
-    if (!later && p && p.label) {
-      h += '<div class="wn5-nf-truck"><span class="wn5-nf-tb"><b class="' + (_nf.choice.who === 'own' ? 'wn5a-mono' : '') + '">' + k.esc(p.label) + '</b>' + (p.sub ? '<span>' + k.esc(p.sub) + '</span>' : '') + '</span>'
-        + '<span class="wn5-nf-av">' + k.esc(ln ? ln.txt.split(' · ').slice(1).join(' · ') : '') + '</span>'
-        // the truck already stops at Veroia another day: the load goes to that stop (decision 6), not the day above
-        + (ln && ln.other ? '<span class="wn5a-note">' + k.esc(ln.other) + '</span>' : '') + '<span class="wn5-hub-sp"></span>'
-        + (ln ? '<span class="wn5a-cap' + (ln.over ? ' over' : '') + '">' + k.esc(ln.before + ' → ' + ln.after + '/33') + '</span>' : '')
-        + '<button type="button" class="wi4-link wn5-nf-ch" onclick="WN5Hub.nfPick(this)">Αλλαγή ▾</button></div>';
-    } else if (!later) h += '<button type="button" class="wi4-btn sm wn5-nf-pick" onclick="WN5Hub.nfPick(this)">Φορτηγό ή συνεργάτης ▾</button>';
-    const words = !p ? (_nf.choice ? [] : ['φορτηγό']) : p.err ? [p.err.message] : (p.problems ? p.problems.words : []);
-    // the form's own words already name what is missing; this one only when they say nothing (§3.3: it was said twice)
-    if (p && p.req && p.req.missing && !words.length) words.push('παράθυρο Βέροιας');
-    const can = !!(p && p.req && !p.req.missing && !words.length && !_nf.busy && !k.closedErr());
-    // Π2 (owner 2/11): the truck / driver on another trip those days, amber beside the save, which sends accept_busy
-    // item 5 (8/11): and «χωρίς οδηγό» (p.soft holds both)
-    const busy = !later && !words.length && !(p && p.err) && p ? (p.soft || (p.busy ? p.busy.text : '')) : '';
-    h += '<div class="wn5-nf-msg" data-nfmsg></div><div class="wn5-nf-ft"><span class="wn5a-miss' + (busy ? ' wn5-soft' : '') + '" data-nfwhy>' + k.esc(p && p.err ? p.err.message : words.length ? 'Λείπει: ' + words.join(', ') : busy) + '</span>'
-      + '<button type="button" class="wi4-btn" onclick="WN5Hub.nfReset()">Άκυρο</button>'
-      + '<button type="button" class="wi4-btn pri wn5-nf-go" data-act="nf-create"' + (can ? '' : ' disabled') + ' onclick="WN5Hub.nfCreate()">'
-      + k.esc('Δημιουργία φορτίου · ' + WN5L.palText(pal, unk) + 'π' + (p && p.label ? ' → ' + p.label : '')) + '</button></div></div>';
-    return h;
-  }
-  function shelfHTML(model) {
-    const k = typeof WN5Act !== 'undefined' ? K() : null;
-    const hub = model && model.hub;
-    // «Σύνθεση φορτίων» (owner 2/11, shared drafts 102): behind WN5Compose.on() (featureOn('WN_COMPOSE') or the tms_wn5_compose opt-in), the panel is drawn by WN5Compose
-    if (k && hub && typeof WN5Compose !== 'undefined' && WN5Compose.on()) return WN5Compose.html(model);
-    if (!k || !hub || hub.empty || (!(hub.split || []).length && !(hub.stock || []).length)) return '';   // empty = hidden
-    const split = hub.split || [], stock = hub.stock || [];
-    // a ticked row no longer on the board (taken, split, deleted elsewhere) leaves the new load
-    const onBoard = new Set([...split, ...stock].map((h) => h.pieceId));
-    _nf.sel = _nf.sel.filter((id) => onBoard.has(id));
-    _nf.extra = _nf.extra.filter((id) => !!k.item(id) && !k.item(id).at_hub);
-    if (!_nf.sel.length) { _nf.extra = []; _nf.choice = null; _nf.now = null; _nf.day = null; }
-    const day = _hubDay(model);
-    const today = model.today || null;
-    // F1/F4 (080): «12+;» — the known pallets and the pieces whose pallets are not known yet, never added as 0; the
-    // model counts both (hub.pallets), the panel only says them
-    const P = hub.pallets || {};
-    const palS = WN5L.palText(P.split, P.splitUnknown), palK = WN5L.palText(P.stock, P.stockUnknown);
-    // the summary drops a part that is zero (Δ11 header: «· απόθεμα 17π», no «για μοίρασμα»)
-    const sum = [split.length ? split.length + ' για μοίρασμα · ' + palS + 'π' : null,
-      stock.length ? 'απόθεμα ' + palK + 'π' : null].filter(Boolean).join(' · ');
-    const late = split.filter((h) => _late(h, today)).length + stock.filter((h) => h.overdue === true).length;
-    const lateChip = late ? '<span class="wn5-hub-late">' + late + (late === 1 ? ' αργό' : ' αργά') + '</span>' : '';
-    const dayTxt = (hub.day ? k.dayShort(hub.day) : '—') + (hub.day && hub.day === today ? ' · σήμερα' : '');
-    if (!_open) {
-      // the closed line names the delivery places of what waits (owner 28/10 answer 10: places, never clients), each
-      // its own span: CSS hides a name that does not fit whole, never cuts it (DESIGN.md #6)
-      const places = [...new Set(split.map((h) => _placeOf(k.item(h.pieceId) || {})).filter((x) => x !== '—'))];
-      const names = places.slice(0, 4).map((p) => '<span>· ' + k.esc(p) + '</span>').join('');
-      return '<div id="wn5-hub" class="wn5-hub"><button type="button" class="wn5-hub-t" data-hub="open" onclick="WN5Hub.open()">' + CHEV + '<span class="wn5-hub-n">ΒΕΡΟΙΑ</span></button>'
-        + '<span class="wn5-hub-s">· ' + k.esc(dayTxt + (sum ? ' · ' + sum : '')) + '</span>' + lateChip
-        + (names ? '<span class="wn5-hub-names">' + names + '</span>' : '')
-        + '<span class="wn5-hub-sp"></span>'
-        + '<button type="button" class="wi4-link wn5-hub-o" data-hub="open" onclick="WN5Hub.open()">Άνοιγμα ▸</button></div>';
-    }
-    if (_nf.sel.length && !_nf.day) _nf.day = _defaultDay(model);
-    let left = _groups(model).map(([d, list]) => _groupHead(d, list, today) + list.map((h) => _itemHTML(h, false, day)).join('')).join('');
-    if (stock.length) left += '<div class="wn5-grp-h wn5-hub-gh">ΑΠΟΘΕΜΑ · ' + stock.length + ' · ' + k.esc(palK) + 'π</div>' + stock.map((h) => _itemHTML(h, true, day)).join('');
-    return '<div id="wn5-hub" class="wn5-hub open"><div id="wn5-hub-panel" class="wn5-hub-panel v2" role="region" aria-label="Πίνακας Βέροιας">'
-      + '<div class="wn5-hub-hd"><span class="wn5-hub-g2" aria-hidden="true">▾</span><span class="wn5-hub-n">ΒΕΡΟΙΑ</span><span class="wn5-hub-d">· ' + k.esc(dayTxt) + '</span>'
-      + (sum ? '<span class="wn5-hub-s2">· ' + k.esc(sum) + '</span>' : '') + lateChip + '<span class="wn5-hub-sp"></span>'
-      + '<button type="button" class="wi4-btn sm wn5-hub-x" data-hub="close" onclick="WN5Hub.close()">Κλείσιμο</button></div>'
-      + '<div class="wn5-hub-g"><div class="wn5-hub-l">' + left + '</div><div class="wn5-hub-r">' + _nfHTML(model) + '</div></div></div></div>';
-  }
-  // A redraw replaces the panel: the list keeps where it was scrolled and the field or box in focus gets it back
-  // (usability test 2/11 §3.2: with 13 rows every tick jumped to the top)
-  function _focusKey(a) {
-    if (!a || !a.closest) return null;
-    if (a.dataset.nfhm) return '[data-nfhm="' + a.dataset.nfhm + '"]';
-    if (a.classList.contains('wn5-nf-day')) return '.wn5-nf-day';
-    const row = a.closest('.wn5-hub-it[data-piece]');
-    return row && a.classList.contains('wn5-hub-ck') ? '.wn5-hub-it[data-piece="' + row.dataset.piece + '"] .wn5-hub-ck' : null;
-  }
-  function _redraw() {
-    const el = document.getElementById('wn5-hub');
-    const st = WN5.state();
-    if (!el || !st || !st.model) return;
-    const l = el.querySelector('.wn5-hub-l'), top = l ? l.scrollTop : 0;
-    const fk = el.contains(document.activeElement) ? _focusKey(document.activeElement) : null;
-    el.outerHTML = shelfHTML(st.model);
-    const n = document.getElementById('wn5-hub');
-    const nl = n && n.querySelector('.wn5-hub-l');
-    if (nl) nl.scrollTop = top;
-    const f = fk && n ? n.querySelector(fk) : null;
-    if (f) { f.focus({ preventScroll: true }); try { f.setSelectionRange(f.value.length, f.value.length); } catch (_) { /* a checkbox */ } }
-  }
-  // Hours typed in «Νέο φορτίο»: the panel is patched around the fields, never redrawn — they keep focus and caret,
-  // and a press right after typing is not eaten by a redraw (§3.2; the assignment form's rule, wn5_assign.js draw).
-  // Only the hour row, the strip of a refusal and the footer stay; the footer's text and button are set in place.
-  function _nfPatch() {
-    const nf = document.querySelector('#wn5-hub .wn5-nf');
-    const st = WN5.state();
-    if (!nf || !st || !st.model) return;
-    const tmp = document.createElement('div');
-    tmp.innerHTML = _nfHTML(st.model);
-    const nn = tmp.firstElementChild;
-    const q = (root, s) => root && root.querySelector(':scope > ' + s);
-    const row = q(nf, '.wn5-nf-row'), msg = q(nf, '[data-nfmsg]'), ft = q(nf, '.wn5-nf-ft');
-    const row2 = q(nn, '.wn5-nf-row'), msg2 = q(nn, '[data-nfmsg]'), ft2 = q(nn, '.wn5-nf-ft');
-    if (!row || !msg || !ft || !row2 || !msg2 || !ft2) { _redraw(); return; }
-    for (const c of [...nf.children]) if (c !== row && c !== msg && c !== ft) c.remove();
-    // a refusal was about the request before the change: it no longer holds (the full redraw cleared it too)
-    msg.innerHTML = '';
-    const kids = [...nn.children];
-    for (const c of kids.slice(0, kids.indexOf(row2))) row.before(c);
-    for (const c of kids.slice(kids.indexOf(row2) + 1, kids.indexOf(msg2))) msg.before(c);
-    for (const i of row.querySelectorAll('[data-nfhm]')) { const j = row2.querySelector('[data-nfhm="' + i.dataset.nfhm + '"]'); if (j) i.classList.toggle('bad', j.classList.contains('bad')); }
-    const why = ft.querySelector('[data-nfwhy]'), why2 = ft2.querySelector('[data-nfwhy]');
-    if (why && why2) { why.className = why2.className; why.textContent = why2.textContent; }
-    const go = ft.querySelector('[data-act="nf-create"]'), go2 = ft2.querySelector('[data-act="nf-create"]');
-    if (go && go2) { go.disabled = go2.disabled; go.textContent = go2.textContent; }
-  }
-  function open() { if (!_live()) return; _open = true; _redraw(); }
-  function close() { if (!_live()) return; _open = false; _redraw(); }
-
-  // ═══ v2 actions (every one starts with the WN5.active() guard) ═══
-  function tick(pieceId, on) {
-    if (!_live()) return;
-    const id = K().id(pieceId);
-    if (!id) return;
-    _nf.sel = _nf.sel.filter((x) => x !== id);
-    if (on) _nf.sel.push(id);
-    _redraw();
-  }
-  function nfDay(v) { if (!_live() || !/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return; _nf.day = v; _redraw(); }
-  function nfWin(all) {
-    if (!_live()) return;
-    _nf.win = all ? { all: true, from: '', to: '' } : { all: false, from: _nf.win.from || '', to: _nf.win.to || '' };
-    _redraw();
-    // «ώρες…»: the caret goes to «από», as in the assignment form
-    const f = all ? null : document.querySelector('#wn5-hub [data-nfhm="from"]');
-    if (f) f.focus();
-  }
-  // a keystroke (input) or leaving the field (change, el: «1600» → «16:00» in the field) — patched, never redrawn.
-  // Leaving changes nothing the keystrokes did not already: no patch then, so the press that took the focus (on
-  // «Αλλαγή ▾», «Δημιουργία φορτίου») lands on the element it went down on.
-  function nfHm(which, v, el) {
-    if (!_live()) return;
-    const hm = K().hhmm(v), key = which === 'to' ? 'to' : 'from', val = hm || String(v || '');
-    if (el && hm) el.value = hm;
-    if (_nf.win[key] === val) return;
-    _nf.win[key] = val;
-    _nfPatch();
-  }
-  function nfDrop(pieceId) {
-    if (!_live()) return;
-    const id = K().id(pieceId);
-    _nf.sel = _nf.sel.filter((x) => x !== id);
-    _nf.extra = _nf.extra.filter((x) => x !== id);
-    _redraw();
-  }
-  function nfReset() { if (!_live()) return; _nf.sel = []; _nf.extra = []; _nf.choice = null; _nf.now = null; _nf.day = null; _nf.win = { all: true, from: '', to: '' }; _redraw(); }
-  // «Με φορτηγό τώρα | Φορτηγό αργότερα»: the truck picked before is kept for when «τώρα» comes back
-  function nfLater(on) {
-    if (!_live()) return;
-    const later = !!(_nf.choice && _nf.choice.who === 'later');
-    if (on === later) return;   // a press on the option already chosen changes nothing (code review: «τώρα» twice lost the truck)
-    if (on) { _nf.now = _nf.choice; _nf.choice = { who: 'later' }; }
-    else { _nf.choice = _nf.now; _nf.now = null; }
-    _redraw();
-  }
-  // the small lists of the panel (the «⋯» of a row, «+ φόρτωση από αναμονή»): one at a time, gone on any outside press
+  // the small list of the «⋯» of a row: gone on any outside press or Escape
   let _pop = null;
   function _popClose() { if (_pop) { document.removeEventListener('mousedown', _pop.out, true); window.removeEventListener('keydown', _pop.key, true); _pop.el.remove(); _pop = null; } }
   function _popOpen(anchor, html, onPick) {
@@ -394,119 +71,19 @@
     window.addEventListener('keydown', key, true);
     _pop = { el, out, key };
   }
-  // «⋯» of a row: «Σπάσε…», and «← Weekly» for a piece that was SENT here (for_split): one sent back to the Weekly
-  // leaves the panel (P-11). A piece a truck unloaded here (inbound) has no mark to clear: it stays.
-  function more(pieceId, anchor) {
+  // «⋯» of a «ΠΡΟΣ ΑΝΑΘΕΣΗ» row whose one load the base allows to split (WN5L canSplit): «Σπάσε…» only.
+  // 114 (owner 8/11, 25/11): a load waiting at its loading point splits into parts that each stay «ΠΡΟΣ ΑΝΑΘΕΣΗ»;
+  // a piece standing at Veroia (owner 8/12, the Veroia board removed) splits as it did on that board: a part goes on a
+  // truck that loads at Veroia that day, or stays there and leaves by a day.
+  function waitMore(pieceId, anchor) {
     if (!_live()) return;
     const k = K(), id = k.id(pieceId);
     if (!id || !anchor) return;
-    const raw = k.item(id) || {};
-    _popOpen(anchor, '<button type="button" class="wn5-hub-pi" data-v="split">Σπάσε…</button>'
-      + (raw.for_split === true ? '<button type="button" class="wn5-hub-pi" data-v="weekly">← Weekly</button>' : ''),
-      (v) => { if (v === 'split') split(id, anchor); else if (v === 'weekly') _hubMark([id], false); });
-  }
-  // 114 (owner 8/11, 25/11): «⋯» of a «ΠΡΟΣ ΑΝΑΘΕΣΗ» row of the Weekly whose one load waits at its loading point:
-  // «Σπάσε…» only. The row draws the button only when the base allows the split (WN5L canSplit).
-  function waitMore(pieceId, anchor) {
-    if (!_live()) return;
-    const id = K().id(pieceId);
-    if (!id || !anchor) return;
-    _popOpen(anchor, '<button type="button" class="wn5-hub-pi" data-v="split">Σπάσε…</button>', (v) => { if (v === 'split') split(id, anchor, { start: true }); });
-  }
-  // ═══ P-11 (087, owner 28/10, answer 1 of the Veroia panel, PR #167): a piece is in ONE place ═══
-  // A VS import starts only as a ΠΡΟΣ ΑΝΑΘΕΣΗ row; its ✈ sends it to this panel (hub: true) and it leaves the Weekly;
-  // «← Weekly» brings it back (hub: false). One mark in the base, shipment_pieces.for_split_at (the board's
-  // hub[].for_split): POST /plan/move with target {hub}. Nothing moves, so no dry run and no list.
-  async function _hubMark(pieceIds, hub) {
-    const k = K();
-    const ids = (pieceIds || []).map((x) => k.id(x)).filter(Boolean);
-    if (!ids.length) return;
-    if (k.closedErr()) { WN5Act.strip(k.boardHost(), k.closedErr()); return; }
-    let out;
-    try {
-      out = await planFetch('POST', '/plan/move', { body: { from: { piece_ids: ids }, target: { hub } } });
-    } catch (e) {
-      if (e && e._sessionGone) return;
-      WN5Act.strip(k.boardHost(), e);
-      return;
-    }
-    if (hub) _open = true;                // the panel comes back open, the piece in it
-    await k.afterSave(out, hub ? 'Στάλθηκε στη Βέροια' : 'Επέστρεψε στο Weekly');
-  }
-  // ✈ of a ΠΡΟΣ ΑΝΑΘΕΣΗ VS row standing at Veroia: one line, «Στον Πίνακα Βέροιας»
-  function toPanel(pieceIds, anchor) {
-    if (!_live() || !anchor) return;
-    const ids = String(pieceIds || '').split(',').map((x) => K().id(x)).filter(Boolean);
-    if (!ids.length) return;
-    _popOpen(anchor, '<button type="button" class="wn5-hub-pi" data-v="hub">Στον Πίνακα Βέροιας</button>', (v) => { if (v === 'hub') _hubMark(ids, true); });
-  }
-  // «+ φόρτωση από αναμονή»: a ΚΑΘΟΔΟΣ load that waits elsewhere, loaded on the same truck before Veroia
-  function nfAddOpen(anchor) {
-    if (!_live()) return;
-    const k = K();
-    const st = WN5.state();
-    const hub = k.hubId();
-    const cand = ((st && st.board && st.board.waiting) || []).filter((w) => !_nf.extra.includes(w.piece_id) && w.position_location_id !== hub && WN5L.waitSide(w, hub) === 'KATHODOS');
-    const html = cand.length ? cand.map((w) => '<button type="button" class="wn5-hub-pi" data-v="' + w.piece_id + '"><b>' + k.esc(w.client || '—') + '</b><span>'
-      + k.esc((k.placeCity(w.position_location_id) || k.placeName(w.position_location_id)) + ' → ' + _placeOf(w) + ' · ' + k.dayShort(w.nat_ready_day) + ' · ' + k.pal(w.pallets) + 'π') + '</span></button>').join('')
-      : '<div class="wn5-hub-pe">—</div>';
-    _popOpen(anchor, html, (v) => { const id = k.id(v); if (id && !_nf.extra.includes(id)) { _nf.extra.push(id); _redraw(); } });
-  }
-  // «Αλλαγή ▾» / «Φορτηγό ή συνεργάτης ▾»: the assignment form, in its pick mode (it writes nothing)
-  function nfPick(anchor) {
-    if (!_live() || !_nf.sel.length || typeof WN5Assign === 'undefined') return;
-    WN5Assign.pick(_pieces(), Object.assign(_hubCtx(), { anchor: null, choice: _nf.choice })).then((choice) => {
-      if (choice) { _nf.choice = choice; _redraw(); }
-    });
-  }
-  // «Δημιουργία φορτίου»: ONE POST /plan/legs with every piece, the target from the truck, the stops (plan_put_pieces);
-  // a refusal stays in the panel with the Worker's words, the next press is the user's (decision 44)
-  // req0: the same request again with accept_busy (086), from the refusal's «Αποθήκευση έτσι κι αλλιώς»
-  async function nfCreate(req0) {
-    if (!_live() || _nf.busy) return;
-    const k = K();
-    const p = _plan();
-    if (!p || !p.req || p.req.missing || (p.problems && p.problems.words.length)) return;
-    if (k.closedErr()) { WN5Act.strip(document.querySelector('#wn5-hub [data-nfmsg]'), k.closedErr()); return; }
-    _nf.busy = true;
-    const btn = document.querySelector('#wn5-hub [data-act="nf-create"]');
-    if (btn) btn.disabled = true;
-    let out;
-    // the acceptance holds only for the load it was given on: a selection changed since then sends without it
-    const again = req0 ? WN5Act.withAccept(p.req, { code: 'truck_busy' }) : null;
-    // Π2: an overlap the footer shows now goes with the first press (accept_busy)
-    const shown = (document.querySelector('#wn5-hub [data-nfwhy]') || {}).textContent || '';   // no footer = nothing shown
-    const req = again && JSON.stringify(again.body) === JSON.stringify(req0.body) ? req0 : k.busySend(p.req, p.busy, shown);
-    try {
-      out = await planFetch(req.method, req.path, { body: req.body });
-    } catch (e) {
-      _nf.busy = false;
-      if (e && e._sessionGone) return;
-      _redraw();
-      const el = WN5Act.strip(document.querySelector('#wn5-hub [data-nfmsg]'), e);
-      const acc = WN5Act.withAccept(req, e);
-      if (el && acc) WN5Act.acceptBtn(el, () => nfCreate(acc));
-      return;
-    }
-    _nf.busy = false;
-    _nf.sel = []; _nf.extra = []; _nf.choice = null; _nf.now = null; _nf.day = null; _nf.win = { all: true, from: '', to: '' };
-    await k.afterSave(out, 'Δημιουργήθηκε το φορτίο', { intl: true });
+    const it = k.item(id);
+    const atHub = !!(it && it.at_hub);
+    _popOpen(anchor, '<button type="button" class="wn5-hub-pi" data-v="split">Σπάσε…</button>', (v) => { if (v === 'split') split(id, anchor, atHub ? null : { start: true }); });
   }
 
-  function _truck(pieceId, anchor) {
-    if (!_live()) return null;
-    const k = K();
-    const st = WN5.state();
-    // F27 (owner 28/10, study §3.5): Δ1 opens on the PIECE's Veroia day (nat_ready_day: the day it loads at the hub),
-    // its cycles and its Veroia window on that day — the panel's day is the earliest of every piece, and handed a piece
-    // ready on Wednesday to Sunday's trucks. The piece's day is a VS's cross-dock day (WN5Act._kit.vsHubDay, as Δ1 writes it);
-    // stock has the day this panel gives stock (_stockDay; its nat_ready_day is its parent's); a national at Veroia has
-    // no Veroia day on the board (its nat_ready_day is its supplier's, code review r3), so the panel's day, as before.
-    // a stock piece's day from the panel's own stock entry (hub.stock: overdue, leave_by), the line the user pressed —
-    // one reading of it for the panel and for Δ1 (code review of PR 171): _pieceDay
-    const day = _pieceDay(k.item(k.id(pieceId)), st && st.model);
-    return WN5Act.assign({ pieces: [{ piece_id: k.id(pieceId) }] }, { entry: 'hub', day, side: 'KATHODOS', anchor: anchor || null });
-  }
 
   // ═══ «Σπάσε…» (Figma 2011:8822): parts that add up, one POST with a request_id ═══
   const _valid = (s) => { const n = Number(String(s == null ? '' : s).trim().replace(',', '.')); return Number.isFinite(n) && n > 0 && Math.round(n * 10) === n * 10 ? n : null; };
@@ -550,7 +127,7 @@
     // F1 (080): a piece whose pallets are not known yet does not split (the base refuses it: parts_sum … pallets
     // unknown) — said here, before a dialog whose sum could never close
     if (it.pallets == null) { WN5Act.strip(k.boardHost(), k.clientErr('pallets_unknown', 'Οι παλέτες του φορτίου δεν είναι γνωστές — γράψε τες πρώτα στην παραγγελία (Καρτέλα → Επεξεργασία), μετά σπάσε')); return null; }
-    // the trucks of the PIECE's Veroia day, the one rule of «Σε φορτηγό ▾» (_pieceDay), never the panel's first day:
+    // the trucks of the PIECE's Veroia day, (_pieceDay), never the earliest day of everything at Veroia:
     // that is the earliest of every row, and offered trucks that had loaded days before (usability test 2/11 §3.1).
     // Clamped to the loaded week, the only days whose cycles the board has.
     const m = (WN5.state() || {}).model;
@@ -559,9 +136,7 @@
     const hubId = k.hubId();
     // the snapshot (rule 4): the piece, its needs, the day's Veroia cycles with their delivery stops; the label says
     // the day beside the hours, so «14:00–23:59» never reads as today
-    // a load in a draft of «Σύνθεση φορτίων» (its row's «σε πρόχειρο» mark): said, never refused (the draft shows it split)
-    const inDraft = !!(start && anchor && anchor.closest && anchor.closest('.wn5-asg') && anchor.closest('.wn5-asg').querySelector('.wn5-indraft:not([hidden])'));
-    const st = { pieceId: pid, total: it.pallets, item: k.copy(it), needs: k.needs(it, false, hubId), day, start, inDraft,
+    const st = { pieceId: pid, total: it.pallets, item: k.copy(it), needs: k.needs(it, false, hubId), day, start,
       trucks: start ? [] : _trucks(day).map((t) => ({ rtId: t.rtId, cyc: k.copy(t.c), label: k.cycText(t.c, t.r).l1.split(' · ')[0] + ' · Βέροια ' + k.dayShort(day) + (t.win ? ' ' + t.win : ''), pal: t.pal, unk: t.unk || 0,
         sideStops: k.copy((t.c.stops || []).filter((s) => s.side === 'KATHODOS' && s.location_id !== hubId)) })),
       parts: [{ t: '', rt: null, pal: '', stops: null }, { t: 'stay', rt: null, pal: '', stops: null }],
@@ -572,11 +147,11 @@
     st.defDay = !start && it.nat_due_day ? k.addDays(it.nat_due_day, -1) : null;
     st.parts[1].day = st.defDay;
     if (start) for (const p of st.parts) p.t = 'stay';
-    // a popover over the panel, under its «Σπάσε…» (Figma 2011:8744: drawn floating over the board), no «×»
+    // a popover under the row's «⋯» (Figma 2011:8744: drawn floating over the board), no «×»
     // Figma 2011:8822: the popover ends at the row's buttons and opens to their left, over the lists it splits, so the
     // ΦΟΡΤΗΓΑ capacity column beside them stays in view (whole-frame r4: opened rightwards it covered «27/33 · 6 ελεύθερες»)
     const a = anchor && anchor.getBoundingClientRect ? anchor : null;
-    const d = k.dlg('split', 'Σπάσε · ' + (it.client || '—') + ' · ' + k.pal(it.pallets) + 'π', { pop: true, anchor: a, end: a && a.closest ? a.closest('.wn5-hub-a') : null, onClose: () => st.slot.close() });
+    const d = k.dlg('split', 'Σπάσε · ' + (it.client || '—') + ' · ' + k.pal(it.pallets) + 'π', { pop: true, anchor: a, onClose: () => st.slot.close() });
     d.ft.innerHTML = '<button type="button" class="wi4-btn" data-act="cancel">Άκυρο</button><button type="button" class="wi4-btn pri" data-act="save">Σπάσε</button>';
     const sumHTML = () => {
       const ns = st.parts.map((p) => _valid(p.pal));
@@ -625,7 +200,6 @@
     const draw = () => {
       d.body.innerHTML = (st.start
         ? '<p class="wn5-split-i">' + k.esc('Άθροισμα ' + k.pal(st.total) + '· κάθε μέρος μένει «ΠΡΟΣ ΑΝΑΘΕΣΗ».') + '</p>'
-          + (st.inDraft ? '<p class="wn5-split-i wn5-miss">' + k.esc('Είναι σε πρόχειρο φορτίο· εκεί θα φανεί σπασμένο.') + '</p>' : '')
         : '<p class="wn5-split-i">Πού πάει κάθε μέρος· το άθροισμα πρέπει να είναι ' + k.esc(k.pal(st.total)) + '.</p>')
         // no truck loads at Veroia that day: said, never an empty list that reads as «not loaded yet» (principle 1)
         + (st.trucks.length || st.start ? '' : '<p class="wn5-split-i wn5-split-none">' + k.esc('Κανένα φορτηγό δεν φορτώνει στη Βέροια ' + (st.day ? k.dayShort(st.day) : '—')) + '</p>')
@@ -691,12 +265,11 @@
         });
       }
     });
-    if (!start) _open = true;           // the panel comes back open after the re-read of a save (not for a Weekly row)
     draw();
     k.place(d);
     k.gate(d);
     return d;
   }
 
-  window.WN5Hub = { shelfHTML, open, close, split, _truck, tick, more, waitMore, toPanel, nfDay, nfWin, nfHm, nfDrop, nfReset, nfLater, nfAddOpen, nfPick, nfCreate };
+  window.WN5Hub = Object.freeze({ split, waitMore });
 })();

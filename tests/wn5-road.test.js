@@ -15,7 +15,7 @@ const FILE = 'modules/wn5_road.js';
 const SRC = fs.readFileSync(path.join(ROOT, FILE), 'utf8');
 const LAB = require(path.join(ROOT, 'core/wn5-labels.js'));
 const J = (x) => JSON.parse(JSON.stringify(x));
-// config.js featureOn (the flag rule shared with wn5_compose.js), taken as source so the test reads the real rule
+// config.js featureOn (the flag rule of every 'pilot' switch), taken as source so the test reads the real rule
 const CFG = fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8');
 const FEATURE_ON = /function featureOn\(name\) \{[\s\S]*?\n\}/.exec(CFG)[0];
 const PILOT = /const WN_V5_USERS = [^;]*;/.exec(CFG)[0];

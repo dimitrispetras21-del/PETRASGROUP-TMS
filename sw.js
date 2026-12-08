@@ -72,7 +72,6 @@ const APP_SHELL = [
   '/PETRASGROUP-TMS/modules/wn5_actions.js',
   '/PETRASGROUP-TMS/modules/wn5_assign.js',
   '/PETRASGROUP-TMS/modules/wn5_veroia.js',
-  '/PETRASGROUP-TMS/modules/wn5_compose.js',
   '/PETRASGROUP-TMS/modules/wn5_forms.js',
   '/PETRASGROUP-TMS/modules/wn5_sheet.js',
   '/PETRASGROUP-TMS/modules/wn5_handover.js',
