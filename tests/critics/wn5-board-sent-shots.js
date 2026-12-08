@@ -48,4 +48,27 @@ async function d01({ browser, origin, shots }) {
   await page.context().close();
 }
 
-K.run({ scenarios: { d01 }, globals: ['WN5', 'WN5Act'], go: 'screenshots taken (facts printed per item)' });
+// «Στον πίνακα φορτίων» (owner 8/12): the waiting rows at the three widths the screens are made for (1280 / 1440 / 1920):
+// the icon visible without hover and the red tile uncut beside it. Nothing sent yet (4101 false)
+async function d03({ browser, origin, shots }) {
+  for (const width of [1280, 1440, 1920]) {
+    const b = board();
+    for (const w of b.waiting) w.board_sent = false;
+    const { page } = await K.openApp(browser, origin, { board: b, viewport: { width, height: 900 } });
+    await page.waitForTimeout(800);
+    const f = await page.evaluate(() => [...document.querySelectorAll('#content .wn5-row[data-piece]')].map((r) => {
+      const t = r.querySelector('.wi4-box.un .wi4-l1'), i = r.querySelector('.wn5-tob');
+      return { piece: r.dataset.piece, tile: t ? t.textContent : null, tileCut: t ? t.scrollWidth > t.clientWidth : null,
+        icon: !!i && i.getBoundingClientRect().width > 0, iconColor: i ? getComputedStyle(i).color : null };
+    }));
+    facts('03-row-' + width, f);
+    const rows = await page.$$('#content .wn5-row[data-piece]');
+    if (shots && rows.length) {
+      const a = await rows[0].boundingBox(), z = await rows[rows.length - 1].boundingBox();
+      await page.screenshot({ path: `${shots}/${TAG}-03-rows-${width}.png`, clip: { x: 0, y: a.y - 4, width, height: z.y + z.height - a.y + 8 } });
+    }
+    await page.context().close();
+  }
+}
+
+K.run({ scenarios: { d01, d03 }, globals: ['WN5', 'WN5Act'], go: 'screenshots taken (facts printed per item)' });
