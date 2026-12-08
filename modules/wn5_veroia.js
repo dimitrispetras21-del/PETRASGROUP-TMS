@@ -279,7 +279,9 @@
     const it = k.item(k.id(pieceId));
     let d = _pieceDay(it, m);
     const today = m && m.today;
-    if (d && it && it.overdue && today && d < today) d = today;
+    // today only while today is in the loaded week: an older week's board has none of today's trucks (code review 8/12)
+    const inWeek = today && m.week && today >= m.week && today <= K().addDays(m.week, 6);
+    if (d && it && it.overdue && inWeek && d < today) d = today;
     return d || null;
   }
   window.WN5Hub = Object.freeze({ split, waitMore, dayOf });

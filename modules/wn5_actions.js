@@ -1576,7 +1576,10 @@
       // - a late one opens as «Νέο φορτίο» did: a Veroia stop today, whole day (the form's hub context), so its delivery
       //   follows the pickup and is never sent on a passed day (Sotiris 8/11 item 1).
       // Any other piece at Veroia keeps the row's own day and window (live F12: its shipment's Veroia hours).
-      if (it.at_hub === true && (alone(it) || it.overdue) && typeof WN5Hub !== 'undefined') {
+      // (a late one only when everything it sends is at Veroia: an order's piece still at its supplier never gets a
+      // Veroia day it does not pass through, code review 8/12)
+      const allHub = () => (src.group ? _groupItems(src.group) : (src.pieces || []).map((x) => _item(x.piece_id) || {})).every((x) => x.at_hub === true);
+      if (it.at_hub === true && (alone(it) || (it.overdue && allHub())) && typeof WN5Hub !== 'undefined') {
         const day = WN5Hub.dayOf(pid);
         WN5Act.assign(src, Object.assign({ entry: alone(it) ? 'hub' : (card ? 'queue' : 'row'), day, side: 'KATHODOS', focus: pid, anchor: el },
           it.overdue && day ? { hub: { day, from: '00:00', to: '23:59' } } : {}));
