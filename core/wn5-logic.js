@@ -673,8 +673,15 @@ function model(board, opts) {
   const groups = new Map();
   const add = (w, atHub) => {
     // 114: a part of a split is its own row, assigned alone (a group put would take its sibling too)
-    const gk = w.parent_piece_id != null || (atHub && atHubAlone(w)) ? 'p' + w.piece_id
+    const gk0 = w.parent_piece_id != null || (atHub && atHubAlone(w)) ? 'p' + w.piece_id
       : w.order_id != null ? 'o' + w.order_id : w.nat_order_id != null ? 'n' + w.nat_order_id : 'p' + w.piece_id;
+    // Owner 8/12: a piece sent to the load board is that board's work, so the Weekly does not show it a second time as
+    // «ΠΡΟΣ ΑΝΑΘΕΣΗ», in ΕΠΟΜΕΝΑ or among the old requests. ONE rule, here, where every waiting row is born: its row is
+    // still built (apart, so the order's pieces not sent keep their own row) and marked onBoard; the placing below counts
+    // it in onBoard instead of drawing it, so nothing leaves the screen without a number (principle 1). Only a literal
+    // true hides: hub[] has no key before migration 128, and an absent key is «not sent» - shown as before, never hidden
+    // in silence. «Εκτός πίνακα» (board_at back to null) makes it false and the row comes back.
+    const gk = (w.board_sent === true ? 'b:' : '') + gk0;
     if (!groups.has(gk)) groups.set(gk, []);
     groups.get(gk).push(atHub ? Object.assign({ _atHub: true }, w) : w);
   };
@@ -684,14 +691,18 @@ function model(board, opts) {
   // comes in hub[] — a stock piece also in waiting[] would be the same piece twice
   for (const w of board.waiting) if (w.is_stock !== true) add(w, false);
   for (const h of board.hub) add(h, true);
-  for (const list of groups.values()) rows.push(_waitRow(list, hubId, errors, nameOf));
+  for (const [gk, list] of groups) {
+    const r = _waitRow(list, hubId, errors, nameOf);
+    if (gk.startsWith('b:')) r.onBoard = true;
+    rows.push(r);
+  }
   // Local pickups (LOCAL_PICKUP_KM): a waiting VS export whose every loading point is within the distance. opts.coord
   // (id → {lat, lon}) is the screen's catalogue of coordinates; without it no row is local (the screen says why). A
   // point it cannot measure keeps the row a load without a truck, and the place is said once (principle 1).
   const coord = typeof o.coord === 'function' ? o.coord : null;
   const noCoord = new Set();
   for (const r of rows) {
-    if (r.kind !== 'unassigned' || !r.vsExport || !coord) continue;
+    if (r.kind !== 'unassigned' || r.onBoard || !r.vsExport || !coord) continue;
     const pts = r.anod.from.filter((p) => p.locId != null);
     const seen = pts.map((p) => localPlace(p.locId, coord, hubId));
     seen.forEach((v, i) => { if (v === null) noCoord.add(pts[i].name && pts[i].name !== '—' ? pts[i].name : 'τόπος χωρίς όνομα'); });
@@ -732,9 +743,12 @@ function model(board, opts) {
   };
   const shown = new Set();
   const boardLocals = [];
+  let onBoard = 0;
   for (const r of rows) {
     const k = placeOf(r);
     if (k == null) continue;
+    // sent to the load board (add above): counted where this week would have drawn it, never drawn
+    if (r.onBoard) { onBoard++; continue; }
     // 127: a local load is the ΤΟΠΙΚΑ panel's, on its day, never a lane's row nor «ΠΡΟΣ ΑΝΑΘΕΣΗ» (owner 6/12); it has no
     // truck, so it takes no number (boardNumbers counts the lanes)
     if (r.kind === 'cycle' && r.boardLocal && r.boardLocal.only) { boardLocals.push({ day: k, row: r }); continue; }
@@ -785,6 +799,8 @@ function model(board, opts) {
     week, today, current, hubId, days, queue,
     // 127: the week's local loads of the board, { day, row } - drawn by localPanel only
     boardLocals,
+    // owner 8/12: the loads without a truck this week would show that wait on the load board instead (the band says it)
+    onBoard,
     // 087: orders without a truck per week (A-3, the tab badges) and the last partner rates (P-8); null before 087,
     // so a screen can tell «none» from «not sent» (principle 1)
     waitingWeeks: Array.isArray(board.waiting_weeks) ? board.waiting_weeks.filter(isW).map((x) => ({ week: x.week, orders: Number(x.orders) })) : null,

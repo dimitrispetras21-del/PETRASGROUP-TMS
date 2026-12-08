@@ -578,3 +578,64 @@ test('«ΤΟΠΙΚΑ»: a local driver with two trucks on one day shows both pla
   assert.strictEqual(g.vehicle, 'TST-A / TST-B');
   assert.strictEqual(g.moves.length, 2);
 });
+
+// ── owner 8/12: what was sent to the load board leaves the Weekly ─────────────────────────────────────────────
+// plan_board says board_sent on waiting[] (124) and on hub[] (128). ONE rule in model(): a piece with board_sent === true
+// is no «ΠΡΟΣ ΑΝΑΘΕΣΗ» row, no ΕΠΟΜΕΝΑ card, no old request; m.onBoard counts the rows this week would have drawn.
+// The fixture stays the 072 shape (the drift test above); these cases add the key, as the base does after 124 / 128.
+const sent = (b, ids, v = true) => { for (const w of b.waiting.concat(b.hub)) if (ids.includes(w.piece_id)) w.board_sent = v; return b; };
+const waitRows = (m) => m.days.flatMap((d) => d.rows).filter((r) => r.kind === 'unassigned');
+
+test('owner 8/12: a piece sent to the board (waiting[] or hub[]) is not a row, not in ΕΠΟΜΕΝΑ; onBoard counts it', () => {
+  const base = M(withE26());
+  assert.strictEqual(base.onBoard, 0);
+  // the VS import at Veroia (hub[], order 2101: pieces 4101 + 4102) and the national order waiting off Veroia (4105)
+  const m = M(sent(withE26(), [4101, 4102, 4105]));
+  assert.deepStrictEqual(waitRows(m).map((r) => r.key), waitRows(base).map((r) => r.key).filter((k) => k !== 'wait:4101' && k !== 'wait:4105'));
+  assert.deepStrictEqual(m.queue.map((q) => q.pieceId), base.queue.map((q) => q.pieceId).filter((id) => id !== 4101));
+  assert.strictEqual(m.onBoard, 2, 'two loads: the VS order and the national order');
+  assert.deepStrictEqual(m.errors, []);
+});
+
+test('owner 8/12: an absent key (hub[] before 128) or false is «not sent» - shown as before, never hidden', () => {
+  const base = M(withE26());
+  const f = M(sent(withE26(), [4101, 4102, 4103, 4104, 4105, 4301, 4302], false));
+  assert.deepStrictEqual(waitRows(f).map((r) => r.key), waitRows(base).map((r) => r.key));
+  assert.strictEqual(f.onBoard, 0);
+  // only a literal true hides: a string, 1 or null from a broken answer is not a «sent»
+  const odd = withE26();
+  odd.hub[0].board_sent = 'true'; odd.hub[1].board_sent = 1; odd.waiting[0].board_sent = null;
+  assert.deepStrictEqual(waitRows(M(odd)).map((r) => r.key), waitRows(base).map((r) => r.key));
+});
+
+test('owner 8/12: an order sent in part keeps a row for the pieces not sent', () => {
+  const m = M(sent(withE26(), [4102]));
+  const r = waitRows(m).find((x) => x.pieceIds.includes(4101));
+  assert.deepStrictEqual([r.pieceIds, m.onBoard], [[4101], 1]);
+  assert.ok(!waitRows(m).some((x) => x.pieceIds.includes(4102)));
+});
+
+test('owner 8/12: an old request sent to the board leaves «παλιά αιτήματα» too, and is counted', () => {
+  // the national order made a request of the week before (ready 7/10), carried to this current week's first day
+  const old = () => { const b = withE26(); Object.assign(b.waiting[0], { nat_ready_day: '2026-10-07', nat_due_day: '2026-10-07',
+    load_from: '2026-10-07T08:00:00+03:00', load_to: '2026-10-07T10:00:00+03:00', deliver_from: '2026-10-07T14:00:00+03:00',
+    deliver_to: '2026-10-07T16:00:00+03:00' }); return b; };
+  const before = M(old());
+  assert.ok(waitRows(before).some((r) => r.old && r.pieceIds.includes(4105)), 'an old request before it is sent');
+  const m = M(sent(old(), [4105]));
+  assert.ok(!waitRows(m).some((r) => r.pieceIds.includes(4105)));
+  assert.strictEqual(m.onBoard, 1);
+  // in a week that is not today's, the old request is on no day and is not counted either (placeOf, one rule)
+  assert.strictEqual(L.model(sent(old(), [4105]), { today: '2026-11-03' }).onBoard, 0);
+});
+
+test('128: the hunk adds to hub[] the very board_sent definition waiting[] has had since 124', () => {
+  // drafts/ until the owner runs 128, then one up (CLAUDE.md rule 5)
+  const f128 = ['worker/migrations/drafts', 'worker/migrations'].map((d) => path.join(ROOT, d, '128_plan_board_hub_sent.sql')).find((f) => fs.existsSync(f));
+  const src128 = fs.readFileSync(f128, 'utf8');
+  const src124 = fs.readFileSync(path.join(ROOT, 'worker/migrations/124_plan_board_join.sql'), 'utf8');
+  const def = (s, alias) => (new RegExp(`'board_sent', \\(select sh\\.board_at is not null from shipments sh\\s+where sh\\.id = ${alias}\\.shipment_id\\)`).exec(s) || [])[0];
+  assert.ok(def(src124, 'ps'), '124 waiting[]');
+  assert.ok(def(src128, 'hb'), '128 hub[]');
+  assert.strictEqual(def(src128, 'hb').replace(/\s+/g, ' ').replace('hb.', 'ps.'), def(src124, 'ps').replace(/\s+/g, ' '));
+});

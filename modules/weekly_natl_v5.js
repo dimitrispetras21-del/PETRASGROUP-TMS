@@ -869,10 +869,14 @@ function _qbandHTML(m, known) {
   // what the count leaves out is said beside it (owner rule 15/11): the local pickups shown this week, in their group
   const nLoc = m.days.reduce((a, d) => a + d.rows.filter((r) => r.kind === 'unassigned' && r.vs && r.pickupLocal).length, 0);
   const locTxt = nLoc ? `<span class="wn5-q-old wn5-q-loc" data-q-loc="${nLoc}" title="Στο τέλος της ημέρας τους, «Τοπικές παραλαβές»">τοπικές παραλαβές · ${nLoc}</span>` : '';
+  // owner 8/12: what was sent to the load board leaves the rows; how many, said here (principle 1) - they come back as
+  // a load without a truck once the board makes them one, or as rows if they are taken off the board
+  const nBoard = Number(m.onBoard) || 0;
+  const boardTxt = nBoard ? `<span class="wn5-q-old wn5-q-board" data-q-board="${nBoard}" title="Στάλθηκαν στον πίνακα φορτίων. Ξαναφαίνονται εδώ όταν γίνουν φορτίο.">στον πίνακα · ${nBoard}</span>` : '';
   // owner 8/12 (graphics): the side counts and the load board's door stand at the band's right end, on its one line -
   // stacked under «ΕΠΟΜΕΝΑ» they made the band 63px, and the door alone took a 36px band of its own
   const door = typeof WN5Loads !== 'undefined' && WN5Loads.on() ? WN5Loads.doorHTML(m) : '';
-  const oldBtn = locTxt + (qOld.length ? `<button type="button" class="wi4-link wn5-q-old" data-q-old="${qOld.length}" aria-expanded="${_qOld}" onclick="WN5._qOldTog()">παλιά αιτήματα · ${qOld.length} ${_qOld ? '▴' : '▾'}</button>` : '');
+  const oldBtn = locTxt + boardTxt + (qOld.length ? `<button type="button" class="wi4-link wn5-q-old" data-q-old="${qOld.length}" aria-expanded="${_qOld}" onclick="WN5._qOldTog()">παλιά αιτήματα · ${qOld.length} ${_qOld ? '▴' : '▾'}</button>` : '');
   const oldCards = _qOld && qOld.length ? `<div class="wn5-qcards wn5-qcards-old">${qOld.map((it) => _qcardHTML(it, m)).join('')}</div>` : '';
   const side = oldBtn || door ? `<span class="wn5-q-side">${oldBtn}${door}</span>` : '';
   if (!q.length) return `<div class="wi4-q wn5-q">${search}<div class="wi4-q-hd"><span>ΕΠΟΜΕΝΑ · <span class="wn5-lc">κανένα</span></span></div>${side}${oldCards}</div>`;
