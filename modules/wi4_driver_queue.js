@@ -117,23 +117,22 @@ async function load() {
   S.week = x.week; S.ws = _weekStart(x.week); S.loadedAt = x._loadedAt || null; S.stale = false;
   S.st = 'loading'; S.err = ''; _paintAll();
   try {
-    const ws = S.ws, from = _add(ws, -14), to = _add(ws, -1), mid = _add(ws, -7);
+    // Three weeks back: a trip counts by the day its return loads (core splitWeeks, owner 8/12), so one that
+    // left in W−3 and loads its return in W−2 must be read too.
+    const ws = S.ws, from = _add(ws, -21), to = _add(ws, -1);
     const [rt, lk] = await Promise.all([plFetch(`/costs/rt?from=${from}&to=${to}`), plFetch('/costs/lookups')]);
     if (seq !== S.seq) return;
     // A cut answer could drop a driver: said, never read as «not on the road».
     if (rt && rt.truncated) throw new Error('η λίστα δρομολογίων κόπηκε');
-    const all = (rt && rt.records) || [];
-    // RT week = the week its start falls in (spec); the Worker filters by
-    // date_start too, this keeps the split exact whatever it answers.
-    const inR = (r, a, b) => { const d = _ymd(r.date_start); return d && d >= a && d <= b; };
-    S.rtsPrev = all.filter((r) => inR(r, mid, to));
-    S.rtsPrev2 = all.filter((r) => inR(r, from, _add(mid, -1)));
+    const all = ((rt && rt.records) || []).filter((r) => { const d = _ymd(r.date_start); return d && d >= from && d <= to; });
     S.lk = lk || {};
     // Only the return legs decide when a truck is back; the core picks them, one rule for both.
-    const ids = [...new Set(S.rtsPrev.concat(S.rtsPrev2).filter((r) => r.scope === 'INTL')
+    const ids = [...new Set(all.filter((r) => r.scope === 'INTL')
       .flatMap((r) => DQ().returnLegs(r).map((l) => Number(l.order_id)).filter(Boolean)))];
     const [orders, avail] = await Promise.all([_readOrders(ids), _readAvail(ws)]);
     if (seq !== S.seq) return;
+    const split = DQ().splitWeeks(all, orders, ws);
+    S.rtsPrev = split.rtsPrev; S.rtsPrev2 = split.rtsPrev2;
     S.ordersById = orders; S.avail = avail;
     if (!avail.ok) console.info('[wi4dq] driver availability not readable — computed values only:', avail.err);
     S.st = 'ok';
@@ -222,7 +221,8 @@ function _manualTitle(r) {
 function _rowTitle(r) {
   const d = r.driver || {}, plates = [(r.truck || {}).license_plate, (r.trailer || {}).license_plate].filter(Boolean).join(' / ');
   const lines = [[d.full_name, plates].filter(Boolean).join(' · ')];
-  if (r.fromPrev2) lines.push('γύρισε από επιστροφή W' + _weekNo(_add(S.ws, -14)));
+  // «Back from W−2» only when there is a return: a trip with its export alone has not come back.
+  if (r.fromPrev2 && r.loadDate) lines.push('γύρισε από επιστροφή W' + _weekNo(_add(S.ws, -14)));
   else if (r.loadDate) lines.push(`φορτώνει επιστροφή ${PlainRef.day(r.loadDate)} · γύρισμα ${_range(r.back)} ${_rangeDm(r.back)}`);
   if (r.warn && !r.manual) lines.push('! ' + WARN_TEXT[r.warn]);
   if (r.assigned) lines.push('→ ' + r.assigned.text);

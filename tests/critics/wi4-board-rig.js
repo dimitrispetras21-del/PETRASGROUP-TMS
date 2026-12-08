@@ -763,8 +763,8 @@ async function scnDqueue(browser, origin) {
     await dqOpen(page, S);
     const st = await page.evaluate(() => WI4DQ._state());
     const rows = await dqRows(page);
-    ok(scn, `${tag} the queue loaded: /costs/rt from W39 Sat to W40 Fri, lookups, the table of W41`, st.st === 'ok' && st.availOk
-      && (S.costs || []).some(c => c === 'GET /costs/rt?from=2026-09-19&to=2026-10-02') && S.gets.some(g => g.tid === 'tblDriverAvail' && g.f === "{Week Start}='2026-10-03'"), { st: st.st, costs: S.costs });
+    ok(scn, `${tag} the queue loaded: /costs/rt from W38 Sat to W40 Fri (three weeks: a trip counts by its return, owner 8/12), lookups, the table of W41`, st.st === 'ok' && st.availOk
+      && (S.costs || []).some(c => c === 'GET /costs/rt?from=2026-09-12&to=2026-10-02') && S.gets.some(g => g.tid === 'tblDriverAvail' && g.f === "{Week Start}='2026-10-03'"), { st: st.st, costs: S.costs });
     const orderNoGets = S.gets.filter(g => /\{Order No\}/.test(g.f));
     ok(scn, `${tag} return orders: the board's own (I012 = 9140) not read again, the rest in one read`, orderNoGets.length === 1 && !/9140/.test(orderNoGets[0].f) && /9801/.test(orderNoGets[0].f) && !/99\d\d/.test(orderNoGets[0].f), orderNoGets.map(g => g.f));
     const ids = rows.map(r => r.id);
