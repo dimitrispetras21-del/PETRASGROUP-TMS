@@ -2886,7 +2886,7 @@
     if (!_live() || !el || el.disabled) return;
     const row = el.closest('.wn5-row[data-piece]');
     const it = _item(_id(row && row.dataset.piece));
-    if (!it) { WN5Act.strip(_boardHost(), _clientErr('piece_missing', 'Η παράδοση δεν είναι πια στο board — ανανέωσε')); return; }
+    if (!it) { WN5Act.strip(_boardHost(), _clientErr('piece_missing', 'Η παράδοση δεν είναι πια στο Εβδομαδιαίο — ανανέωσε')); return; }
     const ref = it.order_id != null ? { order_id: it.order_id } : it.nat_order_id != null ? { nat_order_id: it.nat_order_id } : null;
     if (!ref) return;
     // The board offers only points of its day from WN_LOADS_FROM on (121 plan_loads_read, E9: ΑΝΟΔΟΣ its ready day,
