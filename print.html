@@ -1143,7 +1143,13 @@ function generatePDF(orderRec, bare){ // bare (Wave 3): no toolbar — docs 2..N
   // simulated Veroia-Switch leg above) goes between loading and unloading,
   // in the timeline order the driver actually visits them, numbered on from
   // the loadings — buildCard increments _stopSeq as each function is called.
-  var cdHTML=buildCrossdockHTML(f);
+  // Owner 8/12: with Veroia Switch ON that stop IS the Veroia card above (the
+  // export loading / the import delivery), so printing it again listed Veroia
+  // twice — «1 LOADING Veroia, 2 CROSS-DOCK Veroia» on a partner's order whose
+  // job is one pickup, Veroia → client. Every Cross-dock row in the database
+  // belongs to a VS order (193 of 193, 8/12), and the WhatsApp text
+  // (routeStops) already lists Veroia once: the paper now says the same.
+  var cdHTML=veroiaSwitch?'':buildCrossdockHTML(f);
   // Owner 21/10: the deliveries are numbered from 1 again, as in the WhatsApp
   // text («ΠΑΡΑΔΟΣΗ 2» on the phone = card 2 here), not on from the loadings.
   _stopSeq=0;
