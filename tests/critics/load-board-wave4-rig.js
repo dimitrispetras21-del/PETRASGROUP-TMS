@@ -64,7 +64,7 @@ function plan(st) {
 async function open(browser, origin) {
   const st = { read: base(), applies: [], sends: [], orders: [], nextRt: 901, nextShip: 9001 };
   const { page, S } = await K.openApp(browser, origin, { viewport: { width: 1440, height: 900 }, plan: plan(st),
-    config: (body) => body.replace(/WN_LOADS:\s*false/, 'WN_LOADS: true').replace(/const WN_LOADS_FROM = '';/, `const WN_LOADS_FROM = '${FROM}';`) });
+    config: (body) => body.replace(/WN_LOADS:\s*(false|true|'pilot')/, 'WN_LOADS: true').replace(/const WN_LOADS_FROM = '[^']*';/, `const WN_LOADS_FROM = '${FROM}';`) });
   await page.evaluate(() => WN5Loads.open());
   await page.waitForTimeout(700);
   return { page, S, st };

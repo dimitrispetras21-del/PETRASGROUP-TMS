@@ -201,7 +201,7 @@ async function untick({ browser, origin, ok, scn, shots }) {
     return [200, { ok: true, ids: { new: {}, free: {} }, notice_ids: [], warnings }];
   };
   const { page, S } = await K.openApp(browser, origin, { viewport: { width: 1440, height: 900 }, board: b, plan: p,
-    config: (body) => body.replace(/WN_LOADS:\s*false/, 'WN_LOADS: true').replace(/const WN_LOADS_FROM = '';/, `const WN_LOADS_FROM = '${FROM}';`) });
+    config: (body) => body.replace(/WN_LOADS:\s*(false|true|'pilot')/, 'WN_LOADS: true').replace(/const WN_LOADS_FROM = '[^']*';/, `const WN_LOADS_FROM = '${FROM}';`) });
   await page.waitForSelector('#content .wn5-locals', { timeout: 8000 }).catch(() => {});
   await page.evaluate(() => WN5Loads.open());
   await page.waitForTimeout(800);
