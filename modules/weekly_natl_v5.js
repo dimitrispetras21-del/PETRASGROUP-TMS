@@ -1493,8 +1493,15 @@ function _boxHTML(t, r) {
   if (t.type === 'un') {
     // «⋯» → «Σπάσε…» of one load the base allows to split (WN5L canSplit): at its loading point (114, owner 8/11, 25/11)
     // or at Veroia (owner 8/12). A local pickup keeps it too: it waits at its own loading point like any other (26/11).
-    const tail = (r && r.canSplit && typeof WN5Hub !== 'undefined'
+    const tail0 = (r && r.canSplit && typeof WN5Hub !== 'undefined'
         ? `<button type="button" class="wn5-wmore" aria-label="Περισσότερα" title="Σπάσε σε μέρη" onclick="event.stopPropagation();WN5Hub.waitMore(${_id(r.pieceIds[0])}, this)">⋯</button>` : '');
+    // owner 8/12 («να μπουν στον πίνακα κατευθείαν»): one press sends the row's order to the load board and opens it there
+    // (WN5Act toBoard); the row leaves by board_sent. Only while the board is open to all (WN_LOADS) and the row is an order
+    const toB = r && r.group && typeof WN5Loads !== 'undefined' && WN5Loads.on()
+      // an icon of the «⋯»'s size: a word here cut «ΠΡΟΣ ΑΝΑΘΕΣΗ» to «ΠΡΟ…» at 1440 (shots 8/12); the words are its title
+      ? '<button type="button" class="wn5-tob" data-act="to-board" aria-label="Στον πίνακα φορτίων" title="Στον πίνακα φορτίων: στέλνεται και ανοίγει εκεί">'
+        + '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 9.5V13h12V9.5M8 2.5v7M5 6.5l3 3 3-3"/></svg></button>' : '';
+    const tail = toB + tail0;
     // a local pickup (owner 25/11) is no truck's work: a quiet «ΤΟΠΙΚΟΣ», still the same assignment window if one is needed
     if (r && r.pickupLocal) return '<button type="button" class="wi4-box un wn5-un-loc" data-act="assign" title="Τοπική παραλαβή · ανάθεση οχήματος αν χρειαστεί"><span class="wi4-l1">ΤΟΠΙΚΟΣ</span></button>' + tail;
     return '<button type="button" class="wi4-box un" data-act="assign" title="Ανάθεση οχήματος"><span class="wi4-l1">ΠΡΟΣ ΑΝΑΘΕΣΗ</span></button>' + tail;

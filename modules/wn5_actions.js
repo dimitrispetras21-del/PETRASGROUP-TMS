@@ -2877,6 +2877,34 @@
     _gate(d);
     return d;
   };
+  // ═══ «Στον πίνακα» (owner 8/12: «μόλις φεύγουν από το weekly να μπουν στο πίνακα, κατευθείαν να ανοίγουν») ═══
+  // One press on a waiting row: its order is sent to the load board (POST /plan/loads/send, 121: every point of the order),
+  // the Weekly is read again (the row leaves by board_sent) and the board opens on that order - no second «+» there.
+  // expect = what this screen saw: the order is on the board when any of its pieces is (121's own rule); a change by
+  // someone else in the meantime is refused (board_changed) and said, never overwritten.
+  WN5Act.toBoard = async (el) => {
+    if (!_live() || !el || el.disabled) return;
+    const row = el.closest('.wn5-row[data-piece]');
+    const it = _item(_id(row && row.dataset.piece));
+    if (!it) { WN5Act.strip(_boardHost(), _clientErr('piece_missing', 'Η παράδοση δεν είναι πια στο board — ανανέωσε')); return; }
+    const ref = it.order_id != null ? { order_id: it.order_id } : it.nat_order_id != null ? { nat_order_id: it.nat_order_id } : null;
+    if (!ref) return;
+    el.disabled = true;
+    try { await planFetch('POST', '/plan/loads/send', { body: Object.assign({}, ref, { sent: true, expect: _groupItems(ref).some(_onBoard) }) }); }
+    catch (e) {
+      el.disabled = false;
+      if (e && e._sessionGone) return;   // signed in again, the same press works
+      WN5Act.strip(_boardHost(), e);     // the Worker's words (board_changed, board_no_points): the row stays
+      return;
+    }
+    let fresh = false;
+    try { fresh = await _heldReload(); } catch (e) { _log(e, 'WN5Act toBoard reload'); }
+    // the send is real even when the read after it failed: the strip says the Weekly is old (principle 1)
+    if (!fresh) WN5Act.strip(_boardHost(), _clientErr('board_stale', 'Στάλθηκε στον πίνακα · το Εβδομαδιαίο δεν ανανεώθηκε — πάτα Ανανέωση'));
+    if (typeof WN5Loads !== 'undefined' && typeof WN5Loads.open === 'function') await WN5Loads.open({ focus: ref });
+  };
+  ACTS['to-board'] = (el) => { WN5Act.toBoard(el).catch((e) => _log(e, 'WN5Act toBoard')); };
+
   ACTS['local-cancel'] = (el) => WN5Act.localCancel(_id(el.dataset.lm));
 
   // ═══ 127 · a local load of the board (owner 6/12/2026) ═══

@@ -3,7 +3,8 @@
 // cycle's «+», nor taken along when the rest of their order is assigned. Judged by what the press hands to
 // WN5Act.assign (the body of the plan write) and by the lines the «+» window lists; never by a toast.
 // Board: tests/critics/wn5-board-sent-shots.js's (4101 national sent; VS-T201 at Veroia: 4301 sent, 4302 not).
-// Usage (cwd = a tree with node_modules): node tests/critics/wn5-board-sent-rig.js [sent-rows sent-assign sent-plus]
+// Usage (cwd = a tree with node_modules): node tests/critics/wn5-board-sent-rig.js [sent-rows sent-assign sent-plus to-board
+//        to-board-part to-board-refused to-board-off]
 //        WN5_TREE=<git archive origin/main> node tests/critics/wn5-board-sent-rig.js   (plain-main proof: NO-GO, exit 1)
 // Exit: 0 green · 1 a check failed · 2 unknown scenario.
 'use strict';
@@ -60,8 +61,80 @@ async function scnPlus({ browser, origin, ok, scn }) {
   await done(page, S, ok, scn);
 }
 
+// «Στον πίνακα» (owner 8/12: «κατευθείαν να ανοίγουν»): one press on a waiting row sends its order (POST /plan/loads/send,
+// expect = what the Weekly saw), the row leaves, and the board opens on that order with its point marked
+const FROM = '2026-10-12';
+function toBoardApp(browser, origin, b0) {
+  const st = { sends: [], board: b0 };
+  const pts = () => [{ shipment_id: 5201, side: 'ANODOS', order_id: null, nat_order_id: 3101, reference: 'N-T101', client: 'ΠΕΛΑΤΗΣ Α', day: '2026-10-14',
+    location_id: 3, place: 'ASPROPYRGOS TEST', n: 8, pallets: 8, sent: st.sends.some((x) => x.nat_order_id === 3101) },
+  { shipment_id: 5301, side: 'KATHODOS', order_id: 2201, nat_order_id: null, reference: 'VS-T201', client: 'ΠΕΛΑΤΗΣ Β', day: '2026-10-15',
+    location_id: 2, place: 'ATHENS TEST', n: 10, pallets: 10, sent: true }];
+  return K.openApp(browser, origin, { board: b0, viewport: { width: 1440, height: 900 },
+    config: (body) => body.replace(/WN_LOADS:\s*(false|true|'pilot')/, 'WN_LOADS: true').replace(/const WN_LOADS_FROM = '[^']*';/, `const WN_LOADS_FROM = '${FROM}';`),
+    plan: {
+      'GET /plan/loads': async () => [200, { from: FROM, today: '2026-10-13', points: pts(), loads: [], notices: [], hours: [] }],
+      'POST /plan/loads/send': async (e, S2) => {
+        st.sends.push(e.body);
+        const b = JSON.parse(JSON.stringify(st.board));
+        for (const w of b.waiting.concat(b.hub)) if ((e.body.nat_order_id != null && w.nat_order_id === e.body.nat_order_id) || (e.body.order_id != null && w.order_id === e.body.order_id)) w.board_sent = true;
+        st.board = b; S2.board = b;
+        return [200, { ok: true, op: 'plan_board_send', dry_run: false, sent: true, ids: { shipment_ids: [] }, warnings: [], notice_ids: [] }];
+      },
+    } }).then((x) => Object.assign(x, { st }));
+}
+const sheet = (page) => page.evaluate(() => { const h = document.getElementById('wn5-loads'); const sr = h && h.shadowRoot; const cur = sr && sr.querySelector('#left .row.cur');
+  return { open: !!h && !h.hidden, kind: typeof WN5Loads !== 'undefined' && WN5Loads.board ? WN5Loads.board.S.kind : null, cur: cur ? cur.textContent.replace(/\s+/g, ' ').trim() : null,
+    msg: sr && sr.querySelector('#msg') ? sr.querySelector('#msg').textContent.trim() : null }; });
+async function scnToBoard({ browser, origin, ok, scn, shots }) {
+  const b0 = board(); for (const w of b0.waiting) w.board_sent = false;
+  const { page, S, st } = await toBoardApp(browser, origin, b0);
+  ok(scn, '«Στον πίνακα» on the waiting national row, none on a row of a truck', await K.count(page, `${ROW(4101)} [data-act="to-board"]`) === 1
+    && await K.count(page, '#content .wn5-row[data-rt] [data-act="to-board"]') === 0);
+  if (shots) await page.screenshot({ path: `${shots}/to-board-01-row.png` });
+  await page.click(`${ROW(4101)} [data-act="to-board"]`);
+  await page.waitForTimeout(1500);
+  ok(scn, 'ONE POST /plan/loads/send {nat_order_id:3101, sent:true, expect:false}', JSON.stringify(st.sends) === JSON.stringify([{ nat_order_id: 3101, sent: true, expect: false }]), st.sends);
+  ok(scn, 'the row left the Weekly (board_sent)', await K.count(page, ROW(4101)) === 0);
+  const sh = await sheet(page);
+  ok(scn, 'the board is open on the ΑΝΟΔΟΣ tab with the order\'s point marked', sh.open && sh.kind === 'A' && /ASPROPYRGOS TEST/.test(sh.cur || ''), sh);
+  if (shots) await page.screenshot({ path: `${shots}/to-board-02-open.png` });
+  await done(page, S, ok, scn);
+}
+// an order the board already holds in part (VS-T201: 4301 sent): the send says so (expect true), never board_changed
+async function scnToBoardPart({ browser, origin, ok, scn }) {
+  const { page, S, st } = await toBoardApp(browser, origin, board());
+  await page.click(`${ROW(4302)} [data-act="to-board"]`);
+  await page.waitForTimeout(1500);
+  ok(scn, 'POST /plan/loads/send {order_id:2201, sent:true, expect:true}', JSON.stringify(st.sends) === JSON.stringify([{ order_id: 2201, sent: true, expect: true }]), st.sends);
+  const sh = await sheet(page);
+  ok(scn, 'the board opens on the ΚΑΘΟΔΟΣ tab with VS-T201 marked', sh.open && sh.kind === 'K' && /ATHENS TEST/.test(sh.cur || ''), sh);
+  await done(page, S, ok, scn);
+}
+// a refusal (someone changed it meanwhile): said on the Weekly in the Worker's words, the row stays, the board does not open
+async function scnToBoardRefused({ browser, origin, ok, scn }) {
+  const b0 = board(); for (const w of b0.waiting) w.board_sent = false;
+  const { page, S } = await K.openApp(browser, origin, { board: b0,
+    config: (body) => body.replace(/WN_LOADS:\s*(false|true|'pilot')/, 'WN_LOADS: true').replace(/const WN_LOADS_FROM = '[^']*';/, `const WN_LOADS_FROM = '${FROM}';`),
+    plan: { 'POST /plan/loads/send': () => K.planErr(422, 'PLAN_RULE', 'board_changed') } });
+  await page.click(`${ROW(4101)} [data-act="to-board"]`);
+  await page.waitForTimeout(1000);
+  const strip = await K.text(page, '#content .wn5-strip');
+  ok(scn, 'refused board_changed → said on the Weekly, the row stays, no board opened', !!strip && await K.count(page, ROW(4101)) === 1
+    && !(await sheet(page)).open, strip);
+  await done(page, S, ok, scn);
+}
+// the board switch off: no button (the board is not there to open)
+async function scnToBoardOff({ browser, origin, ok, scn }) {
+  const b0 = board(); for (const w of b0.waiting) w.board_sent = false;
+  const { page, S } = await K.openApp(browser, origin, { board: b0, config: (body) => body.replace(/WN_LOADS:\s*(false|true|'pilot')/, 'WN_LOADS: false') });
+  ok(scn, 'WN_LOADS off: no «Στον πίνακα»', await K.count(page, '[data-act="to-board"]') === 0 && await K.count(page, ROW(4101)) === 1);
+  await done(page, S, ok, scn);
+}
+
 K.run({
-  scenarios: { 'sent-rows': scnRows, 'sent-assign': scnAssign, 'sent-plus': scnPlus },
+  scenarios: { 'sent-rows': scnRows, 'sent-assign': scnAssign, 'sent-plus': scnPlus, 'to-board': scnToBoard, 'to-board-part': scnToBoardPart,
+    'to-board-refused': scnToBoardRefused, 'to-board-off': scnToBoardOff },
   globals: ['WN5', 'WN5Act'],
   go: 'a piece sent to the load board is no row, no «+» line, and never assigned with the rest of its order',
 }).catch((e) => { console.error(e); process.exit(1); });
