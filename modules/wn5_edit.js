@@ -190,7 +190,7 @@
       const b2 = k.state().board || {};
       const atHub = fresh && (b2.hub || []).some((h) => riding.includes(h.piece_id));
       const where = !fresh ? 'ανανέωσε το board για να το δεις'
-        : atHub ? 'είναι στον Πίνακα Βέροιας: Καρτέλα παραγγελίας → Επεξεργασία → × στο σημείο' : 'είναι στα ΠΡΟΣ ΑΝΑΘΕΣΗ: δεξί κλικ εκεί → «Διαγραφή σημείου»';
+        : atHub ? 'είναι στα ΠΡΟΣ ΑΝΑΘΕΣΗ, στη Βέροια: Καρτέλα παραγγελίας → Επεξεργασία → × στο σημείο' : 'είναι στα ΠΡΟΣ ΑΝΑΘΕΣΗ: δεξί κλικ εκεί → «Διαγραφή σημείου»';
       WN5Act.strip(k.boardHost(), _err('WN5E_point_half', 'Το σημείο ' + place + ' · ' + ref + ' βγήκε από το φορτηγό αλλά δεν σβήστηκε (' + String((e && e.message) || e) + ') — ' + where,
         Object.assign({ cause: e && e.code, at_hub: atHub }, facts)));
       return null;

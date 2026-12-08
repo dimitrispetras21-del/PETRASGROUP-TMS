@@ -22,8 +22,6 @@ const V5 = [
   { file: 'modules/wn5_veroia.js', globals: ['WN5Hub'], after: 'modules/wn5_assign.js' },
   { file: 'modules/wn5_forms.js', globals: ['WN5Form'], after: 'modules/wn5_veroia.js' },
   { file: 'modules/wn5_edit.js', globals: ['WN5Edit'], after: 'modules/wn5_handover.js' },
-  // «Σύνθεση φορτίων» (owner 2/11, shared drafts 102): after the modules it calls at run time
-  { file: 'modules/wn5_compose.js', globals: ['WN5Compose'], after: 'modules/wn5_edit.js' },
   { file: 'core/plan-ids.js', globals: ['PlanIds'], after: 'core/wn5-labels.js' },
   // the national load board (BUILD-PROPOSAL wave 1, behind FEATURES.WN_LOADS): the engine, then the sheet
   { file: 'core/load-board.js', globals: ['LoadBoard'], after: 'core/plan-ids.js' },

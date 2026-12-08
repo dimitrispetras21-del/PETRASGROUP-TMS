@@ -18,7 +18,8 @@ const FIX_TEXT = fs.readFileSync(path.join(__dirname, 'fixtures/wn5-week.json'),
 const fix = () => JSON.parse(FIX_TEXT);
 // The Ε-26 keys the live 072 hub[] does NOT carry (072:2450): a variant adds them, as the Worker chain would.
 const E26 = { 4101: [2, ['2026-10-12', '14:00', '17:00'], ['2026-10-13', '06:00', '08:00']], 4102: [3, ['2026-10-12', '14:00', '17:00'], ['2026-10-13', '07:00', '09:00']],
-  4103: [4, ['2026-10-12', '18:00', '20:00'], ['2026-10-13', '09:00', '11:00']], 4104: [2, ['2026-10-16', '10:00', '12:00'], ['2026-10-17', '06:00', '08:00']] };
+  4103: [4, ['2026-10-12', '18:00', '20:00'], ['2026-10-13', '09:00', '11:00']], 4104: [2, ['2026-10-16', '10:00', '12:00'], ['2026-10-17', '06:00', '08:00']],
+  4301: [3, ['2026-10-12', '08:00', '10:00'], ['2026-10-13', '10:00', '12:00']], 4302: [4, ['2026-10-13', '08:00', '10:00'], ['2026-10-14', '07:00', '09:00']] };
 function withE26(b = fix()) {
   const t = (d, hm) => `${d}T${hm}:00+03:00`;
   for (const h of b.hub) {
@@ -36,9 +37,10 @@ test("owner 8/11: ΚΑΘΟΔΟΣ by its first delivery day, a row without ΚΑΘ
   const m = M();
   assert.deepStrictEqual(m.days.map((d) => d.head), ['ΣΑΒΒΑΤΟ 10/10', 'ΚΥΡΙΑΚΗ 11/10', 'ΔΕΥΤΕΡΑ 12/10', 'ΤΡΙΤΗ 13/10', 'ΤΕΤΑΡΤΗ 14/10', 'ΠΕΜΠΤΗ 15/10', 'ΠΑΡΑΣΚΕΥΗ 16/10']);
   // inside a day: cycles first by that delivery's time, then the loads waiting for a vehicle; RT-108 loads Fri 16/10
-  // and delivers Sat 17/10 — next week's row, drawn whole at the bottom of this Friday (away 'to')
+  // and delivers Sat 17/10 — next week's row, drawn whole at the bottom of this Friday (away 'to'). Owner 8/12: the
+  // stock (4301) and the piece a cycle unloaded at Veroia (4302) are rows too, each alone (the Veroia board is gone)
   assert.deepStrictEqual(m.days.map((d) => d.rows.map((r) => r.key)), [
-    [], [], ['rt:101', 'wait:4101', 'wait:4103'], ['rt:103', 'rt:102', 'rt:104'],
+    [], [], ['rt:101', 'wait:4101', 'wait:4103', 'wait:4301'], ['rt:103', 'rt:102', 'rt:104', 'wait:4302'],
     ['rt:106', 'wait:4105'], ['rt:105', 'rt:107'], ['wait:4104', 'rt:108']]);
   assert.strictEqual(rowOf(m, 'rt:106').kath, null, 'an ANODOS-only cycle has no ΚΑΘΟΔΟΣ («Χωρίς κάθοδο»)');
   assert.strictEqual(rowOf(m, 'rt:106').dayKey, rowOf(m, 'rt:106').anod.day, 'without ΚΑΘΟΔΟΣ: the ΑΝΟΔΟΣ loading day');
@@ -87,12 +89,10 @@ test("F4α-T4 / F5 FE-2: a VS no truck took (hub[]) → row kind 'unassigned', r
   assert.ok(!('miss' in r), 'no waiting line on the row: ' + r.miss);
   assert.deepStrictEqual(m.errors.filter((e) => /ήρθε χωρίς/.test(e)),
     ['VS-T118: ο πίνακας ήρθε χωρίς «deliver_from» — τα παράθυρα δείχνουν «—»', 'VS-T121: ο πίνακας ήρθε χωρίς «deliver_from» — τα παράθυρα δείχνουν «—»',
+     'N-T013: ο πίνακας ήρθε χωρίς «deliver_from» — τα παράθυρα δείχνουν «—»', 'N-T130: ο πίνακας ήρθε χωρίς «deliver_from» — τα παράθυρα δείχνουν «—»',
      'VS-T133: ο πίνακας ήρθε χωρίς «deliver_from» — τα παράθυρα δείχνουν «—»']);
   assert.strictEqual(r.tiles[0].type, 'un');
-  // P-11 (owner 28/10, answer 1, reverses B1 part 2): a never-assigned VS import at Veroia is ONLY this ΠΡΟΣ ΑΝΑΘΕΣΗ
-  // row until «→ Βέροια» sends it to the panel; the row knows which of its pieces stand at Veroia
   assert.ok([4101, 4102, 4103, 4104].every((p) => !m.hub.split.some((x) => x.pieceId === p)), 'a never-assigned VS import is not «για μοίρασμα»');
-  assert.deepStrictEqual(r.hubPieceIds, r.pieceIds, 'every piece of the row stands at Veroia');
   const m2 = M(withE26()), r2 = rowOf(m2, 'wait:4101');
   assert.deepStrictEqual(m2.errors, [], 'with the Ε-26 keys the board draws without a shape error');
   // a key PRESENT with null (a stop without a window) is not a broken board: «—», no error
@@ -147,14 +147,16 @@ test('F4α-T4: capacity sums load legs of the side; over = pallets − 33', () =
   assert.strictEqual(rowOf(M(), 'rt:108').kath.over, 0, '33 is full, not over');
 });
 
-test('F4α-T4: queue = the VS of the «ΠΡΟΣ ΑΝΑΘΕΣΗ» rows (hub[] never-assigned + waiting[]); late = overdue; no stock, no national, no VS already on a truck', () => {
+test('F4α-T4: queue = the VS of the «ΠΡΟΣ ΑΝΑΘΕΣΗ» rows (hub[] + waiting[]); late = overdue; no national, no VS already on a truck', () => {
   const q = M().queue;
   assert.deepStrictEqual(q.map((x) => [x.code, x.reason, x.pallets, x.day]),
     [['VS-T118', 'no_truck', 27, '2026-10-12'], ['VS-T121', 'late', 3, '2026-10-12'], ['VS-T133', 'no_truck', 33, '2026-10-16']]);
   assert.ok(!q.some((x) => x.code === 'N-T020'), 'a national load is not in ΕΠΟΜΕΝΑ');
   const b = fix();
   b.hub.push(Object.assign({}, b.hub.find((h) => h.piece_id === 4101), { piece_id: 4199, shipment_id: 4299, order_id: 2199, reference: 'VS-T199', is_stock: true }));
-  assert.ok(!M(b).queue.some((x) => x.code === 'VS-T199'), 'stock never enters the queue');
+  // owner 8/12: the Veroia board is gone, so VS stock at Veroia is a ΠΡΟΣ ΑΝΑΘΕΣΗ row of its own and, like every VS
+  // row waiting for a truck, a card of ΕΠΟΜΕΝΑ (one rule: the queue is the VS rows)
+  assert.ok(M(b).queue.some((x) => x.code === 'VS-T199' && x.pieces === 1), 'VS stock is a card of its own');
   // «late» = the base's overdue of a VS still WITHOUT a truck (v_piece_state.overdue). A VS on a cycle that delivers
   // after its day is that row's amber rail (has_late), never an ΕΠΟΜΕΝΑ card: it already has a truck.
   const b2 = fix();
@@ -163,19 +165,22 @@ test('F4α-T4: queue = the VS of the «ΠΡΟΣ ΑΝΑΘΕΣΗ» rows (hub[] nev
   assert.ok(rowOf(m2, 'rt:102').late && !m2.queue.some((x) => x.code === 'VS-T102'), 'a VS on a truck that is late stays on its row');
 });
 
-test('F4α-T4 / P-11: hub split = unloaded at Veroia by a cycle (inbound_rt_id) or for_split — one place per piece (owner 28/10 answer 1); never a never-assigned VS or national; stock; overdue → red; nothing to split or hold → hub.empty', () => {
-  const h = M().hub;
-  assert.deepStrictEqual({ day: h.day, split: h.split.map((x) => x.pieceId), stock: h.stock.map((x) => [x.pieceId, x.overdue, x.leave_by]), pallets: h.pallets, empty: h.empty },
-    { day: TODAY, split: [4302], stock: [[4301, true, '2026-10-12']], pallets: { split: 20, stock: 13, splitUnknown: 0, stockUnknown: 0 }, empty: false });
-  // the Ε-41 key (not in 072): what ✈ «Σπάσιμο» sent back is «για μοίρασμα», and leaves the rows and the queue
+test('owner 8/12: every piece at Veroia without a truck is a ΠΡΟΣ ΑΝΑΘΕΣΗ row; stock, unloaded and sent-to-split go alone; hub.split / hub.stock still name them for «Σπάσε…»', () => {
+  const m = M(), h = m.hub;
+  assert.deepStrictEqual({ split: h.split.map((x) => x.pieceId), stock: h.stock.map((x) => [x.pieceId, x.overdue, x.leave_by]), empty: h.empty },
+    { split: [4302], stock: [[4301, true, '2026-10-12']], empty: false });
+  // stock (4301) and the piece a cycle unloaded (4302) are rows of their own, no group put: one piece each
+  assert.deepStrictEqual([rowOf(m, 'wait:4301').pieceIds, rowOf(m, 'wait:4302').pieceIds], [[4301], [4302]]);
+  assert.deepStrictEqual([rowOf(m, 'wait:4301').canSplit, rowOf(m, 'wait:4302').canSplit], [false, true], 'stock does not split; a piece at Veroia does');
+  // the Ε-41 key: what was sent to be split is no longer hidden — each piece its own row, and it splits
   const b = fix();
   for (const x of b.hub) if (x.order_id === 2101) x.for_split = true;
   const m2 = M(b);
-  // the pieces of order 2101 (VS-T118) that were sent: on the panel; the other VS imports stay rows only
   assert.deepStrictEqual(m2.hub.split.map((x) => x.pieceId), [4101, 4102, 4302]);
-  assert.ok(!rowOf(m2, 'wait:4101') && !m2.queue.some((x) => x.code === 'VS-T118'), 'for_split: the Veroia board only');
-  const b3 = fix(); b3.hub = b3.hub.filter((x) => x.is_stock !== true && x.inbound_rt_id == null).map((x) => Object.assign(x, { kind: 'national' }));
-  assert.strictEqual(M(b3).hub.empty, true, 'only never-assigned nationals: rows, and the Veroia line stays hidden');
+  assert.deepStrictEqual([rowOf(m2, 'wait:4101').pieceIds, rowOf(m2, 'wait:4102').pieceIds], [[4101], [4102]], 'sent to be split: a row per piece');
+  assert.ok(rowOf(m2, 'wait:4101').canSplit && L.atHubAlone({ for_split: true }) && !L.atHubAlone({}), 'a sent piece splits from its row');
+  // a never-assigned VS at Veroia with two pieces stays ONE row (the order goes whole) and does not offer «Σπάσε…»
+  assert.deepStrictEqual([rowOf(m, 'wait:4101').pieceIds, rowOf(m, 'wait:4101').canSplit], [[4101, 4102], false]);
   const b4 = fix(); b4.hub = [];
   assert.strictEqual(M(b4).hub.empty, true);
 });

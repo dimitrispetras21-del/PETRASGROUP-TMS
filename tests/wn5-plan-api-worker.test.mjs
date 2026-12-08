@@ -52,7 +52,7 @@ test("F4α-T1: real Worker: dry run move passes the switch; PLAN_RULE 422 → ki
 });
 
 // owner 8/11, messages without codes: the DB detail travels apart from the text; the PlanError keeps it for the
-// screen that names a record from it (wn5_compose.js), and the message never carries it
+// screen that names a record from it (e.g. a refusal that names a trip), and the message never carries it
 test('real Worker: a refusal\'s DB detail is PlanError.detail, never in the message (piece_in_draft «piece:draft»)', async () => {
   // a dry run passes the closed switch of this source; the transport is the same for every route
   const w = makeWorker({ role: 'dispatcher', db: (fn) => (fn === 'plan_move_pieces' ? pgRule('piece_in_draft', '4801:14') : undefined) });
