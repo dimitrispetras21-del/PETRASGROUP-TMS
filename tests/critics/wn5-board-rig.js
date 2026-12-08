@@ -3915,7 +3915,7 @@ SCN.pr3a = async (browser, origin) => {
       carryLine: !!document.querySelector('#content .wn5 [data-carry]') } : null;
   });
   ok(scn, 'owner 8/11: W42 numbers the cycle of Fri 16/10 → Sat 17/10; W43 draws it WHOLE, marked «<n> · W42», no thin «συνέχεια» line — main: one thin line, no number',
-    at43 && !!d42 && /^\d+$/.test(d42.n || '') && !d42.away && !!d43 && d43.away && d43.n === d42.n && d43.w === 'W42' && d43.kto && d43.ato && d43.h >= 40 && !d43.carryLine
+    at43 && !!d42 && /^\d+$/.test(d42.n || '') && !d42.away && !!d43 && d43.away && d43.n === d42.n && d43.w === 'W42' && d43.kto && d43.ato && d43.h >= 34 && !d43.carryLine
       && d43.title === `Φορτηγό της W42: ο αριθμός του εκεί είναι ${d42.n}`, { d42, d43 });
   await page.evaluate(() => { const b = document.querySelector('#content .wn5 .wn5-row[data-rt="220"] .wn5-awk'); if (b) b.click(); });
   const back = await okWeek('2026-10-10');

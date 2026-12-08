@@ -68,11 +68,11 @@ function palText(n, unknown) {
 }
 const _ms = (iso) => { const t = new Date(iso).getTime(); return Number.isNaN(t) ? Infinity : t; };
 // The board's row order: days by the row's day (dayKey: a ΚΑΘΟΔΟΣ by its first delivery day, a row with no ΚΑΘΟΔΟΣ by
-// its ΑΝΟΔΟΣ loading day, owner 8/11 — until then the Veroia loading day); inside a day the cycles first, by that
-// time, then the loads waiting for a vehicle (Figma 2011:7745 row order). ONE rule: «Παραγγελίες ›
+// its ΑΝΟΔΟΣ loading day, owner 8/11 — until then the Veroia loading day); inside a day the cycles first, then the
+// loads waiting for a vehicle (Figma 2011:7745 row order). The cycles stand in tiers (tierOf, owner 8/12/2026): our
+// trucks that go down AND come back, then our trucks on one side only, then the partners, then those without a
+// vehicle; by that time inside a tier. The truck numbers follow (boardNumbers). ONE rule: «Παραγγελίες ›
 // Εβδομάδα» sorts its national rows with it too, so Ειρήνη compares the two lists row by row (owner 2/11/2026).
-// Owner 8/12/2026: inside a day the cycles stand in tiers (tierOf) before their time: our trucks that go down AND come
-// back first, then our trucks on one side only, then the partners; the truck numbers follow (boardNumbers).
 // Rows: { dayKey, kind: 'cycle' | other, tier?: 0..3, sortAt: ISO, key }; a row without tier counts as tier 0.
 function rowOrder(a, b) {
   return String(a.dayKey || '').localeCompare(String(b.dayKey || ''))
