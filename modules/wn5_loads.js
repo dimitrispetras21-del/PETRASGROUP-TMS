@@ -137,9 +137,9 @@ h1,h2,h3{margin:0}
 .row.free .mk,.row.lost .mk{background:#C9CDD4} .row.free .rf{color:var(--faint);font-weight:400}                                        /* typed straight into a frame, no load behind it yet */
 .row.free .rf{margin:0 -4px;padding:0 4px;border-radius:5px;cursor:pointer}      /* the «—» is where a line without an order gets one */
 .frame.typing{align-self:start;padding:4px 0 6px}
-.lk{position:fixed;left:0;top:0;z-index:110;width:268px;padding:6px;border-radius:14px;background:#fff;box-shadow:var(--shadow-float)}
+.lk{position:fixed;left:0;top:0;z-index:110;width:336px;max-width:calc(100vw - 16px);padding:6px;border-radius:14px;background:#fff;box-shadow:var(--shadow-float)}
 .lkrow{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:0 8px;border-radius:8px;text-align:left;color:var(--ink);font-variant-numeric:tabular-nums}
-.lkrow b{flex:none;min-width:40px;font-size:12px;font-weight:700;color:var(--c)} .lkrow span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500} .lkrow i{flex:none;font-style:normal;font-weight:600}
+.lkrow em{flex:none;min-width:60px;font-style:normal;font-size:12.5px;color:var(--help)} .lkrow b{flex:none;min-width:40px;font-size:12px;font-weight:700;color:var(--c)} .lkrow span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500} .lkrow i{flex:none;font-style:normal;font-weight:600}
 .lkrow:hover,.lkrow:focus-visible{background:var(--bg);outline:0}
 .lkin{display:block;width:100%;height:30px;margin-top:4px;border:1px solid #D9DBE0;border-radius:8px;padding:0 9px;font:inherit;color:var(--ink);background:#fff}
 .lkin:first-child{margin-top:0}
@@ -803,7 +803,8 @@ function mount() {
     // wave 4: with the national order form at hand the new order is made there, with its client and its money; the
     // reference field stays only where there is no form (the prototype, a fixture): two ways to say «new order» would invite mistakes
     var form = !!adapter().newOrder;
-    el.innerHTML = cs.map(function (c) { return '<button class="lkrow" data-tie="' + c.s.id + '" style="' + vars(c.o) + '" title="' + esc('Δέσε με την παραγγελία ' + ((c.o.db && c.o.db.name) || c.o.full)) + '"><b>-' + esc(c.o.ref) + '</b><span>' + esc(c.s.place) + '</span><i>' + rest(c.s.id) + '</i></button>'; }).join('')
+    // the day stands on the row, as in «Εκτός πίνακα»: two orders of one place on different days looked the same, and tying the wrong one says nothing
+    el.innerHTML = cs.map(function (c) { return '<button class="lkrow" data-tie="' + c.s.id + '" style="' + vars(c.o) + '" title="' + esc('Δέσε με την παραγγελία ' + ((c.o.db && c.o.db.name) || c.o.full)) + '"><em>' + dShort(c.o.day) + '</em><b>-' + esc(c.o.ref) + '</b><span>' + esc(c.s.place) + '</span><i>' + rest(c.s.id) + '</i></button>'; }).join('')
       + (form ? '<button class="lkbtn" data-neworder="1">Νέα παραγγελία…</button>' : '<input class="lkin" placeholder="Αναφορά νέας παραγγελίας" aria-label="Αναφορά νέας παραγγελίας">');
     ROOT.appendChild(el); var r = row.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
     el.style.transform = 'translate(' + Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w))) + 'px,' + Math.round(r.bottom + 4 + h > window.innerHeight - 8 ? r.top - h - 4 : r.bottom + 4) + 'px)';
