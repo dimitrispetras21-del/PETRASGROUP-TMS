@@ -1570,6 +1570,18 @@
         // band: the order, for the form's «μόνο αυτό το σημείο» and its heading; the body stays these pieces
         : parts.length ? { pieces: _groupItems(group).filter((x) => !alone(x)).map((x) => ({ piece_id: x.piece_id })), band: group }
           : group ? { group } : { pieces: [{ piece_id: pid }] };
+      // The removed Veroia board's two day rules (rigs 8/12), kept for a piece at Veroia pressed on its own row:
+      // - one that goes alone opens as «Σε φορτηγό ▾» did, through the hub entry, on its Veroia day (WN5Hub.dayOf: never
+      //   its parent's or supplier's day), the ΚΑΘΟΔΟΣ side;
+      // - a late one opens as «Νέο φορτίο» did: a Veroia stop today, whole day (the form's hub context), so its delivery
+      //   follows the pickup and is never sent on a passed day (Sotiris 8/11 item 1).
+      // Any other piece at Veroia keeps the row's own day and window (live F12: its shipment's Veroia hours).
+      if (it.at_hub === true && (alone(it) || it.overdue) && typeof WN5Hub !== 'undefined') {
+        const day = WN5Hub.dayOf(pid);
+        WN5Act.assign(src, Object.assign({ entry: alone(it) ? 'hub' : (card ? 'queue' : 'row'), day, side: 'KATHODOS', focus: pid, anchor: el },
+          it.overdue && day ? { hub: { day, from: '00:00', to: '23:59' } } : {}));
+        return;
+      }
       WN5Act.assign(src,
         // focus: the piece pressed, for «μόνο αυτές οι παλέτες» (F42); anchor: kept for the callers, the form itself is a
         // centred window since owner 3/11 (wn5_assign.js _form)

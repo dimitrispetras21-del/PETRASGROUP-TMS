@@ -306,12 +306,14 @@ SCN.paint = async (browser, origin) => {
       strip: ((r.querySelector('.wn5-strip[data-kind="client"]') || {}).textContent || '').trim(),
       text: r.textContent.replace(/\s+/g, ' ') };
   });
-  ok(scn, 'state ok, 12 rows (8 cycles + 4 loads waiting for a vehicle)', !!st && st.state === 'ok' && st.rows === 12, st && { state: st.state, rows: st.rows });
+  // owner 8/12/2026 (the Veroia board removed): the fixture's stock piece (4301) and the piece a cycle unloaded at Veroia (4302)
+  // are «ΠΡΟΣ ΑΝΑΘΕΣΗ» rows of their own too — 14 rows, was 12
+  ok(scn, 'state ok, 14 rows (8 cycles + 6 loads waiting for a vehicle)', !!st && st.state === 'ok' && st.rows === 14, st && { state: st.state, rows: st.rows });
   // Density (owner 31/10, the Weekly International's 176px tile): was 266px / 282px (owner 25/10, Figma H1 §Σ2)
-  ok(scn, 'ΑΝΑΘΕΣΗ is 176px on every row (density, owner 31/10; was 266)', !!st && st.asgW.length === 12 && st.asgW.every((w) => Math.abs(w - 176) <= 1), st && st.asgW);
+  ok(scn, 'ΑΝΑΘΕΣΗ is 176px on every row (density, owner 31/10; was 266)', !!st && st.asgW.length === 14 && st.asgW.every((w) => Math.abs(w - 176) <= 1), st && st.asgW);
   ok(scn, 'ΑΝΟΔΟΣ starts 192px after ΑΝΑΘΕΣΗ (176 + 16; was 266 + 16)', !!st && st.anodShift !== null && Math.abs(st.anodShift - 192) <= 1, st && st.anodShift);
   ok(scn, 'ΑΝΑΘΕΣΗ and the ΑΝΟΔΟΣ day start at one x on every row, whatever the row\'s split of its sides',
-    !!st && st.asgL.length === 12 && st.asgL.every((x) => Math.abs(x - st.asgL[0]) <= 1) && st.adL.length >= 4 && st.adL.every((x) => Math.abs(x - st.adL[0]) <= 1), st && { asgL: st.asgL, adL: st.adL });
+    !!st && st.asgL.length === 14 && st.asgL.every((x) => Math.abs(x - st.asgL[0]) <= 1) && st.adL.length >= 4 && st.adL.every((x) => Math.abs(x - st.adL[0]) <= 1), st && { asgL: st.asgL, adL: st.adL });
   // owner 1/11: ONE ΦΟΡΤΩΣΗ / ΠΑΡΑΔΟΣΗ split per side (the destination under its head in every row), not a 76px cell
   // for a Veroia-only loading: the Veroia-only cells are as wide as each other, and wider than the old 76px
   ok(scn, 'a ΦΟΡΤΩΣΗ that is only «Βέροια» + its window has the side\'s one ΦΟΡΤΩΣΗ width (owner 1/11)', !!st && st.vOnlyW.length >= 6 && st.vOnlyW.every((w) => Math.abs(w - st.vOnlyW[0]) <= 1 && w > 77), st && st.vOnlyW);
@@ -411,7 +413,7 @@ SCN.paint = async (browser, origin) => {
     }
     return { out, rows: document.querySelectorAll('#content .wn5 .wn5-row').length };
   });
-  ok(scn, '1440: 12 rows, no stop / tile spills out of its column', spill.rows === 12 && !spill.out.length, spill);
+  ok(scn, '1440: 14 rows, no stop / tile spills out of its column', spill.rows === 14 && !spill.out.length, spill);
   // whole-frame r1 (2120:7826): a web font that lands after the paint widens the bar's words without resizing #content;
   // the bar is measured again then, so «Ενημερώθηκε» gives way and the range stays whole. The swap is played here by
   // moving the title's right margin (room for all, then half a word too little), each time with the FontFaceSet's own
@@ -696,13 +698,13 @@ SCN.search = async (browser, origin) => {
     return { sm: rows.filter((e) => e.classList.contains('wi4-sm')).map((e) => e.dataset.key),
       dimmed: rows.filter((e) => e.classList.contains('wi4-dim')).length, total: rows.length,
       r101: op(r.querySelector('.wn5-row[data-key="rt:101"]')), other: op(r.querySelector('.wn5-row[data-key="rt:102"]')),
-      still: [...r.querySelectorAll('.wn5-dayh, .wn5-q, .wn5-qcard, #wn5-notices, #wn5-hub')].filter((e) => e.classList.contains('wi4-dim') || op(e) < 1).length,
+      still: [...r.querySelectorAll('.wn5-dayh, .wn5-q, .wn5-qcard, #wn5-notices')].filter((e) => e.classList.contains('wi4-dim') || op(e) < 1).length,
       n: (document.getElementById('wn5-search-n') || { textContent: '' }).textContent.trim() };
   });
   ok(scn, '«τστ 2104» raises the two cycles of TST-2104 (Greek → Latin, no dash)', !!st && JSON.stringify(st.sm) === '["rt:101","rt:107"]', st && st.sm);
-  ok(scn, 'every other row fades (.wi4-dim), none is hidden', !!st && st.dimmed === st.total - 2 && st.total === 12, st && { dimmed: st.dimmed, total: st.total });
+  ok(scn, 'every other row fades (.wi4-dim), none is hidden', !!st && st.dimmed === st.total - 2 && st.total === 14, st && { dimmed: st.dimmed, total: st.total });
   ok(scn, 'the executed row 1 is raised to full strength; a faded row is at .35', !!st && st.r101 === 1 && Math.abs(st.other - 0.35) < 0.01, st && { r101: st.r101, other: st.other });
-  ok(scn, 'day heads, ΕΠΟΜΕΝΑ, notices and the Veroia line do not fade', !!st && st.still === 0, st && st.still);
+  ok(scn, 'day heads, ΕΠΟΜΕΝΑ and notices do not fade', !!st && st.still === 0, st && st.still);
   ok(scn, 'the counter says «1/2»', !!st && st.n === '1/2', st && st.n);
   // fidelity T7 r1 (Figma 2036:7902/7903): «1/2» sits in the same key-cap chip as «/»; a plain text field, so the
   // browser draws no native «×» of its own beside it (the Weekly International's field is type="text" too).
@@ -719,7 +721,7 @@ SCN.search = async (browser, origin) => {
     shown: [...document.querySelectorAll('#content .wn5 .wn5-row')].filter((e) => e.getClientRects().length).length,
     inDom: document.querySelectorAll('#content .wn5 .wn5-row').length }));
   ok(scn, 'no match: «ΑΝΑΖΗΤΗΣΗ · Κανένα αποτέλεσμα για «pelagoss» στη W42 Καθάρισμα ×»', none.t === 'ΑΝΑΖΗΤΗΣΗ · Κανένα αποτέλεσμα για «pelagoss» στη W42 Καθάρισμα ×', none.t);
-  ok(scn, 'no match: the table hides until «Καθάρισμα ×» (Δ12 tile 6, Ε-29) — the 12 rows are still in the page', none.shown === 0 && none.inDom === 12, none);
+  ok(scn, 'no match: the table hides until «Καθάρισμα ×» (Δ12 tile 6, Ε-29) — the 14 rows are still in the page', none.shown === 0 && none.inDom === 14, none);
   // fidelity T7 r1 (Δ12 2069:10269/10411): the words are a strip of their own under the band — full width, bordered,
   // the label in the strip-label blue, letter-spaced, «Καθάρισμα ×» at its end; the field keeps its «/» key cap; the
   // column heads go with the table.
@@ -745,8 +747,8 @@ SCN.search = async (browser, origin) => {
     strip && { tw: strip.tw, bw: strip.bw, pl: strip.pl, gap: strip.gap });
   ok(scn, 'fidelity: with no match the field keeps its «/» key cap; the column heads hide with the table', !!strip && strip.cap === '/' && strip.cols, strip && { cap: strip.cap, cols: strip.cols });
   await page.evaluate(() => { const b = document.querySelector('#wn5-snone button'); if (b) b.click(); });
-  ok(scn, '«Καθάρισμα ×» clears and the 12 rows are back', await page.evaluate(() => (document.getElementById('wn5-search') || {}).value === '' && !document.querySelector('#content .wn5 .wi4-dim')
-    && [...document.querySelectorAll('#content .wn5 .wn5-row')].filter((e) => e.getClientRects().length).length === 12
+  ok(scn, '«Καθάρισμα ×» clears and the 14 rows are back', await page.evaluate(() => (document.getElementById('wn5-search') || {}).value === '' && !document.querySelector('#content .wn5 .wi4-dim')
+    && [...document.querySelectorAll('#content .wn5 .wn5-row')].filter((e) => e.getClientRects().length).length === 14
     && !!document.querySelector('#content .wn5 .wn5-cols') && document.querySelector('#content .wn5 .wn5-cols').getClientRects().length > 0));
   await page.evaluate(() => { const i = document.getElementById('wn5-search'); if (i) { i.focus(); } });
   await page.keyboard.type('τστ');
@@ -899,7 +901,8 @@ SCN.strips = async (browser, origin) => {
 // checks do not depend on the case list of tests/fixtures/wn5-week.json. Keys marked E26 are NOT in the live 072
 // hub[] (plan Ε-26): the screen uses them only when present; one scenario of T19 drops them on purpose. As on the
 // live 072, VS-T118 (no national truck yet) is in hub[], so WN5L draws it as a «ΠΡΟΣ ΑΝΑΘΕΣΗ» row + ΕΠΟΜΕΝΑ card;
-// VS-T125 carries for_split (plan Ε-41, not in 072 either: «sent with ✈ Σπάσιμο»), so it is the «ΓΙΑ ΜΟΙΡΑΣΜΑ» item.
+// VS-T125 carries for_split (plan Ε-41, not in 072 either: «sent with ✈ Σπάσιμο»), so it is its own «ΠΡΟΣ ΑΝΑΘΕΣΗ» row,
+// as is each stock piece (owner 8/12/2026: the Veroia board removed; WN5L atHubAlone).
 const B_WEEK = '2026-10-10';
 const bT = (day, hm) => `${day}T${hm}:00+03:00`;
 const B_LOC = { 1: 'ΒΕΡΟΙΑ TEST', 2: 'RENTIS TEST', 3: 'ASPROPYRGOS TEST', 4: 'ATHENS TEST', 5: 'THESSALONIKI TEST', 6: 'LARISA TEST' };
@@ -1997,41 +2000,37 @@ async function scnDelete(browser, origin) {
 }
 SCN['delete'] = scnDelete;
 
-// T19 — the Veroia board (Figma 2011:8744, Δ11 2069:8356): one line closed, ≤ 1/3 open, the only place a delivery splits.
+// T19 — «Σπάσε…» of a piece at Veroia (Figma 2011:8744 / 2011:8822), the only place a delivery splits. Until 8/12/2026
+// it opened from the Veroia board; the owner removed the board (8/12), so each piece at Veroia without a truck is a
+// «ΠΡΟΣ ΑΝΑΘΕΣΗ» row (VS-T118's three pieces one row of their order; VS-T125, sent to be split, and each stock piece
+// their own) and the split opens from the row's «⋯».
+const bRowSplit = async (page, piece) => {
+  await bClick(page, `.wn5-row[data-key="wait:${piece}"] .wn5-wmore`);
+  await bClick(page, '.wn5-hub-pop [data-v="split"]');
+};
 async function scnVeroia(browser, origin) {
   const scn = 'veroia';
   const D = bDlg('split');
   const P = '/plan/pieces/split';
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-  const PANEL = '#wn5-hub-panel';
-  const pe = [];                                   // page errors of every context A–F, checked once at the end
-  { // A · line, panel, stock, the split window, request_reused (re-read before «αποθηκεύτηκε»)
+  const pe = [];                                   // page errors of every context A–G, checked once at the end
+  { // A · the rows, the split window, request_reused (re-read before «αποθηκεύτηκε»)
     const { page, S } = await bOpen(browser, origin, { plan: { ['POST ' + P]: (e, St) => {
       const b = bBoard(); b.hub = b.hub.filter((h) => h.piece_id !== 4401); St.board = b;      // the FIRST press was saved
       return planErr(422, 'PLAN_RULE', 'request_reused');
     } } });
     await page.evaluate(() => { const f = WN5.findAfterReuse; WN5.findAfterReuse = function () { window.__ev.push({ k: 'find', a: [] }); return f.apply(this, arguments); }; }).catch(() => {});
-    const line = await bText(page, '#wn5-hub');
-    ok(scn, 'closed = one line #wn5-hub «ΒΕΡΟΙΑ · … για μοίρασμα · … απόθεμα …», no panel', line.includes('ΒΕΡΟΙΑ') && line.includes('για μοίρασμα') && line.includes('απόθεμα') && !(await bHas(page, PANEL)), line);
-    await bClick(page, '#wn5-hub [data-hub="open"]');
-    const box = await page.$eval(PANEL, (e) => e.getBoundingClientRect().height).catch(() => null);
-    // v2 (owner 31/10): the list by day and «Νέο φορτίο» side by side; the list scrolls inside (min(520px, 60vh))
-    ok(scn, 'open → #wn5-hub-panel (v2) within 2/3 of the window, its list scrolling inside', box !== null && box <= 1080 * 2 / 3, box);
-    const txt = await bText(page, PANEL);
-    // P-11 (owner 28/10, answer 1, reverses B1 part 2): a VS import at Veroia with no truck is ONLY a «ΠΡΟΣ ΑΝΑΘΕΣΗ»
-    // row until sent to the panel; VS-T125 (for_split) is only on the panel
-    ok(scn, 'VS-T118 (hub[], never sent) is a «ΠΡΟΣ ΑΝΑΘΕΣΗ» row only; VS-T125 (sent, for_split) the panel only (P-11)', (await bHas(page, PANEL))
-      && !(await bHas(page, `${PANEL} [data-piece="4101"]`)) && await bHas(page, '.wn5-row[data-key="wait:4101"]') && await bHas(page, `${PANEL} [data-piece="4401"]`)
-      && !(await bHas(page, '.wn5-row[data-key="wait:4401"]')));
-    ok(scn, 'v2 sections: the list by day («ΔΕΥ 12/10 · …»), «ΑΠΟΘΕΜΑ», and «ΝΕΟ ΦΟΡΤΙΟ» on the right', /ΔΕΥ 12\/10 · /.test(txt) && txt.includes('ΑΠΟΘΕΜΑ')
-      && txt.includes('ΝΕΟ ΦΟΡΤΙΟ'), txt.slice(0, 600));
-    ok(scn, 'no «κύκλος» and no RT code on the panel (owner 31/10)', !/κύκλ|RT-/.test(txt), txt.slice(0, 600));
-    const late = await page.$eval(`${PANEL} [data-piece="4302"]`, (e) => ({ t: e.innerText, red: !!e.querySelector('.wn5-late'), dim: !!e.closest('.wn5-dim') || e.classList.contains('wn5-dim'), op: getComputedStyle(e).opacity })).catch(() => null);
-    ok(scn, 'stock past its «φεύγει ως» is red «καθυστέρηση», never dimmed', !!late && late.red && /καθυστέρηση/.test(late.t) && !late.dim && late.op === '1', late);
-    await bClick(page, `${PANEL} [data-piece="4401"] [data-hub="more"]`);
-    await bClick(page, '.wn5-hub-pop [data-v="split"]');
+    // owner 8/12: VS-T118 (hub[], never sent) one row of its order; VS-T125 (for_split) and the stock N-T013 / N-T014
+    // each their own row — no piece at Veroia is on no screen
+    const keys = await page.$$eval('#content .wn5-row[data-key^="wait:"]', (rs) => rs.map((r) => r.dataset.key)).catch(() => []);
+    ok(scn, 'VS-T118 one «ΠΡΟΣ ΑΝΑΘΕΣΗ» row (wait:4101); VS-T125 (for_split) and the stock N-T013 / N-T014 each their own row',
+      ['wait:4101', 'wait:4401', 'wait:4301', 'wait:4302'].every((k) => keys.includes(k)) && !keys.includes('wait:4102') && !keys.includes('wait:4103'), keys);
+    ok(scn, '«⋯» on VS-T125\'s row; none on stock (stock is not split)', await bHas(page, '.wn5-row[data-key="wait:4401"] .wn5-wmore')
+      && !(await bHas(page, '.wn5-row[data-key="wait:4301"] .wn5-wmore')) && !(await bHas(page, '.wn5-row[data-key="wait:4302"] .wn5-wmore')));
+    await bRowSplit(page, 4401);
     const head = await bText(page, D);
     ok(scn, 'the «Σπάσε…» window: «Σπάσε · ΠΕΛΑΤΗΣ Η · 33π», «Σπάσε» off until the parts add up', head.includes('Σπάσε · ΠΕΛΑΤΗΣ Η · 33π') && (await bOff(page, `${D} [data-act="save"]`)) === true, head.slice(0, 300));
+    ok(scn, 'no «κύκλος» and no RT code in the split window (owner 31/10)', !/κύκλ|RT-/.test(head), head.slice(0, 600));
     await bPick(page, `${D} select[data-part-target][data-i="0"]`, 'rt:201');
     await page.fill(`${D} input[data-part-pal][data-i="0"]`, '20').catch(() => {});
     await page.fill(`${D} input[data-part-pal][data-i="1"]`, '10').catch(() => {});
@@ -2049,18 +2048,17 @@ async function scnVeroia(browser, origin) {
     const iFind = ev.findIndex((e) => e.startsWith('find'));
     const iOk = ev.findIndex((e) => e.startsWith('toast') && e.includes('Αποθηκεύτηκε'));
     const after = S.plan.findIndex((x) => x.m === 'GET' && x.path === '/plan/board' && S.plan.indexOf(c[0]) < S.plan.indexOf(x));
-    ok(scn, 'request_reused → the board is read again BEFORE «Αποθηκεύτηκε», and the panel is open again', iFind >= 0 && iOk > iFind && after > 0 && await bHas(page, PANEL), ev);
+    ok(scn, 'request_reused → the board is read again BEFORE «Αποθηκεύτηκε»', iFind >= 0 && iOk > iFind && after > 0, ev);
     pe.push(...S.pageErrors);
     await page.context().close();
   }
-  { // B · «Σε φορτηγό ▾» = the Δ1 window with the piece (S-115)
+  { // B · a stock piece's «ΠΡΟΣ ΑΝΑΘΕΣΗ» = the Δ1 window with the piece alone (S-115; until 8/12 «Σε φορτηγό ▾»)
     const { page, S } = await bOpen(browser, origin);
-    await bClick(page, '#wn5-hub [data-hub="open"]');
-    await bClick(page, `${PANEL} [data-piece="4301"] [data-hub="truck"]`);
+    await bClick(page, '.wn5-row[data-key="wait:4301"] [data-act="assign"]');
     await bAsg(page, 'tk', '2106', 'TST-2106');
     await bClick(page, `${bDlg('assign')} [data-act="save"]`);
     const p = bCalls(S, 'POST', '/plan/legs');
-    ok(scn, '«Σε φορτηγό ▾» → the assignment form; TST-2106 (RT-T201) joins it: POST /plan/legs {pieces:[{piece_id:4301}]} onto 201', p.length === 1
+    ok(scn, 'stock «ΠΡΟΣ ΑΝΑΘΕΣΗ» → the assignment form; TST-2106 (RT-T201) joins it: POST /plan/legs {pieces:[{piece_id:4301}]} onto 201', p.length === 1
       && p[0].raw === '{"pieces":[{"piece_id":4301}],"target":{"rt_id":201,"side":"KATHODOS"},"stops":[{"ref":"s2001","stop_id":2001},{"ref":"n4","location_id":4,"side":"KATHODOS","planned_from":"2026-10-13T08:00:00+03:00","planned_to":"2026-10-13T10:00:00+03:00"}]}', p.map((x) => x.raw));
     pe.push(...S.pageErrors);
     await page.context().close();
@@ -2068,30 +2066,8 @@ async function scnVeroia(browser, origin) {
   { // C · the live 072 hub[] (no Ε-26 keys): the destination is missing, said, and nothing is sent
     const b = bBoard();
     for (const h of b.hub) for (const k of ['nat_to_location_id', 'deliver_from', 'deliver_to', 'load_from', 'load_to']) delete h[k];
-    const LONG = 'ΑΓΡΟΤΙΚΟΣ ΣΥΝΕΤΑΙΡΙΣΜΟΣ ΒΕΡΟΙΑΣ ΚΑΙ ΠΕΡΙΧΩΡΩΝ';   // DESIGN.md #6: a company name is never cut
-    b.hub.find((h) => h.piece_id === 4401).client = LONG;
     const { page, S } = await bOpen(browser, origin, { board: b });
-    // the closed line: no «…»; each name either whole inside the line or wrapped out of sight, never cut (1920 and 1100)
-    const cut = async () => page.$eval('#wn5-hub .wn5-hub-names', (c) => {
-      const r = c.getBoundingClientRect();
-      const bad = [...c.children].filter((s) => { const q = s.getBoundingClientRect(); const inLine = q.top < r.bottom - 1; return inLine && (q.right > r.right + 0.5 || q.left < r.left - 0.5); }).map((s) => s.innerText);
-      return { to: getComputedStyle(c).textOverflow, bad, n: c.children.length };
-    }).catch((e) => ({ err: String(e) }));
-    const c1920 = await cut();
-    await page.setViewportSize({ width: 1100, height: 900 }).catch(() => {});
-    await page.waitForTimeout(400);                 // the board repaints on resize
-    const c1100 = await cut();
-    await page.setViewportSize({ width: 1920, height: 1080 }).catch(() => {});
-    await page.waitForTimeout(400);
-    // owner 28/10 answer 10: the closed line names delivery places; without them (072 hub[]) it names none — never a client
-    const closedTxt = await bText(page, '#wn5-hub');
-    ok(scn, 'closed line without places (072 hub[]): no names, never the client instead', !!c1920.err && !!c1100.err && !closedTxt.includes(LONG) && !closedTxt.includes('ΠΕΛΑΤΗΣ'), { c1920, c1100, closedTxt });
-    await bClick(page, '#wn5-hub [data-hub="open"]');
-    const nm = await page.$eval(`${PANEL} [data-piece="4401"] .wn5-hub-c1 > b`, (e) => ({ t: e.innerText, sw: e.scrollWidth, cw: e.clientWidth, to: getComputedStyle(e).textOverflow })).catch(() => null);
-    ok(scn, 'open panel: a long client name is shown whole (wraps, no ellipsis, nothing hidden)', !!nm && nm.t.replace(/\s+/g, ' ') === LONG && nm.to !== 'ellipsis' && nm.sw <= nm.cw + 0.5, nm);
-    const place = await bText(page, `${PANEL} [data-piece="4301"] .wn5-hub-c1 > span`);
-    ok(scn, 'without nat_to_location_id (072 today, Ε-26) the place line says «—», as «παρ. —»', place === '—', place);
-    await bClick(page, `${PANEL} [data-piece="4301"] [data-hub="truck"]`);
+    await bClick(page, '.wn5-row[data-key="wait:4301"] [data-act="assign"]');
     await bAsg(page, 'tk', '2106', 'TST-2106');
     ok(scn, 'without the hub destination (072 today, Ε-26): the form says «Λείπει: τόπος παράδοσης» and the save stays off',
       /Λείπει: .*τόπος παράδοσης/.test(await bText(page, `${bDlg('assign')} [data-miss]`))
@@ -2099,20 +2075,11 @@ async function scnVeroia(browser, origin) {
     pe.push(...S.pageErrors);
     await page.context().close();
   }
-  { // D · an empty Veroia board is hidden
-    const b = bBoard(); b.hub = [];
-    const { page, S } = await bOpen(browser, origin, { board: b });
-    ok(scn, 'an empty Veroia board is hidden (no #wn5-hub)', (await bHas(page, '#content > .wi4.wn5[data-state="ok"]')) && !(await bHas(page, '#wn5-hub')));
-    pe.push(...S.pageErrors);
-    await page.context().close();
-  }
   { // E · request_reused that the re-read board does NOT show (another week, a form edited after plan_unknown): the
     //     Worker's strip, «Σπάσε» locked until the window closes, and a second press sends nothing (T11 _send: the
     //     same request_id would be refused again — a dead end, never a loop)
     const { page, S } = await bOpen(browser, origin, { plan: { ['POST ' + P]: () => planErr(422, 'PLAN_RULE', 'request_reused') } });
-    await bClick(page, '#wn5-hub [data-hub="open"]');
-    await bClick(page, `${PANEL} [data-piece="4401"] [data-hub="more"]`);
-    await bClick(page, '.wn5-hub-pop [data-v="split"]');
+    await bRowSplit(page, 4401);
     await bPick(page, `${D} select[data-part-target][data-i="0"]`, 'rt:201');
     await page.fill(`${D} input[data-part-pal][data-i="0"]`, '20').catch(() => {});
     await page.fill(`${D} input[data-part-pal][data-i="1"]`, '13').catch(() => {});
@@ -2131,9 +2098,7 @@ async function scnVeroia(browser, origin) {
     //     then a second press (answered 409 writes_closed) carries the same id; a new PlanApi.slot() per press goes red here
     let n = 0;
     const { page, S } = await bOpen(browser, origin, { plan: { ['POST ' + P]: () => (++n === 1 ? planErr(500, 'SERVER', 'plan_unknown') : planErr(409, 'WRITES_CLOSED', 'writes_closed')) } });
-    await bClick(page, '#wn5-hub [data-hub="open"]');
-    await bClick(page, `${PANEL} [data-piece="4401"] [data-hub="more"]`);
-    await bClick(page, '.wn5-hub-pop [data-v="split"]');
+    await bRowSplit(page, 4401);
     await bPick(page, `${D} select[data-part-target][data-i="0"]`, 'rt:201');
     await page.fill(`${D} input[data-part-pal][data-i="0"]`, '20').catch(() => {});
     await page.fill(`${D} input[data-part-pal][data-i="1"]`, '13').catch(() => {});
@@ -2152,9 +2117,7 @@ async function scnVeroia(browser, origin) {
   { // G · B-26 (088, Figma 2011:8744): the part that stays shows «φεύγει ως ‹ day 22:00 ›», prefilled with the base's
     //     own day (nat_due_day − 1 = Mon 12/10 for VS-T125) and stepped in place; the day shown is the leave_by sent
     const { page, S } = await bOpen(browser, origin, { plan: { ['POST ' + P]: () => planErr(409, 'WRITES_CLOSED', 'writes_closed') } });
-    await bClick(page, '#wn5-hub [data-hub="open"]');
-    await bClick(page, `${PANEL} [data-piece="4401"] [data-hub="more"]`);
-    await bClick(page, '.wn5-hub-pop [data-v="split"]');
+    await bRowSplit(page, 4401);
     const stay = () => bText(page, `${D} .wn5-pbadge[data-i="1"]`);
     const t0 = await stay();
     ok(scn, 'B-26: the part that stays reads «φεύγει ως ‹ Δευ 12/10 22:00 ›», and a day gone says so (rig clock Tue 13/10)',
@@ -2180,13 +2143,13 @@ async function scnVeroia(browser, origin) {
     pe.push(...S.pageErrors);
     await page.context().close();
   }
-  ok(scn, 'no page errors (A–G)', !pe.length, pe);
+  ok(scn, 'no page errors (A–C, E–G)', !pe.length, pe);
 }
 
 SCN['veroia'] = scnVeroia;
 
-// Pack 4 (087, coordinator 1/11): A-3 badges on the week tabs, P-16 ✎ on a cycle changed after its assignment, P-11 one
-// place per piece at Veroia (✈ «Στον Πίνακα Βέροιας» / «← Weekly» = POST /plan/move target.hub), P-8 the last rates of
+// Pack 4 (087, coordinator 1/11): A-3 badges on the week tabs, P-16 ✎ on a cycle changed after its assignment, P-8 the
+// last rates of
 // the route in the assignment form. The board of 087 is the rig week + its keys; without them (072..086) nothing shows.
 function p4Board(with087) {
   const b = bBoard();
@@ -2202,7 +2165,6 @@ function p4Board(with087) {
 }
 SCN.pack4 = async (browser, origin) => {
   const scn = 'pack4';
-  const PANEL = '#wn5-hub-panel', M = '/plan/move';
   const tabs = (page) => page.$$eval('.wn5 .wi4-tabs .wi4-tab[data-w]', (bs) => bs.map((x) => x.textContent.trim())).catch(() => []);
   { // A · before 087: no badge, no ✎, no rates line — never a guessed 0 or «no change»
     const { page, S } = await bOpen(browser, origin, { board: p4Board(false) });
@@ -2223,34 +2185,14 @@ SCN.pack4 = async (browser, origin) => {
     ok(scn, 'no page errors (A2)', !S.pageErrors.length, S.pageErrors);
     await page.context().close();
   }
-  { // B · 087: badges, ✎, ✈ of a VS at Veroia, «← Weekly» on the panel
-    const { page, S } = await bOpen(browser, origin, { board: p4Board(true), plan: {
-      ['POST ' + M]: (e) => [200, { ok: true, op: 'plan_move_pieces', ids: { piece_ids: e.body.from.piece_ids, hub: e.body.target.hub }, warnings: [], notice_ids: [] }] } });
+  { // B · 087: badges, no ✎. P-11 (✈ «Στον Πίνακα Βέροιας» / «← Weekly») went with the Veroia board (owner 8/12/2026).
+    const { page, S } = await bOpen(browser, origin, { board: p4Board(true) });
     const t = await tabs(page);
     const badges = await page.$$eval('.wn5 .wi4-tabs .wi4-tab[data-w]', (bs) => bs.map((x) => [x.dataset.w, (x.querySelector('.wn5-tab-n') || {}).textContent || ''])).catch(() => []);
     ok(scn, 'A-3: W42 «3», W43 «1», the others bare (Figma «W43 ①»)', JSON.stringify(badges) === '[["40",""],["41",""],["42","3"],["43","1"],["44",""],["45",""],["46",""]]', badges);
     const tip = await page.$eval('.wn5 .wi4-tab[data-w="42"]', (b) => b.title).catch(() => null);
     ok(scn, 'A-3: the badge says what it counts in its title', tip === '3 παραγγελίες χωρίς φορτηγό', tip);
     ok(scn, 'owner 8/11: no ✎ (P-16 removed) with 087\'s last_change on the board', (await page.$$('.wn5 .wn5-chg')).length === 0);
-    // P-11 (β): the ✈ of VS-T118's ΠΡΟΣ ΑΝΑΘΕΣΗ row → «Στον Πίνακα Βέροιας» → target {hub: true} for its 3 pieces
-    await bClick(page, '.wn5-row[data-key="wait:4101"] [data-act="to-panel"]');
-    const pop = await bText(page, '.wn5-hub-pop');
-    ok(scn, 'P-11: ✈ of a VS at Veroia offers «Στον Πίνακα Βέροιας»', pop.trim() === 'Στον Πίνακα Βέροιας', pop);
-    await bClick(page, '.wn5-hub-pop [data-v="hub"]');
-    await page.waitForTimeout(400);
-    let c = bCalls(S, 'POST', M);
-    ok(scn, 'P-11: one POST /plan/move {from:{piece_ids:[4101,4102,4103]}, target:{hub:true}}, no dry run',
-      c.length === 1 && JSON.stringify(c[0].body) === '{"from":{"piece_ids":[4101,4102,4103]},"target":{"hub":true}}', c.map((x) => x.raw));
-    // P-11 (γ): «← Weekly» in «⋯» of VS-T125 (for_split) → target {hub: false}; the stock row has no «⋯»
-    await bClick(page, '#wn5-hub [data-hub="open"]');
-    await bClick(page, `${PANEL} [data-piece="4401"] [data-hub="more"]`);
-    const more = await bText(page, '.wn5-hub-pop');
-    ok(scn, 'P-11: «⋯» of a piece sent to the panel: «Σπάσε…» and «← Weekly»', /Σπάσε…/.test(more) && /← Weekly/.test(more), more);
-    await bClick(page, '.wn5-hub-pop [data-v="weekly"]');
-    await page.waitForTimeout(400);
-    c = bCalls(S, 'POST', M);
-    ok(scn, 'P-11: «← Weekly» = POST /plan/move {from:{piece_ids:[4401]}, target:{hub:false}}',
-      c.length === 2 && JSON.stringify(c[1].body) === '{"from":{"piece_ids":[4401]},"target":{"hub":false}}', c.map((x) => x.raw));
     ok(scn, 'no page errors (B)', !S.pageErrors.length, S.pageErrors);
     await page.context().close();
   }
@@ -2381,7 +2323,7 @@ SCN.narrow = async (browser, origin) => {
   for (const sb of ['open', 'collapsed']) {
     // 1 · board (the synthetic week) and the action board (bBoard, the Veroia week)
     for (const [name, open] of [['board', () => openBoard(browser, origin, { board: fixture(), viewport: { width: 1440, height: 900 }, sidebar: sb })],
-      ['Veroia board', () => bOpen(browser, origin, { viewport: { width: 1440, height: 900 }, sidebar: sb })]]) {
+      ['Veroia week', () => bOpen(browser, origin, { viewport: { width: 1440, height: 900 }, sidebar: sb })]]) {
       const { page, S } = await open();
       await page.waitForTimeout(300);   // the sidebar's 0.22 s transition
       const m = await page.evaluate(r4Measure, R4_LINES).catch((e) => ({ err: String(e), cut: [{}], untitled: [], wrapped: [], rows: {} }));
@@ -2392,7 +2334,7 @@ SCN.narrow = async (browser, origin) => {
       ok(scn, `${name} 1440 sidebar ${sb}: only a stop line is cut («…», whole stop in its title); no cycle end or «Κενό γύρισμα» is cut`, !m.err && m.cut.every((c) => c.inPt) && Object.keys(m.rows).length > 0, m.err || m.cut.filter((c) => !c.inPt));
       ok(scn, `${name} 1440 sidebar ${sb}: every point keeps its whole stop in title (extra)`, !m.err && !m.untitled.length, m.untitled);
       // 2 · the outside loading's client on one line beside its number (2011:7745 row 5): RT-T105 «Thessaloniki Test» on
-      // the board, RT-T204 «THESSALONIKI TEST» on the Veroia board; Βέροια and its window stay stacked under it (T5 3830)
+      // the board, RT-T204 «THESSALONIKI TEST» on the Veroia week; Βέροια and its window stay stacked under it (T5 3830)
       {
         const [rt, want] = name === 'board' ? [105, 'Thessaloniki Test'] : [204, 'THESSALONIKI TEST'];
         const t = await page.evaluate((id) => {
@@ -2424,22 +2366,22 @@ SCN.narrow = async (browser, origin) => {
         ok(scn, `board 1440 sidebar ${sb}: «↳ Φόρτωση με τοπικό» — the ↳ in the index column (.wn5-hand-ar), the text at the ΚΑΘΟΔΟΣ chip column (±1)`,
           !!l && l.ar === '↳' && !l.inText && Math.abs(l.text - l.chip) <= 1, l);
       }
-      if (name === 'Veroia board') {
-        // 3 · «Σπάσε…» (v2: in «⋯») on ΠΕΛΑΤΗΣ Η: the popover ends at the row's buttons and opens leftwards, over the list
-        await bClick(page, '#wn5-hub [data-hub="open"]');
-        await bClick(page, '#wn5-hub-panel [data-piece="4401"] [data-hub="more"]');
-        await bClick(page, '.wn5-hub-pop [data-v="split"]');
+      if (name === 'Veroia week') {
+        // 3 · «Σπάσε…» on ΠΕΛΑΤΗΣ Η, from its row's «⋯» (8/12; before, the Veroia board's): the popover ends at the «⋯»
+        // and opens to its left, inside the window, under it
+        await bRowSplit(page, 4401);
         await page.waitForTimeout(200);
         const p = await page.evaluate(() => {
-          const d = document.querySelector('.wi4-dlg[data-wn5="split"]'), r = document.querySelector('#wn5-hub-panel .wn5-hub-r');
-          const a = document.querySelector('#wn5-hub-panel [data-piece="4401"] .wn5-hub-a'), b = document.querySelector('#wn5-hub-panel [data-piece="4401"] [data-hub="more"]');
-          if (!d || !r || !a || !b) return null;
+          const d = document.querySelector('.wi4-dlg[data-wn5="split"]'), b = document.querySelector('.wn5-row[data-key="wait:4401"] .wn5-wmore');
+          if (!d || !b) return null;
           const g = d.getBoundingClientRect(), x = (e) => Math.round(e.getBoundingClientRect().left * 10) / 10;
-          return { l: Math.round(g.left * 10) / 10, r: Math.round(g.right * 10) / 10, w: Math.round(g.width), top: Math.round(g.top), trucksL: x(r), btnL: x(b),
-            btnsR: Math.round(a.getBoundingClientRect().right * 10) / 10, btnB: Math.round(b.getBoundingClientRect().bottom), vw: innerWidth };
+          return { l: Math.round(g.left * 10) / 10, r: Math.round(g.right * 10) / 10, w: Math.round(g.width), top: Math.round(g.top), btnL: x(b),
+            btnR: Math.round(b.getBoundingClientRect().right * 10) / 10, btnB: Math.round(b.getBoundingClientRect().bottom), vw: innerWidth };
         });
-        ok(scn, `Veroia board 1440 sidebar ${sb}: the «Σπάσε…» popover ends at the row's buttons (±1) and opens to their left, inside the window`,
-          !!p && Math.abs(p.r - p.btnsR) <= 1 && p.l < p.btnL && p.l >= 8 && p.r <= p.vw - 8 && p.top >= p.btnB, p);
+        // 8/12: the «⋯» is in the middle of the row now (the removed Veroia board had it at the right end, so the window
+        // opened leftwards); the window starts under it and stays inside the screen - the 114 start split's rule
+        ok(scn, `Veroia week 1440 sidebar ${sb}: the «Σπάσε…» popover opens under the row's «⋯», inside the window`,
+          !!p && Math.abs(p.l - p.btnL) <= 1 && p.l >= 8 && p.r <= p.vw - 8 && p.top >= p.btnB, p);
         await page.keyboard.press('Escape');
       }
       pe.push(...S.pageErrors);
@@ -2864,9 +2806,11 @@ SCN.live45 = async (browser, origin) => {
     ['Thessaloniki Test', 'Lamia Test'].every((n) => (by(20).apts || []).some((x) => x.includes(n)) || /\+1/.test(by(20).afl || '')) && /Βέροια/.test(by(20).ato || ''), { afl: by(20).apts, ato: by(20).ato });
   // 3 · a waiting row of one side (owner 28/10): the box names its side, the empty side is the dashed slot of H1 RT-T106/T107
   // step 2a/2b (coordinator 1/11): the quiet chip names no side, the empty side of a waiting row is drawn as nothing
-  ok(scn, '3 · VS export 607 / 616 and VS import 603 / 604: the chip «ΠΡΟΣ ΑΝΑΘΕΣΗ» alone, nothing drawn on the empty side (step 2a/2b)',
+  // owner 8/12/2026: a single piece standing at Veroia (import 603) splits from its row, so its chip is followed by the
+  // «⋯» (canSplit); import 604 is three pieces of one order, and splits nothing
+  ok(scn, '3 · VS export 607 / 616 and VS import 603 / 604: the chip «ΠΡΟΣ ΑΝΑΘΕΣΗ» alone (603 with its «⋯»), nothing drawn on the empty side (step 2a/2b)',
     [19, 20].every((p) => by(p).asg === 'ΠΡΟΣ ΑΝΑΘΕΣΗ' && !by(p).ksp && !by(p).kgap)
-    && [15, 16].every((p) => by(p).asg === 'ΠΡΟΣ ΑΝΑΘΕΣΗ' && !by(p).asp && !by(p).agap),
+    && by(15).asg === 'ΠΡΟΣ ΑΝΑΘΕΣΗ⋯' && by(16).asg === 'ΠΡΟΣ ΑΝΑΘΕΣΗ' && [15, 16].every((p) => !by(p).asp && !by(p).agap),
     [19, 20, 15, 16].map((p) => ({ p, asg: by(p).asg, ksp: by(p).ksp, asp: by(p).asp, kgap: by(p).kgap, agap: by(p).agap })));
   // 4 · temperature as the driver sheet writes it, only where the base has one
   ok(scn, '4 · temperature: «+7 °C» on export 616, «+4 °C» on import 604, none on 603 / 607',
@@ -3042,16 +2986,16 @@ SCN['veroia-card'] = async (browser, origin) => {
     load_from: '2026-10-15T07:00:00+03:00', load_to: '2026-10-15T09:00:00+03:00', deliver_from: '2026-10-16T14:00:00+03:00', deliver_to: '2026-10-16T16:00:00+03:00' });
   const { page, S } = await openBoard(browser, origin, { board: b });
   await page.waitForSelector('#content > .wi4.wn5[data-state="ok"]', { timeout: 8000 }).catch(() => {});
-  await page.click('#wn5-hub [data-hub="open"]', { timeout: 2000 }).catch(() => {});
   await page.waitForTimeout(300);
+  // owner 8/12/2026 (the Veroia board removed): #50, sent to Veroia to be split, is its own «ΠΡΟΣ ΑΝΑΘΕΣΗ» row
   const shelf = await page.evaluate(() => {
-    const it = (p) => document.querySelector(`#content .wn5 .wn5-hub-it[data-piece="${p}"]`);
+    const it = (p) => document.querySelector(`#content .wn5 .wn5-row[data-key="wait:${p}"]`);
     const pl = (p) => !!(it(p) && it(p).querySelector('.wi4-plane[data-act="ocard"]'));
-    return { n50: pl(55), vs: [15, 16, 17, 18].some(pl), split: !!(it(55) && it(55).querySelector('[data-hub="more"]')), truck: !!(it(55) && it(55).querySelector('[data-hub="truck"]')) };
+    return { n50: pl(55), vs: [15, 16, 17, 18].some(pl), split: !!(it(55) && it(55).querySelector('.wn5-wmore')), truck: !!(it(55) && it(55).querySelector('[data-act="assign"]')) };
   });
-  ok(scn, 'the national #50 on the Veroia panel has the ✈ of its card beside «Σε φορτηγό ▾» / «⋯» («Σπάσε…»); a VS item has none',
+  ok(scn, 'the national #50 at Veroia: its «ΠΡΟΣ ΑΝΑΘΕΣΗ» row has the ✈ of its card beside «ΠΡΟΣ ΑΝΑΘΕΣΗ» / «⋯» («Σπάσε…»); a VS row has none',
     shelf.n50 && shelf.split && shelf.truck && !shelf.vs, shelf);
-  await page.click('#content .wn5 .wn5-hub-it[data-piece="55"] .wi4-plane[data-act="ocard"]', { timeout: 2000 }).catch(() => {});
+  await page.click('#content .wn5 .wn5-row[data-key="wait:55"] .wi4-plane[data-act="ocard"]', { timeout: 2000 }).catch(() => {});
   await page.waitForTimeout(500);
   const card = await page.evaluate(() => { const d = document.querySelector('.wi4-dlg.wn5-ocard'); return d ? { t: d.querySelector('.wi4-dlg-hd').textContent.replace(/\s+/g, ' '), edit: !!d.querySelector('[data-act="edit"]'), del: !!d.querySelector('[data-act="delete"]') } : null; });
   ok(scn, '✈ opens the card of #50 with «Επεξεργασία» and «Διαγραφή παραγγελίας»', !!card && /#50 · ΠΕΛΑΤΗΣ ΕΘ 50/.test(card.t) && card.edit && card.del, card);
@@ -3201,11 +3145,11 @@ SCN['f4-unknown'] = async (browser, origin) => {
 };
 
 // F27 (owner 28/10, no VS assignment until fixed): the Veroia field of Δ1 and «+» wrote its hours on the dialog's day —
-// the row's day in Δ1 (a VS export's PICKUP day), the cycle's start in «+», the panel's earliest day in «Σε φορτηγό ▾» —
+// the row's day in Δ1 (a VS export's PICKUP day), the cycle's start in «+», the earliest Veroia day for a piece at Veroia —
 // not on the piece's own Veroia day (a VS's cross_dock_date: nat_due_day of an export, nat_ready_day of an import).
 // Live repro: VS 617, cross-dock Fri 30/10, Δ1 «Άφιξη Βέροιας · Πέμ 29/10 *». Here: VS-T501 picked up Tue 13/10 at
-// ASPROPYRGOS TEST, cross-dock Wed 14/10; RT-T201 starts Mon 12/10; VS-T601 at Veroia Tue 13/10 while the panel's
-// earliest day is Mon 12/10. Judged by the POST body (the table of this rig), not by the label alone.
+// ASPROPYRGOS TEST, cross-dock Wed 14/10; RT-T201 starts Mon 12/10; VS-T601 at Veroia Tue 13/10 while the earliest
+// Veroia day is Mon 12/10. Judged by the POST body (the table of this rig), not by the label alone.
 function f27Board() {
   const b = bBoard();
   const exp = (o) => Object.assign({ shipment_id: o.piece_id + 100, kind: 'vs_export', nat_order_id: null, leave_by: null, overdue: false, is_stock: false,
@@ -3215,7 +3159,7 @@ function f27Board() {
   // two pieces of one VS with two cross-dock days (0 live on 28/10): one Veroia stop cannot hold both days
   b.waiting.push(exp({ piece_id: 4511, order_id: 2511, order_stop_id: 6511, pallets: 4, reference: 'VS-T511', position_location_id: 5, nat_from_location_id: 5, nat_due_day: '2026-10-14' }));
   b.waiting.push(exp({ piece_id: 4512, order_id: 2511, order_stop_id: 6512, pallets: 5, reference: 'VS-T511', position_location_id: 6, nat_from_location_id: 6, nat_due_day: '2026-10-15' }));
-  // P-11 (087, owner 28/10 answer 1): a VS is on the panel only once sent there (for_split)
+  // sent to Veroia to be split (for_split, 087): its own «ΠΡΟΣ ΑΝΑΘΕΣΗ» row since 8/12
   b.hub.push(bHub(4601, { order_id: 2601, order_stop_id: 6601, pallets: 7, reference: 'VS-T601', for_split: true, nat_ready_day: '2026-10-13', nat_due_day: '2026-10-14',
     nat_to_location_id: 2, load_from: null, load_to: null, deliver_from: null, deliver_to: null }));
   // code review: TST-2107 (15) is free on Tue 13/10 but on the road Wed 14/10 → Thu 15/10 (RT-T209, no Veroia stop):
@@ -3299,14 +3243,14 @@ SCN.f27 = async (browser, origin) => {
     ok(scn, 'no page errors (3)', !S.pageErrors.length, S.pageErrors);
     await page.context().close();
   }
-  { // 4 · Veroia panel «Σε φορτηγό ▾» on VS-T601 (at Veroia Tue 13/10; the panel lists Mon 12/10 first)
+  { // 4 · «ΠΡΟΣ ΑΝΑΘΕΣΗ» of VS-T601's own row (at Veroia Tue 13/10; the earliest Veroia day is Mon 12/10). Until 8/12 the
+    //     Veroia board's «Σε φορτηγό ▾».
     const { page, S } = await bOpen(browser, origin, { board: f27Board() });
-    await bClick(page, '#wn5-hub [data-hub="open"]');
-    await bClick(page, '#wn5-hub .wn5-hub-it[data-piece="4601"] [data-hub="truck"]');
+    await bClick(page, '.wn5-row[data-key="wait:4601"] [data-act="assign"]');
     await page.waitForTimeout(500);
     const sub = await bText(page, `${D} .wn5a-sub`);
     const lab = await bHubRow(page);
-    ok(scn, '«Σε φορτηγό ▾» opens the form on the piece\'s day: «… Βέροια Τρί 13/10 → …» — main: Δευ 12/10', /Βέροια Τρί 13\/10 →/.test(sub), sub);
+    ok(scn, '«ΠΡΟΣ ΑΝΑΘΕΣΗ» opens the form on the piece\'s day: «… Βέροια Τρί 13/10 → …» — main: Δευ 12/10', /Βέροια Τρί 13\/10 →/.test(sub), sub);
     ok(scn, '… and its Veroia row «Φόρτωση · Βέροια · Τρί 13/10» «όλη η ημέρα»', !!lab && lab[0] === 'Φόρτωση · Βέροια · Τρί 13/10' && lab[1] === 'όλη η ημέρα', lab);
     await bAsg(page, 'tk', '2108', 'TST-2108');
     await bClick(page, `${D} [data-act="save"]`);
@@ -3317,10 +3261,9 @@ SCN.f27 = async (browser, origin) => {
     await page.context().close();
   }
   { // 5 · code review: a stock remainder has no Veroia day of its own (its nat_ready_day Mon 12/10 is its parent's).
-    // N-T014 (4302) is overdue: the panel gives overdue stock today (Tue 13/10), and «Σε φορτηγό ▾» opens there.
+    // N-T014 (4302) is overdue: overdue stock leaves today (Tue 13/10), and its row's «ΠΡΟΣ ΑΝΑΘΕΣΗ» opens there.
     const { page, S } = await bOpen(browser, origin, { board: f27Board() });
-    await bClick(page, '#wn5-hub [data-hub="open"]');
-    await bClick(page, '#wn5-hub .wn5-hub-it[data-piece="4302"] [data-hub="truck"]');
+    await bClick(page, '.wn5-row[data-key="wait:4302"] [data-act="assign"]');
     await page.waitForTimeout(500);
     const lab = await bHubRow(page);
     ok(scn, 'stock overdue: the form on today «Φόρτωση · Βέροια · Τρί 13/10», never its parent\'s Δευ 12/10', !!lab && lab[0] === 'Φόρτωση · Βέροια · Τρί 13/10', lab);
@@ -3379,16 +3322,15 @@ SCN.f27 = async (browser, origin) => {
     await page.context().close();
   }
   { // 10 · code review r3: a national at Veroia has no Veroia day on the board (its nat_ready_day Fri 9/10 is its
-    // supplier's, before the week): «Σε φορτηγό ▾» opens on the panel's day (clamped to the week: Sat 10/10), as before.
-    // The panel lists a national once it was sent to be split (for_split, ✈ «Σπάσιμο»).
+    // supplier's, before the week): its row's «ΠΡΟΣ ΑΝΑΘΕΣΗ» opens on the earliest Veroia day (clamped to the week:
+    // Sat 10/10), as the Veroia board's «Σε φορτηγό ▾» did. Sent to be split (for_split), it is its own row.
     const b = f27Board();
     Object.assign(b.hub.find((h) => h.piece_id === 4701), { nat_ready_day: '2026-10-09', for_split: true });
     const { page, S } = await bOpen(browser, origin, { board: b });
-    await bClick(page, '#wn5-hub [data-hub="open"]');
-    await bClick(page, '#wn5-hub .wn5-hub-it[data-piece="4701"] [data-hub="truck"]');
+    await bClick(page, '.wn5-row[data-key="wait:4701"] [data-act="assign"]');
     await page.waitForTimeout(500);
     const lab = await bHubRow(page);
-    ok(scn, 'national at Veroia: the form on the panel\'s day «Φόρτωση · Βέροια · Σάβ 10/10», never its supplier\'s Παρ 9/10', !!lab && lab[0] === 'Φόρτωση · Βέροια · Σάβ 10/10', lab);
+    ok(scn, 'national at Veroia: the form on the earliest Veroia day «Φόρτωση · Βέροια · Σάβ 10/10», never its supplier\'s Παρ 9/10', !!lab && lab[0] === 'Φόρτωση · Βέροια · Σάβ 10/10', lab);
     ok(scn, 'no page errors (10)', !S.pageErrors.length, S.pageErrors);
     await page.context().close();
   }
@@ -3704,10 +3646,9 @@ SCN.truth = async (browser, origin) => {
     const days = {};
     for (const d of document.querySelectorAll('#content .wn5 .wn5-day')) days[d.dataset.date] = [...d.querySelectorAll('.wn5-row[data-piece]')].map((r) => Number(r.dataset.piece));
     const hd = document.querySelector('#content .wn5 .wn5-q .wi4-q-hd > span');
-    const hub = document.querySelector('#content .wn5 .wn5-hub-s');
     return { week: (document.querySelector('#content .wn5') || {}).dataset.week, days, q: hd ? hd.textContent.replace(/\s+/g, ' ').trim() : null,
       old: Number((document.querySelector('#content .wn5 .wn5-q button.wn5-q-old') || { dataset: {} }).dataset.qOld || 0),
-      cards: document.querySelectorAll('#content .wn5 .wn5-qcard').length, hub: hub ? hub.textContent.replace(/\s+/g, ' ').trim() : null };
+      cards: document.querySelectorAll('#content .wn5 .wn5-qcard').length };
   });
   const go = async (n, sat) => { await page.evaluate((w) => WN5._week(w), n); return until(page, (d) => { const r = document.querySelector('#content .wn5'); return r && r.dataset.week === d && r.dataset.state === 'ok'; }, sat); };
   const all = (v) => Object.values(v.days).flat();
@@ -3716,20 +3657,19 @@ SCN.truth = async (browser, origin) => {
   const w42 = await look();
   ok(scn, '1a W42 (current): the load of Mon 5/10 is carried to Sat 10/10, the one of Wed 14/10 stands on its day, the one of Mon 19/10 is not here',
     JSON.stringify(w42.days['2026-10-10']) === '[9101]' && JSON.stringify(w42.days['2026-10-14']) === '[9102]' && !all(w42).includes(9103), w42.days);
-  // 087 (owner answer 1, #167): a VS waiting for its national truck is in ONE place, «ΠΡΟΣ ΑΝΑΘΕΣΗ» — never on the shelf too
   // owner 25/11 (item D): «ΕΠΟΜΕΝΑ · N» counts the week's own; the load carried from Mon 5/10 is «παλιά αιτήματα · 1» beside it
-  ok(scn, '1b W42: ΕΠΟΜΕΝΑ · 1 + «παλιά αιτήματα · 1», the two loads the week shows; no shelf for them (087: one place) — main: ΕΠΟΜΕΝΑ · 2', /ΕΠΟΜΕΝΑ · 1$/.test(w42.q || '') && w42.old === 1 && !w42.hub, { q: w42.q, old: w42.old, hub: w42.hub });
+  ok(scn, '1b W42: ΕΠΟΜΕΝΑ · 1 + «παλιά αιτήματα · 1», the two loads the week shows — main: ΕΠΟΜΕΝΑ · 2', /ΕΠΟΜΕΝΑ · 1$/.test(w42.q || '') && w42.old === 1, { q: w42.q, old: w42.old });
   // ── a later week W44: the base still sends all three; none of them is a load of W44
   const at44 = await go(44, '2026-10-24');
   const w44 = await look();
   ok(scn, '1a W44 (later week): no load of another week anywhere; the one ready Mon 26/10 that loads Tue 20/10 (in no earlier board) stands on Sat 24/10, never on no day — main: all four on Sat 24/10',
     at44 && JSON.stringify(w44.days['2026-10-24']) === '[9104]' && all(w44).length === 1, w44.days);
-  ok(scn, '1b W44: ΕΠΟΜΕΝΑ · κανένα + «παλιά αιτήματα · 1» (it loads Tue 20/10, before the week), no shelf (087) — main: ΕΠΟΜΕΝΑ · 1', at44 && /ΕΠΟΜΕΝΑ · κανένα$/.test(w44.q || '') && w44.old === 1 && !w44.hub, { q: w44.q, old: w44.old, hub: w44.hub });
+  ok(scn, '1b W44: ΕΠΟΜΕΝΑ · κανένα + «παλιά αιτήματα · 1» (it loads Tue 20/10, before the week) — main: ΕΠΟΜΕΝΑ · 1', at44 && /ΕΠΟΜΕΝΑ · κανένα$/.test(w44.q || '') && w44.old === 1, { q: w44.q, old: w44.old });
   // ── W43: only the load of Mon 19/10, on Mon 19/10
   const at43 = await go(43, '2026-10-17');
   const w43 = await look();
   ok(scn, '1a W43: the load of Mon 19/10 on its day, nothing on Sat 17/10', at43 && JSON.stringify(w43.days['2026-10-19']) === '[9103]' && !(w43.days['2026-10-17'] || []).length && all(w43).length === 1, w43.days);
-  ok(scn, '1b W43: ΕΠΟΜΕΝΑ · 1, no shelf (087)', at43 && /ΕΠΟΜΕΝΑ · 1$/.test(w43.q || '') && !w43.hub, { q: w43.q, hub: w43.hub });
+  ok(scn, '1b W43: ΕΠΟΜΕΝΑ · 1', at43 && /ΕΠΟΜΕΝΑ · 1$/.test(w43.q || ''), { q: w43.q });
   // ── an earlier week W41: the late load stands on its own day, Mon 5/10, never carried
   const at41 = await go(41, '2026-10-03');
   const w41 = await look();

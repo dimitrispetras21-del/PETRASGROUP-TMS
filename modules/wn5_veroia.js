@@ -271,5 +271,16 @@
     return d;
   }
 
-  window.WN5Hub = Object.freeze({ split, waitMore });
+  // The day the assignment form opens on for a piece that waits at Veroia alone (WN5L.atHubAlone), pressed on its own
+  // ΠΡΟΣ ΑΝΑΘΕΣΗ row: the piece's Veroia day (_pieceDay, the rule the removed board's «Σε φορτηγό ▾» used), and a late
+  // piece today, never a past day (the removed «Νέο φορτίο»'s rule; Sotiris 8/11 item 1: a past day is refused).
+  function dayOf(pieceId) {
+    const k = K(), m = (WN5.state() || {}).model;
+    const it = k.item(k.id(pieceId));
+    let d = _pieceDay(it, m);
+    const today = m && m.today;
+    if (d && it && it.overdue && today && d < today) d = today;
+    return d || null;
+  }
+  window.WN5Hub = Object.freeze({ split, waitMore, dayOf });
 })();
