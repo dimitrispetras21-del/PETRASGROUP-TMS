@@ -116,7 +116,6 @@ is hardcoded in `config.js` — auditor will need either:
 
 ### Useful scripts
 ```bash
-bash build.sh                  # produces minified bundle (rarely used — prod runs unminified)
 bash scripts/bump-versions.sh  # bumps ?v= cache-bust on changed files
 ```
 
