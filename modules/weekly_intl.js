@@ -4264,17 +4264,31 @@ function _wiAsgDialog(lines,groups,okLabel){
       `<button class="btn btn-ghost" id="_wiAsgNo">Ακύρωση</button><button class="btn btn-primary" id="_wiAsgOk">${escapeHtml(okLabel)}</button>`);
     mo.observe(overlay,{attributes:true,attributeFilter:['class']});
     document.getElementById('_wiAsgNo').onclick=()=>fin(null);
-    document.getElementById('_wiAsgOk').onclick=()=>{
+    const ok=document.getElementById('_wiAsgOk');
+    ok.onclick=()=>{
+      // The popover's rule (_wiSaveFromPopover): a fee must be written; 0 is a fee.
       const out={}; let miss=false;
-      document.querySelectorAll('#modalBody [data-fee]').forEach(el=>{ const v=String(el.value||'').trim(); if(!(parseFloat(v)>0)) miss=true; out[el.dataset.fee]=v; });
+      document.querySelectorAll('#modalBody [data-fee]').forEach(el=>{ const v=String(el.value||'').trim(); if(v===''||!(parseFloat(v)>=0)) miss=true; out[el.dataset.fee]=v; });
       if(miss){ document.getElementById('_wiAsgErr').textContent='Γράψε το κόμιστρο του συνεργάτη (υποχρεωτικό, όπως στην ανάθεση).'; return; }
       fin(out);
     };
+    // Enter answers the action, as confirmAction does (openModal focuses the first control: «Ακύρωση» without fees).
+    document.getElementById('modalBody').addEventListener('keydown',ev=>{ if(ev.key==='Enter'){ ev.preventDefault(); ok.click(); } });
+    requestAnimationFrame(()=>{ if(!document.querySelector('#modalBody [data-fee]')) ok.focus(); });
   });
 }
+// One drag at a time: the board repaints only when a save ends, so a second drop would read rows the first one has
+// already set in memory and interleave its writes (code review 8/12).
+let _wiAsgBusy=false;
 async function _wiAsgDrop(srcOid,dstOid){
   if(_wiBlockReadOnly()) return;
   if(!srcOid||!dstOid||srcOid===dstOid) return;
+  if(_wiAsgBusy){ toast('Η προηγούμενη μετακίνηση ανάθεσης γράφεται ακόμη — περίμενε να τελειώσει','warn'); return; }
+  _wiAsgBusy=true;
+  try{ await _wiAsgDropRun(srcOid,dstOid); }
+  finally{ _wiAsgBusy=false; }
+}
+async function _wiAsgDropRun(srcOid,dstOid){
   const rowOf=oid=>{ const id=WIV2.rowIdOf(oid); return id==null?null:(WINTL.rows.find(r=>r.id===id)||null); };
   const src=rowOf(srcOid), dst=rowOf(dstOid);
   if(!src||!dst){ toast('Το φορτίο άλλαξε στο μεταξύ — ξαναδοκίμασε','warn'); return; }
@@ -4283,6 +4297,13 @@ async function _wiAsgDrop(srcOid,dstOid){
   if(src.hasSplitLegs||dst.hasSplitLegs){ toast('Φορτίο σε 2 σκέλη: η ανάθεση αλλάζει στα σκέλη του, με κλικ','warn'); return; }
   const A=_wiAsgOf(src), B=dst.saved?_wiAsgOf(dst):null;
   const srcTxt=_wiAsgLoadTxt(src), dstTxt=_wiAsgLoadTxt(dst);
+  // An exchange inside ONE round trip cannot hold: rt_sync_from_order copies each new vehicle onto the whole trip,
+  // so the second write would leave both loads with the same one. Unknown trip = refused (principle 5).
+  if(B){
+    const [ra,rb]=[await _wiRtOf(srcOid),await _wiRtOf(dstOid)];
+    if(!ra.ok||!rb.ok){ toast(escapeHtml('Η ανταλλαγή δεν έγινε — '+(!ra.ok?ra.msg:rb.msg)),'warn'); return; }
+    if(ra.rt&&rb.rt&&ra.rt.id===rb.rt.id){ toast(escapeHtml(`Η ανταλλαγή δεν γίνεται: ${srcTxt} και ${dstTxt} είναι στο ίδιο δρομολόγιο, με το ίδιο όχημα`),'warn'); return; }
+  }
   const lines=[`${dstTxt}: παίρνει ${_wiAsgTxt(A)}`, B?`${srcTxt}: παίρνει ${_wiAsgTxt(B)}`:`${srcTxt}: μένει ΠΡΟΣ ΑΝΑΘΕΣΗ`];
   const groups=[];
   const dstFees=_wiAsgFees(dst,A,'d'), srcFees=_wiAsgFees(src,B,'s');
@@ -4296,7 +4317,13 @@ async function _wiAsgDrop(srcOid,dstOid){
   const srcPrev=_wiAsgOf(src), dstPrev=_wiAsgOf(dst);
   _wiAsgSet(src,B||{});
   _wiAsgSet(dst,{...A,partnerRate:A.partnerId?fees.dR:'',partnerRateImp:A.partnerId?(fees.dI||''):''});
-  if((await _wiSaveFromPopover(dst.id))!==true){ _wiAsgSet(src,srcPrev); _wiAsgSet(dst,dstPrev); return; }
+  if((await _wiSaveFromPopover(dst.id))!==true){
+    _wiAsgSet(src,srcPrev); _wiAsgSet(dst,dstPrev);
+    // Refused, cancelled, failed, conflicting or queued offline: the target's own slot says which. The source was
+    // not touched — said here, because a queued target lands later and would then share the vehicle with it.
+    toast(escapeHtml(`${srcTxt}: η ανάθεση δεν άλλαξε — αν ${dstTxt} γραφτεί αργότερα, διόρθωσε με κλικ`),'warn');
+    return;
+  }
   // The save re-read the week: the source is found again by its order.
   const src2=rowOf(srcOid);
   let ok2=false;

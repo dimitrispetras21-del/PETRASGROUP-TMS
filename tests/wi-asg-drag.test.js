@@ -10,10 +10,10 @@ const path = require('path');
 const vm = require('vm');
 
 const WI = fs.readFileSync(path.join(__dirname, '..', 'modules/weekly_intl.js'), 'utf8');
-const m = WI.match(/const WI_ASG_KEYS=[\s\S]*?\nasync function _wiAsgDrop\(srcOid,dstOid\)\{[\s\S]*?\n\}\n/);
+const m = WI.match(/const WI_ASG_KEYS=[\s\S]*?\nasync function _wiAsgDropRun\(srcOid,dstOid\)\{[\s\S]*?\n\}\n/);
 if (!m) throw new Error('_wiAsgDrop block not found');
 
-function board({ src, dst, fees = {}, save = () => true, clear = () => true }) {
+function board({ src, dst, fees = {}, save = () => true, clear = () => true, rtOf = null }) {
   const calls = [];
   const toasts = [];
   const rows = [src, dst];
@@ -26,6 +26,8 @@ function board({ src, dst, fees = {}, save = () => true, clear = () => true }) {
     toast: (t, k) => toasts.push([t, k]),
     escapeHtml: (s) => String(s),
     logError: () => {},
+    // each load on its own round trip unless the test says otherwise
+    _wiRtOf: async (oid) => (rtOf ? rtOf(oid) : { ok: true, rt: { id: 'rt-' + oid } }),
     _wiSaveFromPopover: async (id) => {
       const r = ctx.WINTL.rows.find((x) => x.id === id);
       calls.push(['save', r.orderIds[0], { truckId: r.truckId, partnerId: r.partnerId, partnerRate: r.partnerRate, partnerRateImp: r.partnerRateImp }]);
@@ -71,7 +73,7 @@ test('a partner landing carries the fees of the dialog, never the old ones silen
   assert.strictEqual(b.calls[1][2].partnerRate, '');
 });
 
-test('the target refused or cancelled: nothing else is written and both rows hold what they had', async () => {
+test('the target refused, cancelled or queued: nothing else is written, both rows hold what they had, and it is said', async () => {
   const src = own(1, 'A', 'tX');
   const dst = own(2, 'B', 'tY');
   const b = board({ src, dst, save: () => false });
@@ -79,6 +81,34 @@ test('the target refused or cancelled: nothing else is written and both rows hol
   assert.deepStrictEqual(b.calls.map((c) => c[0]), ['save']);
   assert.strictEqual(src.truckId, 'tX');
   assert.strictEqual(dst.truckId, 'tY');
+  assert.strictEqual(b.toasts.length, 1);
+  assert.match(b.toasts[0][0], /δεν άλλαξε/);
+});
+
+test('an exchange inside one round trip, or with a trip that cannot be read, is refused before any write', async () => {
+  for (const rtOf of [() => ({ ok: true, rt: { id: 'same' } }), (oid) => (oid === 'B' ? { ok: false, msg: 'δεν διαβάστηκε' } : { ok: true, rt: null })]) {
+    const b = board({ src: own(1, 'A', 'tX'), dst: own(2, 'B', 'tY'), rtOf });
+    await b.ctx._wiAsgDrop('A', 'B');
+    assert.strictEqual(b.calls.length, 0);
+    assert.strictEqual(b.toasts[0][1], 'warn');
+  }
+  // a move onto an empty load does not ask (the clear takes the source leg off first)
+  const b = board({ src: own(1, 'A', 'tX'), dst: empty(2, 'B'), rtOf: () => ({ ok: true, rt: { id: 'same' } }) });
+  await b.ctx._wiAsgDrop('A', 'B');
+  assert.strictEqual(b.calls.length, 2);
+});
+
+test('one drag at a time: a second drop while the first is writing is refused', async () => {
+  let release;
+  const b = board({ src: own(1, 'A', 'tX'), dst: own(2, 'B', 'tY') });
+  const save0 = b.ctx._wiSaveFromPopover;
+  b.ctx._wiSaveFromPopover = async (id) => { await new Promise((r) => { release = r; }); b.ctx._wiSaveFromPopover = save0; return save0(id); };
+  const first = b.ctx._wiAsgDrop('A', 'B');
+  await new Promise((r) => setImmediate(r));
+  await b.ctx._wiAsgDrop('B', 'A');
+  assert.match(b.toasts[0][0], /γράφεται ακόμη/);
+  release();
+  await first;
 });
 
 test('the target lands, the source does not: a warning in words, never silence', async () => {
