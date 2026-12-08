@@ -523,11 +523,11 @@ function _cycleRow(c, hubId, nums, errors) {
     _parts: [c.truck, c.trailer, c.driver, c.partner, c.partner_plates, c.partner_driver, ...clients, ...places, ...refs],
   };
 }
-// A hub[] item no truck has taken (live 072: an import VS without a national truck, a national that loads at
-// Veroia): not stock, not unloaded here by a cycle (inbound_rt_id), not sent to be split (for_split, Ε-41 — a key
-// 072 does not have yet). It is a «ΠΡΟΣ ΑΝΑΘΕΣΗ» row, never «για μοίρασμα» (owner 19/10: «VS μπαίνει ως σειρά
-// ΠΡΟΣ ΑΝΑΘΕΣΗ», «απόθεμα μόνο στον Πίνακα Βέροιας»).
-const _neverAssigned = (h) => h.is_stock !== true && h.inbound_rt_id == null && h.for_split !== true;
+// A hub[] item that waits at Veroia for its own reason: stock (a part that stayed after a split), unloaded there by a
+// cycle (inbound_rt_id), or sent to be split (for_split, 087). Until 8/12/2026 these lived only in the Veroia board;
+// the owner removed that board (8/12, «οκ τη προταση»), so each is now its own «ΠΡΟΣ ΑΝΑΘΕΣΗ» row, assigned alone, as
+// the board's «Σε φορτηγό ▾» did (a group put would also sweep the order's other pieces).
+const atHubAlone = (h) => h.is_stock === true || h.inbound_rt_id != null || h.for_split === true;
 // The visible line of a week whose hub id is unknown (Ε-27, Ε-44): no PlanIds.hub() (GET /plan/lookups not live)
 // and no VS leg to read it from. A cycle then cannot name its Veroia stop: its window would vanish from under
 // «Βέροια» and Veroia would read as an ordinary point. Said on the board, never in silence (principle 1).
@@ -625,16 +625,14 @@ function _waitRow(list, hubId, errors, nameOf) {
     segSource: 'cycle', cycleNo: null, end: null, local: [], handovers: [],
     late: ws.some((w) => w.overdue === true), rail: 'red', rowDim: false, rates: { partner_rate: null, missing: false },
     pieceIds: ws.map((w) => w.piece_id),
-    // 114 (owner 8/11, 25/11): «Σπάσε…» on the row of ONE load waiting at its own loading point with known pallets. The
-    // board says parent_piece_id only from 114 on: a board without the key is a base that would refuse (not_at_hub),
-    // so the row offers nothing there. A Veroia load splits on the Veroia board, as before. At its loading point only
-    // (code review xhigh): a load waiting at a transfer stop is in waiting[] too, and its parts would become stock that
-    // no screen shows.
-    canSplit: ws.length === 1 && !hubWs.length && w0.is_stock !== true && Number(w0.pallets) > 0
-      && w0.position_location_id != null && Number(w0.position_location_id) === Number(w0.nat_from_location_id)
-      && Object.prototype.hasOwnProperty.call(w0, 'parent_piece_id'),
-    // P-11 (owner 28/10, answer 1): the pieces of this row that stand at Veroia — what «→ Βέροια» sends to the panel
-    hubPieceIds: ws.filter((w) => w._atHub === true).map((w) => w.piece_id),
+    // «Σπάσε…» on the row of ONE load with known pallets. 114 (owner 8/11, 25/11): waiting at its own loading point;
+    // the board says parent_piece_id only from 114 on, so a board without the key is a base that would refuse
+    // (not_at_hub) and the row offers nothing. Never at a transfer stop (code review xhigh): its parts would become
+    // stock that no screen shows. Owner 8/12: a piece standing at Veroia (not stock) splits here too, as it did on the
+    // Veroia board that was removed.
+    canSplit: ws.length === 1 && w0.is_stock !== true && Number(w0.pallets) > 0
+      && (hubWs.length === 1 || (!hubWs.length && w0.position_location_id != null && Number(w0.position_location_id) === Number(w0.nat_from_location_id)
+        && Object.prototype.hasOwnProperty.call(w0, 'parent_piece_id'))),
     group: w0.order_id != null ? { order_id: w0.order_id } : w0.nat_order_id != null ? { nat_order_id: w0.nat_order_id } : null,
     vs: String(w0.kind || '').startsWith('vs_'), vsExport: anodos && ws.every((w) => w.kind === 'vs_export'), pickupLocal: false, old: false, clients, refs, sortAt: delAt || w0.load_from, _parts: [...clients, ...refs],
     // the first week whose board carries the row (072 plan_board: nat_ready_day ≤ the week's Friday; none = every week)
@@ -675,15 +673,17 @@ function model(board, opts) {
   const groups = new Map();
   const add = (w, atHub) => {
     // 114: a part of a split is its own row, assigned alone (a group put would take its sibling too)
-    const gk = w.parent_piece_id != null ? 'p' + w.piece_id
+    const gk = w.parent_piece_id != null || (atHub && atHubAlone(w)) ? 'p' + w.piece_id
       : w.order_id != null ? 'o' + w.order_id : w.nat_order_id != null ? 'n' + w.nat_order_id : 'p' + w.piece_id;
     if (!groups.has(gk)) groups.set(gk, []);
     groups.get(gk).push(atHub ? Object.assign({ _atHub: true }, w) : w);
   };
   // The rows come from BOTH lists: 072 puts every piece standing at Veroia in hub[] (072:2443 «not ps.at_hub»),
   // so an import VS without a national truck is never in waiting[] (fixture note, Interfaces).
-  for (const w of board.waiting) if (w.is_stock !== true) add(w, false);   // stock lives only in the Veroia board (owner rule 5, 19/10)
-  for (const h of board.hub) if (_neverAssigned(h)) add(h, true);
+  // every piece at Veroia without a truck is a row (owner 8/12: no Veroia board any more); stock is at Veroia, so it
+  // comes in hub[] — a stock piece also in waiting[] would be the same piece twice
+  for (const w of board.waiting) if (w.is_stock !== true) add(w, false);
+  for (const h of board.hub) add(h, true);
   for (const list of groups.values()) rows.push(_waitRow(list, hubId, errors, nameOf));
   // Local pickups (LOCAL_PICKUP_KM): a waiting VS export whose every loading point is within the distance. opts.coord
   // (id → {lat, lon}) is the screen's catalogue of coordinates; without it no row is local (the screen says why). A
@@ -775,10 +775,9 @@ function model(board, opts) {
   }));
   const item = (h) => ({ pieceId: h.piece_id, client: h.client || null, place: null, pallets: r1(h.pallets), leave_by: h.leave_by || null,
     overdue: h.overdue === true, nat_due_day: h.nat_due_day || null, kind: h.kind, reference: h.reference || null });
-  // «ΓΙΑ ΜΟΙΡΑΣΜΑ» = unloaded at Veroia by a cycle (inbound_rt_id) or sent there (for_split, Ε-41). A piece is in ONE
-  // place (owner 28/10, answer 1 of the Veroia panel, PR #167 — it reverses «B1 part 2»): a VS import starts only as
-  // «ΠΡΟΣ ΑΝΑΘΕΣΗ»; «→ Βέροια» sends it to the panel and it leaves the Weekly; «← Weekly» brings it back (087).
-  const split = board.hub.filter((h) => h.is_stock !== true && !_neverAssigned(h)).map(item);
+  // hub.split / hub.stock: what waits at Veroia for its own reason (atHubAlone). No screen lists them any more (each is
+  // a «ΠΡΟΣ ΑΝΑΘΕΣΗ» row since 8/12); «Σπάσε…» reads them for a piece's Veroia day (modules/wn5_veroia.js _pieceDay).
+  const split = board.hub.filter((h) => h.is_stock !== true && atHubAlone(h)).map(item);
   const isW = (x) => x && typeof x === 'object' && DAY_RE.test(String(x.week || '')) && Number.isFinite(Number(x.orders));
   const stock = board.hub.filter((h) => h.is_stock === true).map(item);
   return {
@@ -937,6 +936,6 @@ function awayNumbers(m, models) {
   return out;
 }
 
-const WN5L = freeze({ model, localPlace, kmBetween, LOCAL_PICKUP_KM,boardNumbers, localPanel, LOCAL_DELIVERY_NOTE, loadDayOf, weekOf, awayWeeks, awayNumbers, rowOrder, waitSide, segmentsOf, joinTarget, stopSegments, handoversOf, searchParts, cycleNumbers, capacity, stopRank, hubFromBoard, athensDay, athensTime, allDay, winText, DAY_WIN, palText, CAP, HUB_UNKNOWN, ShapeError });
+const WN5L = freeze({ model, localPlace, kmBetween, LOCAL_PICKUP_KM,boardNumbers, localPanel, LOCAL_DELIVERY_NOTE, loadDayOf, weekOf, awayWeeks, awayNumbers, rowOrder, waitSide, segmentsOf, joinTarget, stopSegments, handoversOf, searchParts, cycleNumbers, capacity, stopRank, hubFromBoard, atHubAlone, athensDay, athensTime, allDay, winText, DAY_WIN, palText, CAP, HUB_UNKNOWN, ShapeError });
 if (typeof module !== 'undefined') module.exports = WN5L; else window.WN5L = WN5L;
 })();
