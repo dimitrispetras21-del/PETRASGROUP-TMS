@@ -1910,6 +1910,77 @@ async function scnTwins(browser, origin) {
 // is no trip to attach to, and rt-feed's «lost the vehicle» branch would cancel
 // the import's waiting trip. An import with a truck of its own keeps it,
 // matched and unmatched (nothing was inherited, so nothing is cleared).
+// ═══ Scenario asgdrag — the assignment box dragged onto another load (owner 8/12, _wiAsgDrop) ═══
+// Exchange onto an assigned load, move onto an empty one (the source cleared), a partner asks its fee, cancel writes
+// nothing, a role without planning cannot drag. Judged by the fake ORDERS table, never by the toast.
+const asgSel = async (page, oid, part) => `#content .wi4 [data-asg-${part}="${oid}"]${part === 'src' ? '' : ''}`;
+async function asgDrop(page, S, src, dst, answer) {
+  const r = await htmlDrag(page, await asgSel(page, src, 'src'), await asgSel(page, dst, 'dst'));
+  const dlg = page.locator('#modalOverlay.open #_wiAsgOk');
+  try { await dlg.waitFor({ state: 'visible', timeout: 4000 }); } catch (_) { return { r, dialog: null }; }
+  const text = await modalText(page);
+  await shot(page, `asgdrag-dialog-${src}-${dst}`);
+  if (answer) await answer(page);
+  else await dlg.click();
+  for (let i = 0; i < 4; i++) { if (!(await confirmIfAsked(page, 800))) break; }
+  await settle(page, S); await page.waitForTimeout(300);
+  return { r, dialog: text };
+}
+async function scnAsgDrag(browser, origin) {
+  const scn = 'asgdrag';
+  {
+    const { page, S } = await openBoard(browser, origin);
+    const n = await page.evaluate(() => ({ src: document.querySelectorAll('#content .wi4 [data-asg-src]').length, dst: document.querySelectorAll('#content .wi4 [data-asg-dst]').length }));
+    ok(scn, 'dispatcher: assigned boxes are draggable, every load is a target', n.src > 5 && n.dst > n.src, n);
+    const res = await asgDrop(page, S, 'recWiE008', 'recWiE009');
+    ok(scn + '.swap', 'the dialog names both loads and says «Ανταλλαγή»', !!res.dialog && /Ανταλλαγή/.test(res.dialog) && !/recWi|#\d/.test(res.dialog), res);
+    ok(scn + '.swap', 'the table: E009 has T008, E008 has T009', link(fld(S, 'recWiE009', 'Truck')) === 'recWiT008' && link(fld(S, 'recWiE008', 'Truck')) === 'recWiT009',
+      { e8: fld(S, 'recWiE008', 'Truck'), e9: fld(S, 'recWiE009', 'Truck'), w: writes(S).map(w => [w.k, w.id]) });
+    ok(scn + '.swap', 'target written before source', (() => { const w = patches(S).map(x => x.id); return w.indexOf('recWiE009') > -1 && w.indexOf('recWiE009') < w.indexOf('recWiE008'); })(), patches(S).map(x => x.id));
+    ok(scn + '.swap', 'no page errors', !S.pageErrors.length, S.pageErrors);
+    await shot(page, 'asgdrag-swap');
+    await page.context().close();
+  }
+  {
+    const { page, S } = await openBoard(browser, origin);
+    const res = await asgDrop(page, S, 'recWiE007', 'recWiE003');
+    ok(scn + '.move', 'the dialog says «Μετακίνηση» and «ΠΡΟΣ ΑΝΑΘΕΣΗ»', !!res.dialog && /Μετακίνηση/.test(res.dialog) && /ΠΡΟΣ ΑΝΑΘΕΣΗ/.test(res.dialog), res);
+    ok(scn + '.move', 'the table: E003 has T007 (Assigned), E007 has no vehicle and is Pending',
+      link(fld(S, 'recWiE003', 'Truck')) === 'recWiT007' && fld(S, 'recWiE003', 'Status') === 'Assigned' && !link(fld(S, 'recWiE007', 'Truck')) && fld(S, 'recWiE007', 'Status') === 'Pending',
+      { e3: [fld(S, 'recWiE003', 'Truck'), fld(S, 'recWiE003', 'Status')], e7: [fld(S, 'recWiE007', 'Truck'), fld(S, 'recWiE007', 'Status')] });
+    ok(scn + '.move', 'no page errors', !S.pageErrors.length, S.pageErrors);
+    await page.context().close();
+  }
+  {
+    const { page, S } = await openBoard(browser, origin);
+    const res = await asgDrop(page, S, 'recWiE002', 'recWiE004', async pg => {
+      await pg.locator('#modalBody [data-fee="dR"]').fill('');
+      await pg.locator('#_wiAsgOk').click();
+      const err = await pg.locator('#_wiAsgErr').textContent();
+      ok(scn + '.partner', 'an empty fee is refused in the dialog, nothing written', /κόμιστρο/.test(err || '') && !writes(S).length, { err, w: writes(S).length });
+      await pg.locator('#modalBody [data-fee="dR"]').fill('1234');
+      await pg.locator('#_wiAsgOk').click();
+    });
+    ok(scn + '.partner', 'the dialog asks the export fee', !!res.dialog && /Κόμιστρο εξαγωγής/.test(res.dialog), res);
+    ok(scn + '.partner', 'the table: E004 has partner P001 and fee 1234, E002 cleared',
+      link(fld(S, 'recWiE004', 'Partner')) === 'recWiP001' && Number(fld(S, 'recWiE004', 'Partner Rate')) === 1234 && !link(fld(S, 'recWiE002', 'Partner')),
+      { e4: [fld(S, 'recWiE004', 'Partner'), fld(S, 'recWiE004', 'Partner Rate')], e2: fld(S, 'recWiE002', 'Partner') });
+    ok(scn + '.partner', 'no page errors', !S.pageErrors.length, S.pageErrors);
+    await page.context().close();
+  }
+  {
+    const { page, S } = await openBoard(browser, origin);
+    const res = await asgDrop(page, S, 'recWiE008', 'recWiE009', pg => pg.locator('#_wiAsgNo').click());
+    ok(scn + '.cancel', 'cancel: the dialog opened and nothing was written', !!res.dialog && !writes(S).length, writes(S));
+    await page.context().close();
+  }
+  {
+    const { page, S } = await openBoard(browser, origin, { role: 'warehouse' });
+    const n = await page.evaluate(() => document.querySelectorAll('#content .wi4 [data-asg-src]').length);
+    ok(scn + '.role', 'warehouse (planning view): no box is draggable', n === 0 && !writes(S).length, n);
+    await page.context().close();
+  }
+}
 async function scnUnassigned(browser, origin) {
   {
     const { page } = await openBoard(browser, origin);
@@ -5139,7 +5210,7 @@ async function scnVs(browser, origin) {
       date: scnDate, keys: scnKeys, search: scnSearch, savefail: scnSaveFail, presence: scnPresence, conflict: scnConflict, fallback: scnFallback, styles: scnStyles,
       twins: scnTwins, queue: scnQueue, unread: scnUnread,
       print: scnPrint, shift: scnShift, late: scnLate, offline: scnOffline, quiet: scnQuiet, natmissing: scnNatMissing, paper: scnPaper, done: scnDone, twoday: scnTwoDay, w1440: scnW1440, parity: scnParity,
-      vs: scnVs, v5: scnV5, v5err: scnV5Err, vsnote: scnVsNote, vsform: scnVsForm, del428: scnDel428, numbers: scnNumbers, rotaweek: scnRotaWeek, unassigned: scnUnassigned, dqueue: scnDqueue };
+      vs: scnVs, v5: scnV5, v5err: scnV5Err, vsnote: scnVsNote, vsform: scnVsForm, del428: scnDel428, numbers: scnNumbers, rotaweek: scnRotaWeek, unassigned: scnUnassigned, dqueue: scnDqueue, asgdrag: scnAsgDrag };
     // A watchdog per scenario: one missing locator or one write that never
     // settles fails THAT scenario, closes its pages, and the run goes on.
     const WATCHDOG_MS = 360000;

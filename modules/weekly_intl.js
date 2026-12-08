@@ -4174,6 +4174,9 @@ async function _wiSaveFromPopover(rowId){
   }
 
   await renderWeeklyIntl();
+  // true = the assignment is in the base. Every other way out (refused, cancelled, failed, queued offline) gives
+  // undefined: the dragged assignment (_wiAsgDrop) writes its second load only after this.
+  return true;
 }
 
 async function _wiCreatePartnerAssignments(row){
@@ -4205,6 +4208,135 @@ async function _wiDeletePartnerAssignments(orderIds){
   for(const oid of orderIds){
     try { await paDelete({ parentType: 'order', parentId: oid }); }
     catch(err) { console.warn('PA delete failed:', oid, err.message); }
+  }
+}
+
+/* ── DRAG THE ASSIGNMENT ONTO ANOTHER LOAD (owner 8/12/2026) ──────────────
+   The box in the middle of a row (truck · driver, or partner) is dragged onto
+   another load's box. Owner's answers 8/12: onto a load that has an assignment
+   the two EXCHANGE them; onto one without, the assignment moves and the source
+   is left «ΠΡΟΣ ΑΝΑΘΕΣΗ»; a partner that lands on a load asks its fee again,
+   the old fee offered (the fee is the load's, agreed per load).
+   No write path of its own (principle 3): each side is written by the
+   popover's save (_wiSaveFromPopover) or by «Καθαρισμός» (_wiClear), so the
+   RT, the GI- group, the partner rows and the VS sync follow exactly as when
+   the dispatcher does it by hand. Each order keeps its own round trip
+   (rt-feed finds an RT by its legs, never by truck): an exchange moves the
+   vehicles between the two trips, a move empties the source's trip.
+   The target is written first; if it is refused, cancelled or fails nothing
+   else is written and the source keeps its assignment. If the target lands
+   and the source does not, the toast says so in words — the board then shows
+   the same vehicle on both, which is the truth of the base. */
+const WI_ASG_KEYS=['truckId','truckLabel','trailerId','trailerLabel','driverId','driverLabel','partnerId','partnerLabel','partnerPlates','partnerRate','partnerRateImp'];
+function _wiAsgOf(row){ const a={}; WI_ASG_KEYS.forEach(k=>{ a[k]=row&&row[k]!=null?row[k]:''; }); return a; }
+function _wiAsgSet(row,a){ WI_ASG_KEYS.forEach(k=>{ row[k]=a&&a[k]!=null?a[k]:''; }); }
+function _wiAsgTxt(a){
+  const lbl=(list,id,l)=>l||((WINTL.data[list]||[]).find(x=>x.id===id)||{}).label||'';
+  if(a.partnerId) return [lbl('partners',a.partnerId,a.partnerLabel)||'συνεργάτης',a.partnerPlates].filter(Boolean).join(' · ');
+  return [[lbl('trucks',a.truckId,a.truckLabel),lbl('trailers',a.trailerId,a.trailerLabel)].filter(Boolean).join(' · '),lbl('drivers',a.driverId,a.driverLabel)].filter(Boolean).join(' · ')||'όχημα';
+}
+function _wiAsgLoadTxt(row){
+  const oid=(row.orderIds&&row.orderIds[0])||row.orderId;
+  const rec=WINTL.data.exports.find(x=>x.id===oid)||WINTL.data.imports.find(x=>x.id===oid);
+  const n=(row.orderIds||[]).length;
+  return _wiOrdTxt(rec,'φορτίο')+(n>1?` (+${n-1})`:'');
+}
+// The fees a partner needs on a row: its own leg, and an export's matched import (as the popover asks them).
+function _wiAsgFees(row,a,key){
+  if(!a||!a.partnerId) return [];
+  const f=[{k:key+'R',lbl:row.type==='import'?'Κόμιστρο εισαγωγής €':'Κόμιστρο εξαγωγής €',v:a.partnerRate||''}];
+  if(row.type!=='import'&&row.importId) f.push({k:key+'I',lbl:'Κόμιστρο εισαγωγής €',v:a.partnerRateImp||''});
+  return f;
+}
+// One dialog: what each load gets, and the fee of every partner that lands. Resolves the fees, or null (cancel).
+function _wiAsgDialog(lines,groups,okLabel){
+  return new Promise(resolve=>{
+    let done=false;
+    const overlay=document.getElementById('modalOverlay');
+    const fin=v=>{ if(done) return; done=true; mo.disconnect(); closeModal(); resolve(v); };
+    const mo=new MutationObserver(()=>{ if(!overlay.classList.contains('open')) fin(null); });
+    let body=`<div style="font-size:14px;line-height:1.7">${lines.map(l=>`<div>${escapeHtml(l)}</div>`).join('')}</div>`;
+    groups.forEach(g=>{
+      body+=`<div style="margin-top:14px;font-size:13px;font-weight:600">${escapeHtml(g.title)}</div><div style="display:flex;gap:10px;margin-top:6px">`
+        +g.fees.map(x=>`<label style="display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--text-mid)">${escapeHtml(x.lbl)}<input class="wi-pop-inp" type="number" step="0.01" min="0" data-fee="${x.k}" value="${escapeHtml(String(x.v))}" style="width:130px"></label>`).join('')+'</div>';
+    });
+    openModal('Ανάθεση σε άλλο φορτίο','<div id="_wiAsgBox">'+body+'<div id="_wiAsgErr" style="margin-top:10px;font-size:12px;color:var(--danger,#B91C1C)"></div></div>',
+      `<button class="btn btn-ghost" id="_wiAsgNo">Ακύρωση</button><button class="btn btn-primary" id="_wiAsgOk">${escapeHtml(okLabel)}</button>`);
+    mo.observe(overlay,{attributes:true,attributeFilter:['class']});
+    document.getElementById('_wiAsgNo').onclick=()=>fin(null);
+    const ok=document.getElementById('_wiAsgOk');
+    ok.onclick=()=>{
+      // The popover's rule (_wiSaveFromPopover): a fee must be written; 0 is a fee.
+      const out={}; let miss=false;
+      document.querySelectorAll('#modalBody [data-fee]').forEach(el=>{ const v=String(el.value||'').trim(); if(v===''||!(parseFloat(v)>=0)) miss=true; out[el.dataset.fee]=v; });
+      if(miss){ document.getElementById('_wiAsgErr').textContent='Γράψε το κόμιστρο του συνεργάτη (υποχρεωτικό, όπως στην ανάθεση).'; return; }
+      fin(out);
+    };
+    // Enter answers the action, as confirmAction does (openModal focuses the first control: «Ακύρωση» without fees).
+    // On this dialog's own box, never on #modalBody: every modal reuses that one, and a listener left there would
+    // swallow Enter in every later form (code review 8/12, round 2). The fee-less case is the focused OK button.
+    document.getElementById('_wiAsgBox').addEventListener('keydown',ev=>{ if(ev.key==='Enter'){ ev.preventDefault(); ok.click(); } });
+    requestAnimationFrame(()=>{ if(!document.querySelector('#modalBody [data-fee]')) ok.focus(); });
+  });
+}
+// One drag at a time: the board repaints only when a save ends, so a second drop would read rows the first one has
+// already set in memory and interleave its writes (code review 8/12).
+let _wiAsgBusy=false;
+async function _wiAsgDrop(srcOid,dstOid){
+  if(_wiBlockReadOnly()) return;
+  if(!srcOid||!dstOid||srcOid===dstOid) return;
+  if(_wiAsgBusy){ toast('Η προηγούμενη μετακίνηση ανάθεσης γράφεται ακόμη — περίμενε να τελειώσει','warn'); return; }
+  _wiAsgBusy=true;
+  try{ await _wiAsgDropRun(srcOid,dstOid); }
+  finally{ _wiAsgBusy=false; }
+}
+async function _wiAsgDropRun(srcOid,dstOid){
+  const rowOf=oid=>{ const id=WIV2.rowIdOf(oid); return id==null?null:(WINTL.rows.find(r=>r.id===id)||null); };
+  const src=rowOf(srcOid), dst=rowOf(dstOid);
+  if(!src||!dst){ toast('Το φορτίο άλλαξε στο μεταξύ — ξαναδοκίμασε','warn'); return; }
+  if(src.id===dst.id) return;
+  if(!src.saved){ toast('Το φορτίο που έσυρες δεν έχει ανάθεση','warn'); return; }
+  if(src.hasSplitLegs||dst.hasSplitLegs){ toast('Φορτίο σε 2 σκέλη: η ανάθεση αλλάζει στα σκέλη του, με κλικ','warn'); return; }
+  const A=_wiAsgOf(src), B=dst.saved?_wiAsgOf(dst):null;
+  const srcTxt=_wiAsgLoadTxt(src), dstTxt=_wiAsgLoadTxt(dst);
+  // An exchange inside ONE round trip cannot hold: rt_sync_from_order copies each new vehicle onto the whole trip,
+  // so the second write would leave both loads with the same one. Unknown trip = refused (principle 5).
+  if(B){
+    const [ra,rb]=[await _wiRtOf(srcOid),await _wiRtOf(dstOid)];
+    if(!ra.ok||!rb.ok){ toast(escapeHtml('Η ανταλλαγή δεν έγινε — '+(!ra.ok?ra.msg:rb.msg)),'warn'); return; }
+    if(ra.rt&&rb.rt&&ra.rt.id===rb.rt.id){ toast(escapeHtml(`Η ανταλλαγή δεν γίνεται: ${srcTxt} και ${dstTxt} είναι στο ίδιο δρομολόγιο, με το ίδιο όχημα`),'warn'); return; }
+  }
+  const lines=[`${dstTxt}: παίρνει ${_wiAsgTxt(A)}`, B?`${srcTxt}: παίρνει ${_wiAsgTxt(B)}`:`${srcTxt}: μένει ΠΡΟΣ ΑΝΑΘΕΣΗ`];
+  const groups=[];
+  const dstFees=_wiAsgFees(dst,A,'d'), srcFees=_wiAsgFees(src,B,'s');
+  if(dstFees.length) groups.push({title:`${_wiAsgTxt(A)} στο ${dstTxt}`,fees:dstFees});
+  if(srcFees.length) groups.push({title:`${_wiAsgTxt(B)} στο ${srcTxt}`,fees:srcFees});
+  const fees=await _wiAsgDialog(lines,groups,B?'Ανταλλαγή':'Μετακίνηση');
+  if(!fees) return;
+  _wiClosePopover();
+  // The source is set to what it will hold BEFORE the target's save: its same-day check (_wiSameDayConflict reads
+  // WINTL.rows) must not count the vehicle that is leaving it. Restored if the target is not written.
+  const srcPrev=_wiAsgOf(src), dstPrev=_wiAsgOf(dst);
+  _wiAsgSet(src,B||{});
+  _wiAsgSet(dst,{...A,partnerRate:A.partnerId?fees.dR:'',partnerRateImp:A.partnerId?(fees.dI||''):''});
+  if((await _wiSaveFromPopover(dst.id))!==true){
+    _wiAsgSet(src,srcPrev); _wiAsgSet(dst,dstPrev);
+    // Refused, cancelled, failed, conflicting or queued offline: the target's own slot says which. The source was
+    // not touched — said here, because a queued target lands later and would then share the vehicle with it.
+    toast(escapeHtml(`${srcTxt}: η ανάθεση δεν άλλαξε — αν ${dstTxt} γραφτεί αργότερα, διόρθωσε με κλικ`),'warn');
+    return;
+  }
+  // The save re-read the week: the source is found again by its order.
+  const src2=rowOf(srcOid);
+  let ok2=false;
+  if(src2){
+    if(B){ _wiAsgSet(src2,{...B,partnerRate:B.partnerId?fees.sR:'',partnerRateImp:B.partnerId?(fees.sI||''):''}); ok2=(await _wiSaveFromPopover(src2.id))===true; }
+    else ok2=(await _wiClear(src2.id,{asked:true}))===true;
+  }
+  if(!ok2){
+    const msg=`${dstTxt} πήρε ${_wiAsgTxt(A)}, αλλά ${srcTxt} ΔΕΝ άλλαξε και έχει ακόμη την ίδια ανάθεση — διόρθωσέ το με κλικ στο πλαίσιό του`;
+    toast(escapeHtml(msg),'warn');
+    if(typeof logError==='function') logError(new Error('asg drop: second load not written'),'weekly intl: assignment drag');
   }
 }
 
@@ -4244,7 +4376,7 @@ async function _wiDeletePartnerAssignments(orderIds){
 //     Lookup and leave go through the shared helpers
 //     _wiRtOf / _wiRtLeave (fix/unmatch-leg-first) — one leg-first rule, one
 //     place; this function only adds the per-RT decision.
-async function _wiClear(rowId){
+async function _wiClear(rowId,opt){
   const row=WINTL.rows.find(r=>r.id===rowId);if(!row) return;
   const oid0=(row.orderIds&&row.orderIds[0])||row.orderId;   // the slot's order, at the start (P1, _wiSync)
   const allOrderIds=[...row.orderIds];
@@ -4290,7 +4422,9 @@ async function _wiClear(rowId){
   const ask=execs.length
     ? _wiExecConfirmText(execs,'Καθαρισμός ανάθεσης ('+allOrderIds.length+(allOrderIds.length===1?' παραγγελία':' παραγγελίες')+') — περιλαμβάνει παραγγελία που έχει ήδη εκτελεστεί. Αφαιρείται το όχημα.',true)
     : (allOrderIds.length>1?'Καθαρισμός ανάθεσης; Αδειάζουν '+allOrderIds.length+' παραγγελίες (όλα τα μέλη της ομάδας).':'Καθαρισμός ανάθεσης;');
-  if(!(await confirmAction(ask,{title:execs.length?'Καθαρισμός σε εκτελεσμένη':'Επιβεβαίωση',confirmLabel:'Καθαρισμός'}))) return;
+  // opt.asked: the dragged assignment (_wiAsgDrop) already said «μένει ΠΡΟΣ ΑΝΑΘΕΣΗ» in its one dialog. An executing
+  // order is still asked here: that dialog could not name it.
+  if(!(opt&&opt.asked&&!execs.length)&&!(await confirmAction(ask,{title:execs.length?'Καθαρισμός σε εκτελεσμένη':'Επιβεβαίωση',confirmLabel:'Καθαρισμός'}))) return;
   _wiSync('wi-sync-'+rowId,'pend','Καθαρισμός ανάθεσης…',oid0);
 
   for(const {rt,oids} of mixed){
@@ -4337,6 +4471,7 @@ async function _wiClear(rowId){
   toast(allOrderIds.length>1?'Η ανάθεση καθαρίστηκε σε '+allOrderIds.length+' παραγγελίες ✓':'Η ανάθεση καθαρίστηκε ✓');
   WINTL.ui.openRow=null;
   await renderWeeklyIntl();
+  return true;
 }
 
 /* ── CONTEXT MENU ──────────────────────────────────────────────────── */
@@ -8280,7 +8415,7 @@ window.WI_INTERNAL = Object.freeze({
   stockGapLink: _wiStockGapLink,
   // Assignment and dates
   openPopover: _wiOpenPopover, openImpPopover: _wiOpenImpPopover,
-  closePopover: _wiClosePopover, saveFromPopover: _wiSaveFromPopover, clear: _wiClear,
+  closePopover: _wiClosePopover, saveFromPopover: _wiSaveFromPopover, clear: _wiClear, asgDrop: _wiAsgDrop,
   dateWrite: _wiDateWrite, pickDate: _wk3PickDate,
   // Drag and drop
   dropOnRow: _wiDropOnRow, dropImport: _wiDropImport, impDragStart: _wiImpDragStart,
