@@ -436,8 +436,6 @@ const _WI2_CSS=`
 .wi2-sub{font-size:11px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .wi2-nw{white-space:nowrap}
 .wi2-ref{font-size:11px;color:var(--text-dim);white-space:nowrap}
-.wi2-ref.many{cursor:help}
-.wi2-ref-more{margin-left:3px;font-weight:600;color:var(--text)}
 .wi2-pal{font-size:12px;font-weight:500;color:var(--text);white-space:nowrap;font-variant-numeric:tabular-nums}
 .wi2-pal.hi{color:var(--warn);font-weight:700}.wi2-pal.over{color:var(--danger);font-weight:700}.wi2-pal.na{color:var(--text-dim);cursor:help}
 .wi2-flags{display:inline-flex;gap:4px;align-items:center}
@@ -1394,7 +1392,7 @@ function _wiImpRowHTML(row,impNo){
   let loadCard=segOn
     ? _wiSegPillWrap(row.id,members,'load',true,true)
     : _wi2Card({cls:stR.loaded?'ok':'', date:_wi2Date(imp.id,'Loading DateTime',lIso,lIso?_wk3D(_wiFmt(lIso)):'—',stR.loaded?' done':'','Ημ. φόρτωσης'+(stR.loaded?' — φορτώθηκε ✓':'')), name:lo.name, sub:lo.sub, extra:_wk3MoreStops(fromStr,f._stopsL,'load')});
-  const right=`<span class="wi2-flags">${_wiBadges(f,imp.id,row.orderIds&&row.orderIds.length>1?row.orderIds.map(id=>data.imports.find(r=>r.id===id)||id):null)}</span>${_wi2Pal(f)}${_wiRefHTML(f['Reference'])}`;
+  const right=`<span class="wi2-flags">${_wiBadges(f,imp.id,row.orderIds&&row.orderIds.length>1?row.orderIds.map(id=>data.imports.find(r=>r.id===id)||id):null)}</span>${_wi2Pal(f)}${f['Reference']?`<span class="wi2-ref" title="Κωδικός αναφοράς">${escapeHtml(String(f['Reference']))}</span>`:''}`;
   let delCard;
   if(segOn){
     delCard=_wiSegPillWrap(row.id,members,'del',true,true,_wiSegTotalsHTML(members));
@@ -1445,7 +1443,7 @@ function _wiLegRowHTML(legRow){
   const dir=(f['Direction']==='Import')?'import':'export';
   const lo=_wi2Loc(f['Loading Summary']||f['Client Name']||'—','Φόρτωση',f._stopsL);
   const de=_wi2Loc(f['Delivery Summary']||'—','Παράδοση',f._stopsD);
-  const cards=isPreorder(f)?_wiPreLeg(o):`${_wi2Card({date:`<span class="wi2-date">${ld!=='—'?_wk3D(ld):'—'}</span>`,name:lo.name,sub:lo.sub})}<span class="wi2-arrow">→</span>${_wi2Card({date:dd!=='—'?`<span class="wi2-date">${_wk3D(dd)}</span>`:'',name:de.name,sub:de.sub,right:`<span class="wi2-legnote">σκέλος ρότας · ίδιο φορτηγό</span>${_wiRefHTML(f['Reference'])}${_wi2Pal(f)}<button class="wk3-prt" title="Εκτύπωση σκέλους — δεξί κλικ: κοινή χρήση" data-shq="${printSheetQuery(o.id,dir,!!(f['Partner']||[]).length)}" data-shtitle="Εντολή — W${WINTL.week}" onclick="event.stopPropagation();printOrderSheet('${o.id}','${dir}',${(f['Partner']||[]).length?'true':'false'})">⎙</button>`})}`;
+  const cards=isPreorder(f)?_wiPreLeg(o):`${_wi2Card({date:`<span class="wi2-date">${ld!=='—'?_wk3D(ld):'—'}</span>`,name:lo.name,sub:lo.sub})}<span class="wi2-arrow">→</span>${_wi2Card({date:dd!=='—'?`<span class="wi2-date">${_wk3D(dd)}</span>`:'',name:de.name,sub:de.sub,right:`<span class="wi2-legnote">σκέλος ρότας · ίδιο φορτηγό</span>${f['Reference']?`<span class="wi2-ref">${escapeHtml(String(f['Reference']))}</span>`:''}${_wi2Pal(f)}<button class="wk3-prt" title="Εκτύπωση σκέλους — δεξί κλικ: κοινή χρήση" data-shq="${printSheetQuery(o.id,dir,!!(f['Partner']||[]).length)}" data-shtitle="Εντολή — W${WINTL.week}" onclick="event.stopPropagation();printOrderSheet('${o.id}','${dir}',${(f['Partner']||[]).length?'true':'false'})">⎙</button>`})}`;
   // Σωστή στήλη ανά κατεύθυνση (owner 12/8): σκέλος εξαγωγής στη στήλη
   // διαδρομής (3/4), σκέλος εισαγωγής στη στήλη εισαγωγών (5/6).
   const legCell=`<div class="wk3-leg" style="grid-column:${dir==='import'?'5/6':'3/4'};cursor:pointer" onclick="event.stopPropagation();_wk3Edit('${o.id}')">${cards}</div>`;
@@ -2231,20 +2229,6 @@ function _wi2Date(oid,field,iso,txt,cls,title){
 // 33 euro, 26 industrial): normal · orange from cap−3 · red over cap.
 function _wi2PalCls(n,cap){ return n>cap?' over':n>=cap-3?' hi':''; }
 function _wi2PalTip(n,cap){ return n>cap?`Πάνω από τη χωρητικότητα (${cap})`:n>=cap-3?`Κοντά στη χωρητικότητα (${cap})`:'Παλέτες'; }
-// Several references on one load («2299 – 2076, 2298-2287-…») ran across the
-// card onto the city (owner 8/12, Feldkirchen + Voitsberg): the card shows the
-// FIRST one and «+N»; the whole list is in the tooltip, nothing is cut silently.
-// A hyphen counts as a separator only between number groups of 4+ digits, so a
-// single reference like «GI-12» or «PO-2026-7» stays whole.
-function _wiRefParts(ref){
-  return String(ref==null?'':ref).replace(/(\d{4,}[A-Za-z]*)\s*-\s*(?=\d{4,})/g,'$1,')
-    .split(/\s*(?:[,\/·;–—|]|\s-\s)\s*/).map(x=>x.trim()).filter(Boolean);
-}
-function _wiRefHTML(ref){
-  const parts=_wiRefParts(ref); if(!parts.length) return '';
-  const tip=parts.length>1?'Κωδικοί αναφοράς ('+parts.length+'):\n'+parts.join('\n'):'Κωδικός αναφοράς';
-  return `<span class="wi2-ref${parts.length>1?' many':''}" title="${escapeHtml(tip)}">${escapeHtml(parts[0])}${parts.length>1?`<b class="wi2-ref-more">+${parts.length-1}</b>`:''}</span>`;
-}
 function _wi2Pal(f){
   if(!f||!('Total Pallets' in f)||f['Total Pallets']===''||f['Total Pallets']==null)
     return `<span class="wi2-pal na" title="Οι παλέτες δεν έχουν καταγραφεί">—</span>`;
@@ -2698,7 +2682,7 @@ function _wiRowHTML(row,i){
     delCard=_wi2Card({cls:stF.late?'late':stF.delivered?'ok':'',
       name:de.name+(stF.late?'<span class="wi2-late" title="Καθυστέρησε (Delivery Performance = Delayed)">! καθυστέρηση</span>':stF.delivered?'<span class="wk3-okc" title="Παραδόθηκε">✓</span>':''),
       sub:de.sub, extra:_wk3MoreStops(isGroup?gDs:toStr,isGroup?gD:pf._stopsD,'del')+members,
-      right:`${_wiRefHTML(refs)}${_wiCrossChip(pf)}${_wiExecChip(pf,row.saved)}<span class="wi2-flags">${isGroup?(typeof OrderDocs!=='undefined'?OrderDocs.badgeAny(exps,{size:11}):''):_wiBadges(pf,pid)}</span>${isGroup?_wi2PalGroup(exps):_wi2Pal(pf)}`});
+      right:`${refs?`<span class="wi2-ref" title="Κωδικός αναφοράς">${escapeHtml(String(refs))}</span>`:''}${_wiCrossChip(pf)}${_wiExecChip(pf,row.saved)}<span class="wi2-flags">${isGroup?(typeof OrderDocs!=='undefined'?OrderDocs.badgeAny(exps,{size:11}):''):_wiBadges(pf,pid)}</span>${isGroup?_wi2PalGroup(exps):_wi2Pal(pf)}`});
   }
 
   if(isPre) loadCard=_wiPreLeg(primary);

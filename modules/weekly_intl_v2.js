@@ -686,10 +686,16 @@ function _ell(cls, text, extra) { return `<span class="${cls}" title="${_esc(tex
 // The reference under the date (Pantelis 21/10): one order's Reference can hold
 // several of the client's numbers («2087, 1839, 2103, 2104, …» — 3 of 184 orders
 // in 30 days, measured 21/10), which the 70px column cut into an unreadable
-// run. The first number, then «+N»; all of them in the title. Only commas and
-// semicolons split: a space or a dash is part of one number («TA 1138630»).
+// run. The first number, then «+N»; all of them in the title. A space is part
+// of one number («TA 1138630»). Owner 8/12: Vermion's imports list their numbers
+// with dashes and slashes too («2299 – 2076 – 2218 – 2192REST, 2298-2287-…»), and
+// the long first part still ran over the city: an en/em dash, «·», a spaced
+// « - » and a spaced « / » split as well (an unspaced «/» stays: «A/B»), and so
+// does a hyphen between two groups of 4+ digits. A hyphen next to letters or a
+// short group («REF-1», «PO-2026-7») stays inside one number.
 function _refHTML(ref) {
-  const all = String(ref).split(/\s*[,;]\s*/).filter(Boolean);
+  const all = String(ref).replace(/(\d{4,}[A-Za-z]*)\s*-\s*(?=\d{4,})/g, '$1,')
+    .split(/\s*(?:[,;·–—]|\s[-\/]\s)\s*/).filter(Boolean);
   if (all.length < 2) return _ell('wi4-ref wi4-ell', ref);
   return `<span class="wi4-ref wi4-ell" title="${_esc(all.join(', '))}">${_esc(all[0])} +${all.length - 1}</span>`;
 }
