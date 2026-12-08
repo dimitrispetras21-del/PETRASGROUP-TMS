@@ -103,10 +103,6 @@ const APP_SHELL = [
 
 // ── Helpers ──────────────────────────────────────────────
 
-function isAirtableAPI(url) {
-  return url.hostname === 'api.airtable.com';
-}
-
 function isStaticAsset(url) {
   return url.hostname === 'fonts.googleapis.com'
       || url.hostname === 'fonts.gstatic.com'
@@ -154,44 +150,7 @@ self.addEventListener('fetch', e => {
   } catch (_) {}
   const url = new URL(e.request.url);
 
-  // ── 1. Airtable API: network-first, cache GET responses ──
-  if (isAirtableAPI(url)) {
-    if (e.request.method !== 'GET') return; // POST/PATCH/DELETE pass through
-    e.respondWith(
-      fetch(e.request)
-        .then(res => {
-          if (res.ok) {
-            // Store cache timestamp as a custom header in cached response
-            const headers = new Headers(res.headers);
-            headers.set('X-Cache-Timestamp', String(Date.now()));
-            const cachedRes = new Response(res.clone().body, {
-              status: res.status,
-              statusText: res.statusText,
-              headers: headers
-            });
-            caches.open(SW_VERSION).then(cache => cache.put(e.request, cachedRes));
-          }
-          notifyClients({ type: 'SW_ONLINE' });
-          return res;
-        })
-        .catch(() => {
-          notifyClients({ type: 'SW_OFFLINE' });
-          return caches.match(e.request).then(cached => {
-            if (cached) {
-              const cacheTs = cached.headers.get('X-Cache-Timestamp');
-              if (cacheTs) {
-                const ageMs = Date.now() - parseInt(cacheTs, 10);
-                notifyClients({ type: 'SW_CACHE_AGE', ageMs });
-              }
-            }
-            return cached;
-          });
-        })
-    );
-    return;
-  }
-
-  // ── 2. Static assets (fonts, images): cache-first ──
+  // ── 1. Static assets (fonts, images): cache-first ──
   if (isStaticAsset(url)) {
     e.respondWith(
       caches.match(e.request).then(cached => {
@@ -208,7 +167,7 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // ── 3. App shell / other: network-first, cache fallback ──
+  // ── 2. App shell / other: network-first, cache fallback ──
   e.respondWith(
     fetch(e.request)
       .then(res => {

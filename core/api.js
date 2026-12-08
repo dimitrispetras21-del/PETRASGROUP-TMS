@@ -605,12 +605,11 @@ async function _atRetry(fn, retries = 3, opts) {
   throw e429;
 }
 
-// ── API URL builder (direct vs proxy) ─────────────
+// ── API URL builder ─────────────
+// Every request goes to the Worker (cutover 28/7/2026). The direct Airtable fallback is gone (ops T88,
+// 8/12/2026): its token is revoked, so it could only fail, and USE_PROXY is a constant true in config.js.
 function _apiUrl(path) {
-  if (typeof USE_PROXY !== 'undefined' && USE_PROXY) {
-    return `${PROXY_URL}${path}`;
-  }
-  return `https://api.airtable.com${path}`;
+  return `${PROXY_URL}${path}`;
 }
 
 // ── Level A (feat/tms-auditor): one correlation id per USER ACTION ────────────
