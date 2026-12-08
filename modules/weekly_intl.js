@@ -4260,7 +4260,7 @@ function _wiAsgDialog(lines,groups,okLabel){
       body+=`<div style="margin-top:14px;font-size:13px;font-weight:600">${escapeHtml(g.title)}</div><div style="display:flex;gap:10px;margin-top:6px">`
         +g.fees.map(x=>`<label style="display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--text-mid)">${escapeHtml(x.lbl)}<input class="wi-pop-inp" type="number" step="0.01" min="0" data-fee="${x.k}" value="${escapeHtml(String(x.v))}" style="width:130px"></label>`).join('')+'</div>';
     });
-    openModal('Ανάθεση σε άλλο φορτίο',body+'<div id="_wiAsgErr" style="margin-top:10px;font-size:12px;color:var(--danger,#B91C1C)"></div>',
+    openModal('Ανάθεση σε άλλο φορτίο','<div id="_wiAsgBox">'+body+'<div id="_wiAsgErr" style="margin-top:10px;font-size:12px;color:var(--danger,#B91C1C)"></div></div>',
       `<button class="btn btn-ghost" id="_wiAsgNo">Ακύρωση</button><button class="btn btn-primary" id="_wiAsgOk">${escapeHtml(okLabel)}</button>`);
     mo.observe(overlay,{attributes:true,attributeFilter:['class']});
     document.getElementById('_wiAsgNo').onclick=()=>fin(null);
@@ -4273,7 +4273,9 @@ function _wiAsgDialog(lines,groups,okLabel){
       fin(out);
     };
     // Enter answers the action, as confirmAction does (openModal focuses the first control: «Ακύρωση» without fees).
-    document.getElementById('modalBody').addEventListener('keydown',ev=>{ if(ev.key==='Enter'){ ev.preventDefault(); ok.click(); } });
+    // On this dialog's own box, never on #modalBody: every modal reuses that one, and a listener left there would
+    // swallow Enter in every later form (code review 8/12, round 2). The fee-less case is the focused OK button.
+    document.getElementById('_wiAsgBox').addEventListener('keydown',ev=>{ if(ev.key==='Enter'){ ev.preventDefault(); ok.click(); } });
     requestAnimationFrame(()=>{ if(!document.querySelector('#modalBody [data-fee]')) ok.focus(); });
   });
 }
