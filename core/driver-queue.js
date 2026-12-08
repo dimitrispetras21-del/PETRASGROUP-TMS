@@ -104,6 +104,24 @@ function returnDates(rt, ordersById) {
   return best;
 }
 
+// Which week a trip counts in = the day its return LOADS (owner 8/12). By its start day, a trip that left on
+// Wednesday–Friday of W−2 and loads its return in W−1 sat on top as «back from W−2 · ΤΩΡΑ» (W51: 5 drivers).
+// A trip with no return yet counts by its start. From the last week on (a return that loads this week or later
+// too) it is W−1; before W−2, it is no longer in the queue.
+function splitWeeks(rts, ordersById, week) {
+  const mid = addDays(week, -7), from = addDays(week, -14);
+  const rtsPrev = [], rtsPrev2 = [];
+  for (const r of rts || []) {
+    if (!r) continue;
+    const ret = returnDates(r, ordersById);
+    const key = (ret && ret.load) || ymd(r.date_start || r.start_at);
+    if (!key) continue;
+    if (key >= mid) rtsPrev.push(r);
+    else if (key >= from) rtsPrev2.push(r);
+  }
+  return { rtsPrev, rtsPrev2 };
+}
+
 function build({ week, rtsPrev, rtsPrev2, ordersById, drivers, trucks, trailers, assignedThisWeek, overrides } = {}) {
   const byId = (arr, id) => (arr || []).find((x) => x && x.id === id) || null;
   const prev = latestByDriver(rtsPrev), prev2 = latestByDriver(rtsPrev2);
@@ -158,6 +176,6 @@ function build({ week, rtsPrev, rtsPrev2, ordersById, drivers, trucks, trailers,
     counts: { total: rows.length + statusRows.length, free: rows.filter((r) => !r.assigned).length } };
 }
 
-const DriverQueue = Object.freeze({ backDay, availableFrom, dayLabel, returnLegs, build });
+const DriverQueue = Object.freeze({ backDay, availableFrom, dayLabel, returnLegs, splitWeeks, build });
 if (typeof module !== 'undefined') module.exports = DriverQueue; else window.DriverQueue = DriverQueue;
 })();
