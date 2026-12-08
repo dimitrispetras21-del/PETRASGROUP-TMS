@@ -30,7 +30,7 @@ const wiSrc = [
   // owner 8/11 (core/plain-ref.js): the confirm and the toasts name orders/trips in words.
   fn(WI, /function _wiOrdTxt\(r,fb\)\{[^\n]*\n/, '_wiOrdTxt'),
   fn(WI, /async function _wiRtTxt\(rt\)\{[^\n]*\n/, '_wiRtTxt'),
-  fn(WI, /async function _wiClear\(rowId\)\{[\s\S]*?\n\}\n/, '_wiClear'),
+  fn(WI, /async function _wiClear\(rowId,opt\)\{[\s\S]*?\n\}\n/, '_wiClear'),
 ].join('\n');
 async function runWiClear(statusById, row) {
   const patches = [];
@@ -183,4 +183,21 @@ test('_wnDoneLive (owner 4/10): refuses Cancelled only', async () => {
   assert.strictEqual(await ctx._wnDoneLive('b'), 'Cancelled');
   assert.strictEqual(await ctx._wnDoneLive('c'), '');
   assert.strictEqual(await ctx._wnDoneLive('d'), '');
+});
+
+// owner 8/12 (assignment drag, _wiAsgDrop): the drag's one dialog already said «μένει ΠΡΟΣ ΑΝΑΘΕΣΗ», so the plain
+// confirm is skipped — never the executing one, which that dialog could not name. true = written.
+test('_wiClear(opt.asked): plain confirm skipped, executing confirm kept, true when written', async () => {
+  let asked = 0;
+  const run = async (st) => {
+    const { ctx } = await runWiClear({}, { id: 9, orderIds: [], importId: null });
+    ctx.confirmAction = async () => { asked++; return true; };
+    ctx.atGetOne = stubGetOne({ recA: st });
+    ctx.WINTL.rows = [{ id: 1, orderIds: ['recA'], importId: null }];
+    return ctx._wiClear(1, { asked: true });
+  };
+  assert.strictEqual(await run('Assigned'), true);
+  assert.strictEqual(asked, 0, 'no second question for a planned load');
+  assert.strictEqual(await run('In Transit'), true);
+  assert.strictEqual(asked, 1, 'an executing order is still asked');
 });
