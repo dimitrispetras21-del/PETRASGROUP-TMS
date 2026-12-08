@@ -884,6 +884,11 @@
   const _item = (pieceId) => _allItems().find((x) => x.piece_id === pieceId) || null;
   // a group goes whole: plan_put_group takes every waiting piece of the order, the ones at the hub too (072:860)
   const _groupItems = (g) => _allItems().filter((x) => (g.order_id != null ? x.order_id === g.order_id : x.nat_order_id === g.nat_order_id));
+  // Owner 8/12: a piece sent to the load board is that board's work (WN5L.onBoard, the one rule the board's rows use
+  // too): the «+» lists and the order a row assigns leave it out. _allItems keeps it, so _item and the order card
+  // still know it. Without WN5L nothing is hidden (shown twice beats lost).
+  const _onBoard = (x) => typeof WN5L !== 'undefined' && typeof WN5L.onBoard === 'function' && WN5L.onBoard(x);
+  const _offBoard = (list) => list.filter((x) => !_onBoard(x));
   function _row(rtId) {
     const m = _state().model;
     for (const d of (m && m.days) || []) for (const r of d.rows || []) if (r.rtId === rtId) return r;
@@ -1565,10 +1570,12 @@
       // waits at Veroia for its own reason (WN5L.atHubAlone: stock, unloaded there, sent to be split), as the removed
       // Veroia board's «Σε φορτηγό ▾» sent it.
       const alone = (x) => x.parent_piece_id != null || (x.at_hub === true && WN5L.atHubAlone(x));
-      const parts = group ? _groupItems(group).filter(alone) : [];
+      // Owner 8/12: the order's pieces sent to the load board stay out the same way (plan_put_group would take them,
+      // code review 8/12): an order sent in part assigns only what the Weekly shows of it
+      const parts = group ? _groupItems(group).filter((x) => alone(x) || _onBoard(x)) : [];
       const src = alone(it) ? { pieces: [{ piece_id: pid }] }
         // band: the order, for the form's «μόνο αυτό το σημείο» and its heading; the body stays these pieces
-        : parts.length ? { pieces: _groupItems(group).filter((x) => !alone(x)).map((x) => ({ piece_id: x.piece_id })), band: group }
+        : parts.length ? { pieces: _groupItems(group).filter((x) => !alone(x) && !_onBoard(x)).map((x) => ({ piece_id: x.piece_id })), band: group }
           : group ? { group } : { pieces: [{ piece_id: pid }] };
       // The removed Veroia board's two day rules (rigs 8/12), kept for a piece at Veroia pressed on its own row:
       // - one that goes alone opens as «Σε φορτηγό ▾» did, through the hub entry, on its Veroia day (WN5Hub.dayOf: never
@@ -1784,7 +1791,7 @@
       for (const it of items) {
         // its day: the base's ready day, else its window's (a VS without cross-dock has no nat_ready_day, code review)
         const rd = it.nat_ready_day || _ymdOf(it.load_from) || _ymdOf(it.deliver_from);
-        if (have.has(it.piece_id) || (rd && rd > st.beyond.to)) continue;
+        if (have.has(it.piece_id) || (rd && rd > st.beyond.to) || _onBoard(it)) continue;
         have.add(it.piece_id);
         out.push(it);
       }
@@ -1800,11 +1807,11 @@
   // per head: a VS with pieces on both sides of the week, the stock, the ΑΝΟΔΟΣ requests are never said twice with
   // half the count (code review r9); inside a group the loaded week's lines come first (the order of `all`)
   function _plusGroups(st) {
-    if (st.rota) return _rotaGroups(st, _copy(_allItems().concat(st.more || [])));
-    const loaded = _plusGroupsOf(st, _copy(_allItems()));
+    if (st.rota) return _rotaGroups(st, _copy(_offBoard(_allItems()).concat(st.more || [])));
+    const loaded = _plusGroupsOf(st, _copy(_offBoard(_allItems())));
     if (!st.more || !st.more.length) return loaded;
     const at = new Map(loaded.map((g, i) => [g.head, i]));
-    return _plusGroupsOf(st, _copy(_allItems().concat(st.more)))
+    return _plusGroupsOf(st, _copy(_offBoard(_allItems()).concat(st.more)))
       .map((g, i) => [g, at.has(g.head) ? at.get(g.head) : loaded.length + i]).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
   }
   // Rota mode of the «+» window (owner 8/11, ✈ «⤷ Επόμενο φορτίο με το ίδιο φορτηγό ›», as _wiRotCands of the

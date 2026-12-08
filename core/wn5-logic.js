@@ -528,6 +528,11 @@ function _cycleRow(c, hubId, nums, errors) {
 // the owner removed that board (8/12, «οκ τη προταση»), so each is now its own «ΠΡΟΣ ΑΝΑΘΕΣΗ» row, assigned alone, as
 // the board's «Σε φορτηγό ▾» did (a group put would also sweep the order's other pieces).
 const atHubAlone = (h) => h.is_stock === true || h.inbound_rt_id != null || h.for_split === true;
+// Owner 8/12: a waiting / hub piece sent to the load board (plan_board board_sent: waiting[] since 124, hub[] since 128)
+// is that board's work, and the Weekly does not offer it a second time. ONE predicate for model()'s rows and the
+// screen's other lists of waiting pieces («+», rota, the order a row assigns). Only a literal true: an absent key (hub[]
+// before 128) is «not sent».
+const onBoard = (w) => !!w && w.board_sent === true;
 // The visible line of a week whose hub id is unknown (Ε-27, Ε-44): no PlanIds.hub() (GET /plan/lookups not live)
 // and no VS leg to read it from. A cycle then cannot name its Veroia stop: its window would vanish from under
 // «Βέροια» and Veroia would read as an ordinary point. Said on the board, never in silence (principle 1).
@@ -681,7 +686,7 @@ function model(board, opts) {
     // it in onBoard instead of drawing it, so nothing leaves the screen without a number (principle 1). Only a literal
     // true hides: hub[] has no key before migration 128, and an absent key is «not sent» - shown as before, never hidden
     // in silence. «Εκτός πίνακα» (board_at back to null) makes it false and the row comes back.
-    const gk = (w.board_sent === true ? 'b:' : '') + gk0;
+    const gk = (onBoard(w) ? 'b:' : '') + gk0;
     if (!groups.has(gk)) groups.set(gk, []);
     groups.get(gk).push(atHub ? Object.assign({ _atHub: true }, w) : w);
   };
@@ -743,12 +748,12 @@ function model(board, opts) {
   };
   const shown = new Set();
   const boardLocals = [];
-  let onBoard = 0;
+  let nOnBoard = 0;
   for (const r of rows) {
     const k = placeOf(r);
     if (k == null) continue;
     // sent to the load board (add above): counted where this week would have drawn it, never drawn
-    if (r.onBoard) { onBoard++; continue; }
+    if (r.onBoard) { nOnBoard++; continue; }
     // 127: a local load is the ΤΟΠΙΚΑ panel's, on its day, never a lane's row nor «ΠΡΟΣ ΑΝΑΘΕΣΗ» (owner 6/12); it has no
     // truck, so it takes no number (boardNumbers counts the lanes)
     if (r.kind === 'cycle' && r.boardLocal && r.boardLocal.only) { boardLocals.push({ day: k, row: r }); continue; }
@@ -800,7 +805,7 @@ function model(board, opts) {
     // 127: the week's local loads of the board, { day, row } - drawn by localPanel only
     boardLocals,
     // owner 8/12: the loads without a truck this week would show that wait on the load board instead (the band says it)
-    onBoard,
+    onBoard: nOnBoard,
     // 087: orders without a truck per week (A-3, the tab badges) and the last partner rates (P-8); null before 087,
     // so a screen can tell «none» from «not sent» (principle 1)
     waitingWeeks: Array.isArray(board.waiting_weeks) ? board.waiting_weeks.filter(isW).map((x) => ({ week: x.week, orders: Number(x.orders) })) : null,
@@ -952,6 +957,6 @@ function awayNumbers(m, models) {
   return out;
 }
 
-const WN5L = freeze({ model, localPlace, kmBetween, LOCAL_PICKUP_KM,boardNumbers, localPanel, LOCAL_DELIVERY_NOTE, loadDayOf, weekOf, awayWeeks, awayNumbers, rowOrder, waitSide, segmentsOf, joinTarget, stopSegments, handoversOf, searchParts, cycleNumbers, capacity, stopRank, hubFromBoard, atHubAlone, athensDay, athensTime, allDay, winText, DAY_WIN, palText, CAP, HUB_UNKNOWN, ShapeError });
+const WN5L = freeze({ model, localPlace, kmBetween, LOCAL_PICKUP_KM,boardNumbers, localPanel, LOCAL_DELIVERY_NOTE, loadDayOf, weekOf, awayWeeks, awayNumbers, rowOrder, waitSide, segmentsOf, joinTarget, stopSegments, handoversOf, searchParts, cycleNumbers, capacity, stopRank, hubFromBoard, atHubAlone, onBoard, athensDay, athensTime, allDay, winText, DAY_WIN, palText, CAP, HUB_UNKNOWN, ShapeError });
 if (typeof module !== 'undefined') module.exports = WN5L; else window.WN5L = WN5L;
 })();

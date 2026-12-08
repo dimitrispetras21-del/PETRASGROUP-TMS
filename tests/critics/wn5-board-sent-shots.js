@@ -3,16 +3,23 @@
 //   WN5_SHOT_TAG=before WN5_TREE=<git archive of origin/main> node tests/critics/wn5-board-sent-shots.js --shots <dir>
 //   WN5_SHOT_TAG=after  node tests/critics/wn5-board-sent-shots.js --shots <dir>
 // Prints one «FACTS» line per item (the words on screen). Never fails a check. Synthetic data only.
-// The board after 128: the VS import at Veroia (hub[], pieces 4101 + 4102) and the national order (waiting[], 4105)
-// were sent to the load board (board_sent true); the other pieces were not (false / absent).
+// The board after 128: the national load 4101 (waiting[]) and one of the two pieces of the VS import VS-T201 at Veroia
+// (hub[] 4301) were sent to the load board (board_sent true); its other piece 4302 was not (false). The kit's
+// waiting / hub pieces otherwise carry no key (a base before 124 / 128: «not sent»).
 'use strict';
 const K = require('./wn5-rig-kit.js');
 
 const TAG = process.env.WN5_SHOT_TAG || 'shot';
 const facts = (item, o) => console.log('FACTS ' + TAG + ' ' + item + ' ' + JSON.stringify(o));
+const hubPiece = (piece_id, order_stop_id, pallets, board_sent) => ({ piece_id, shipment_id: piece_id + 1000, kind: 'vs_import', order_id: 2201,
+  nat_order_id: null, order_stop_id, pallets, is_stock: false, leave_by: null, overdue: false, nat_ready_day: '2026-10-14', nat_due_day: '2026-10-15',
+  inbound_rt_id: null, client_id: 42, client: 'ΠΕΛΑΤΗΣ Β', reference: 'VS-T201', temperature_c: 2, nat_to_location_id: 2, for_split: false,
+  load_from: '2026-10-14T05:00:00+00:00', load_to: '2026-10-14T07:00:00+00:00', deliver_from: '2026-10-15T06:00:00+00:00', deliver_to: '2026-10-15T08:00:00+00:00',
+  board_sent });
 function board() {
   const b = K.week();
-  for (const w of b.waiting.concat(b.hub)) w.board_sent = [4101, 4102, 4105].includes(w.piece_id);
+  for (const w of b.waiting) w.board_sent = w.piece_id === 4101;
+  b.hub = [hubPiece(4301, 6301, 6, true), hubPiece(4302, 6302, 4, false)];
   return b;
 }
 const view = (page) => page.evaluate(() => {

@@ -606,6 +606,9 @@ test('owner 8/12: an absent key (hub[] before 128) or false is «not sent» - sh
   const odd = withE26();
   odd.hub[0].board_sent = 'true'; odd.hub[1].board_sent = 1; odd.waiting[0].board_sent = null;
   assert.deepStrictEqual(waitRows(M(odd)).map((r) => r.key), waitRows(base).map((r) => r.key));
+  // the same one predicate the screen's «+» lists and the row's assignment use (wn5_actions.js _onBoard)
+  assert.deepStrictEqual([true, false, 'true', 1, null, undefined].map((v) => L.onBoard({ board_sent: v })), [true, false, false, false, false, false]);
+  assert.deepStrictEqual([L.onBoard({}), L.onBoard(null), L.onBoard(undefined)], [false, false, false]);
 });
 
 test('owner 8/12: an order sent in part keeps a row for the pieces not sent', () => {
