@@ -422,14 +422,16 @@ const PERMS = {
 // in silence. 110 EXECUTED 8/11 by the owner (verify md5_ok / worker_exec / takes_key): on. Back to false BEFORE a
 // 110 rollback (a base without 110 refuses the key, bad_input).
 // WN_LOADS (BUILD-PROPOSAL wave 1, docs/national-v5/load-board-2026-11-29): the national load board, a sheet over the
-// Weekly National v5. false until wave 2 connects it to the base; true / 'pilot' only on the owner's word.
+// Weekly National v5. false until wave 2 connects it to the base; true / 'pilot' only on the owner's word. Wave 5:
+// true for every user (owner 8/12, «Για όλους», not a pilot first). Rollback = false here (+ ?v= / SW_VERSION): the
+// base and the Worker keep every load, the Weekly simply stops showing the board's door.
 // WN_LOADS_FROM (owner 5/12, E9 «από την ημέρα που ανοίγει»): the first day the board offers what waits, set ONCE, on
 // the day the switch opens (YYYY-MM-DD). Empty = the board does not read and says so: a guessed day would hide or show
-// a week of waiting pallets in silence (principle 1).
+// a week of waiting pallets in silence (principle 1). Set 8/12/2026, the day the owner opened it (wave 5).
 // INTL_GROUP_FORM (owner 15/11): the one international form for a single load and a groupage, with the side panel of
 // loading / delivery order (modules/orders_intl_group.js). false = the form of 8/11 alone, as before (rollback).
-const WN_LOADS_FROM = '';
-const FEATURES = { INTL_GROUP_FORM: true, ORDER_SPLIT: true, GROUP_TILES: true, STOCK_LOTS: true, WI_V2: 'on', WI_PRESENCE: false, WN_V5: 'on', WN_ROAD: 'pilot', WN_COMPOSE: 'pilot', WN_EXPECT: true, WN_LOADS: false };
+const WN_LOADS_FROM = '2026-12-08';
+const FEATURES = { INTL_GROUP_FORM: true, ORDER_SPLIT: true, GROUP_TILES: true, STOCK_LOTS: true, WI_V2: 'on', WI_PRESENCE: false, WN_V5: 'on', WN_ROAD: 'pilot', WN_COMPOSE: 'pilot', WN_EXPECT: true, WN_LOADS: true };
 // Pilot usernames for FEATURES.WI_V2 === 'pilot' (PLAN §2.1). Empty = nobody.
 const WI_V2_USERS = [];
 // Pilot usernames for FEATURES.WN_V5 === 'pilot' (Ε-1): only a name the owner gives. Empty = nobody.

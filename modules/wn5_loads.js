@@ -2,7 +2,7 @@
 // NATIONAL LOAD BOARD — the sheet over the Weekly National v5 (global WN5Loads)
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // Wave 1 of docs/national-v5/load-board-2026-11-29/BUILD-PROPOSAL.md: the approved prototype (prototype.html, owner
-// 30/11) brought into the app behind FEATURES.WN_LOADS (false). It does not touch the base, the Worker or a role:
+// 30/11) brought into the app behind FEATURES.WN_LOADS (open for everyone since 8/12, wave 5). It touches no role:
 //   · the state and the acts are core/load-board.js (held to the prototype's rules by tests/load-board.test.js);
 //   · the drawing, the dragging, the typing and the keys below are the prototype's own, ported as they are, so what the
 //     owner signed off on is what runs. Lines that differ from it differ only for the reasons named where they stand.
