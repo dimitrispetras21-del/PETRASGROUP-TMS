@@ -2889,9 +2889,28 @@
     if (!it) { WN5Act.strip(_boardHost(), _clientErr('piece_missing', 'Η παράδοση δεν είναι πια στο board — ανανέωσε')); return; }
     const ref = it.order_id != null ? { order_id: it.order_id } : it.nat_order_id != null ? { nat_order_id: it.nat_order_id } : null;
     if (!ref) return;
+    // The board offers only points of its day from WN_LOADS_FROM on (121 plan_loads_read, E9: ΑΝΟΔΟΣ its ready day,
+    // ΚΑΘΟΔΟΣ its due day). An order with a point before it would leave the Weekly and never show on the board - lost
+    // on both screens (code review xhigh 8/12): it is not sent, and said why. No day set: the board cannot open at all.
+    const from = typeof WN_LOADS_FROM === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(WN_LOADS_FROM) ? WN_LOADS_FROM : '';
+    const early = _groupItems(ref).some((x) => { const d = _sideFor(x) === 'ANODOS' ? x.nat_ready_day : x.nat_due_day; return !!d && d < from; });
+    if (!from || early) {
+      const day = from && typeof PlainRef !== 'undefined' && PlainRef.day ? PlainRef.day(from) : from;
+      WN5Act.strip(_boardHost(), _clientErr('board_before', from
+        ? 'Ο πίνακας φορτίων δείχνει από ' + day + ': αυτή η παραγγελία είναι για νωρίτερα και μένει εδώ για ανάθεση'
+        : 'Ο πίνακας φορτίων δεν έχει ημέρα έναρξης: πες το στον Δημήτρη'));
+      return;
+    }
     el.disabled = true;
-    try { await planFetch('POST', '/plan/loads/send', { body: Object.assign({}, ref, { sent: true, expect: _groupItems(ref).some(_onBoard) }) }); }
-    catch (e) {
+    const send = (expect) => planFetch('POST', '/plan/loads/send', { body: Object.assign({}, ref, { sent: true, expect }) });
+    const saw = _groupItems(ref).some(_onBoard);
+    try {
+      // a point added to an order already on the board (121: «marked by the next send of the order») is the one case where
+      // the Weekly sees none of it sent while the base does: once refused board_changed, the send says «on the board» -
+      // never the other way round, so an order someone took off the board is never put back (code review xhigh 8/12)
+      try { await send(saw); }
+      catch (e) { if (saw || !e || e.code !== 'board_changed') throw e; await send(true); }
+    } catch (e) {
       el.disabled = false;
       if (e && e._sessionGone) return;   // signed in again, the same press works
       WN5Act.strip(_boardHost(), e);     // the Worker's words (board_changed, board_no_points): the row stays
