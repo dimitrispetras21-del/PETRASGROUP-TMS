@@ -91,7 +91,7 @@ class PlanError extends Error {
     this.data = f.data;
     this.route = f.route;
     // The DB's ASCII detail of a refusal (Worker of 8/11, «messages without codes»): an RT code, a piece:draft pair. For
-    // a screen that names a record from it (wn5_compose.js) and for the log; NEVER shown as it is - the message
+    // a screen that names a record from it (e.g. a refusal that names a trip) and for the log; NEVER shown as it is - the message
     // already says the thing in words. null from an older Worker (it put the detail in brackets inside the message).
     this.detail = typeof f.detail === 'string' && f.detail ? f.detail : null;
     // logError (core/utils.js) marks an error with _kind 'offline' as informational, out of the error counts.

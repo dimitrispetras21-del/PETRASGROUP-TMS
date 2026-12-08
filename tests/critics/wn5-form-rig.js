@@ -699,8 +699,8 @@ async function scnEditReadFail({ browser, origin, ok, scn }) {
   await closeClean(page, S, ok, scn);
 }
 
-// Live F23 (28/10): an order sent back to Veroia (hub[], for_split, no live legs) — ✈ on the Veroia panel → its card →
-// «Επεξεργασία». The form read waiting[] only and said «άλλη εβδομάδα»: the dates could not be fixed. hub[] carries no
+// Live F23 (28/10): an order sent back to Veroia (hub[], for_split, no live legs) — ✈ on its row (since 8/12/2026 its
+// own «ΠΡΟΣ ΑΝΑΘΕΣΗ» row; before, the Veroia panel) → its card → «Επεξεργασία». The form read waiting[] only and said «άλλη εβδομάδα»: the dates could not be fixed. hub[] carries no
 // origin, price, PE or side (072 / 074a), so the route names Veroia and nothing the board did not send is sent.
 async function scnVeroiaEdit({ browser, origin, ok, scn }) {
   const b = K.week();
@@ -716,8 +716,7 @@ async function scnVeroiaEdit({ browser, origin, ok, scn }) {
   const plan = { 'PATCH /plan/orders/3150': () => [200, { ok: true, op: 'plan_order_update', dry_run: false, ids: { nat_order_id: 3150, shipment_ids: [5255] }, warnings: [], notice_ids: [] }] };
   const { page, S } = await K.openApp(browser, origin, { board: b, lookups, plan });
   if (!(await guard(page, ok, scn))) return;
-  await page.click('#wn5-hub [data-hub="open"]', { timeout: 3000 }).catch(() => {});
-  await page.click('#content .wn5 .wn5-hub-it[data-piece="4155"] .wi4-plane[data-act="ocard"]', { timeout: 3000 }).catch(() => {});
+  await page.click('#content .wn5 .wn5-row[data-key="wait:4155"] .wi4-plane[data-act="ocard"]', { timeout: 3000 }).catch(() => {});
   await page.click('.wi4-dlg.wn5-ocard [data-act="edit"]', { timeout: 3000 }).catch(() => {});
   await page.waitForSelector(DLG, { timeout: 8000 }).catch(() => {});
   const form = await page.evaluate((d) => {

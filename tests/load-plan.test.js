@@ -270,7 +270,7 @@ test('no fixed 33 in the capacity checks of the screens (Weekly, v4, form fill, 
   const fs = require('node:fs'), path = require('node:path');
   const code = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').split('\n')
     .filter(l => !/^\s*(\/\/|\/?\*)/.test(l)).map(l => l.replace(/\s\/\/.*$/, '')).join('\n');
-  for (const f of ['core/wi4-logic.js', 'core/wn5-logic.js', 'modules/wn5_compose.js', 'modules/weekly_intl_v2.js'])
+  for (const f of ['core/wi4-logic.js', 'core/wn5-logic.js', 'modules/weekly_intl_v2.js'])
     assert.doesNotMatch(code(f), /\b33\b/, f);
   const oi = code('modules/orders_intl.js');
   assert.doesNotMatch(oi, /[<>]=?\s*33\b|\/33\b|> 33 \(/, 'orders_intl: form fill and scan');

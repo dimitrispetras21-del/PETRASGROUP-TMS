@@ -1,6 +1,6 @@
 // Rig — National v5, the assignment form = the Weekly International form (owner 28/10 + 31/10, Figma 2394:7793,
 // docs/national-v5/assign-intl-form-2026-10-28.md, modules/wn5_assign.js), the ✈ «Αλλαγή οχήματος…» entry (B-13 = α)
-// and the Veroia board v2 «Νέο φορτίο» (Figma 2383:7736 / 2396:8024).
+// and the pieces at Veroia as «ΠΡΟΣ ΑΝΑΘΕΣΗ» rows (owner 8/12/2026: the Veroia board and its «Νέο φορτίο» removed).
 //
 // Judged by what reached the fake /plan/* — method, path, raw body (S.plan is «the table» of this rig) — and by the
 // DOM; never by a screenshot. Synthetic data only (the repo is public). Writes answer 200 in the plan_* shape (day L
@@ -16,8 +16,8 @@ const OK = (op, ids) => [200, { ok: true, op, ids: ids || {}, warnings: [], noti
 const VS_BASE = { kind: 'vs_import', order_id: 2201, nat_order_id: null, order_stop_id: null, reference: 'VS-T201', client_id: 42, client: 'ΠΕΛΑΤΗΣ Β',
   temperature_c: 2, is_stock: false, leave_by: null, overdue: false, inbound_rt_id: null, for_split: false, pallet_exchange: false, price: null,
   position_location_id: 1, nat_from_location_id: 1, load_from: null, load_to: null, deliver_from: null, deliver_to: null };
-// The kit week + a VS import of two deliveries standing at Veroia (hub[], never on a truck: a ΠΡΟΣ ΑΝΑΘΕΣΗ row and the
-// Veroia board), its Veroia day Mon 12/10 (nat_ready_day = the cross-dock), deliveries Tue 13/10 with no window (a
+// The kit week + a VS import of two deliveries standing at Veroia (hub[], never on a truck: one ΠΡΟΣ ΑΝΑΘΕΣΗ row of
+// the order), its Veroia day Mon 12/10 (nat_ready_day = the cross-dock), deliveries Tue 13/10 with no window (a
 // VS bridge: order_stops hold dates only).
 function board(o) {
   const b = K.week();
@@ -453,8 +453,8 @@ async function handover({ browser, origin, ok, scn, shots }) {
   await page.context().close();
 }
 
-// The Veroia board v2 week: the two VS pieces (Veroia day Mon 12/10), a late one (Sun 11/10, due Mon 12/10: before
-// today Tue 13/10) and a national that loads elsewhere on Mon 12/10 09:00–10:00 (an «other loading» candidate).
+// The Veroia week: the two VS pieces (Veroia day Mon 12/10), a late one (Sun 11/10, due Mon 12/10: before today
+// Tue 13/10) and a national that loads elsewhere on Mon 12/10 09:00–10:00.
 function hubBoard() {
   const b = board();
   b.hub.push(Object.assign({}, VS_BASE, { piece_id: 4203, shipment_id: 5303, order_id: 2202, reference: 'VS-T202', client: 'ΠΕΛΑΤΗΣ Γ', pallets: 5, temperature_c: 4,
@@ -463,88 +463,32 @@ function hubBoard() {
     position_location_id: 3, nat_from_location_id: 3, nat_to_location_id: 2, nat_ready_day: '2026-10-12', nat_due_day: '2026-10-13', overdue: false,
     is_stock: false, client_id: 43, client: 'ΠΕΛΑΤΗΣ Γ', reference: 'N-T301', temperature_c: 2, pallet_exchange: false, direction: 'KATHODOS',
     load_from: '2026-10-12T06:00:00+00:00', load_to: '2026-10-12T07:00:00+00:00', deliver_from: '2026-10-13T05:00:00+00:00', deliver_to: '2026-10-13T07:00:00+00:00', price: null });
-  // P-11 (087, owner 28/10 answer 1): a VS is on the Veroia panel only once its ✈ sent it there (for_split)
+  // sent to Veroia to be split (for_split, 087): since 8/12 each such piece is its own «ΠΡΟΣ ΑΝΑΘΕΣΗ» row (WN5L atHubAlone)
   for (const h of b.hub) h.for_split = true;
   return b;
 }
-const nfText = (page) => page.evaluate(() => { const n = document.querySelector('#wn5-hub .wn5-nf'); return n ? n.innerText.replace(/\s+/g, ' ').trim() : null; });
-const hubText = (page) => page.evaluate(() => { const h = document.getElementById('wn5-hub'); return h ? h.textContent.replace(/\s+/g, ' ').trim() : null; });
 
-// 7 · the list: by day, oldest on top, the late day red, «παρ. <day>», places in the closed line, «⋯» → «Σπάσε…»
-async function veroia_list({ browser, origin, ok, scn }) {
-  const { page, S } = await K.openApp(browser, origin, { board: hubBoard() });
-  const closed = await hubText(page);
-  ok(scn, 'the closed line names delivery places, never clients', /LARISA TEST/.test(closed) && /THESSALONIKI TEST/.test(closed) && !/ΠΕΛΑΤΗΣ/.test(closed), closed);
-  await page.click('#wn5-hub [data-hub="open"]');
-  const g = await page.evaluate(() => [...document.querySelectorAll('#wn5-hub .wn5-hub-l > .wn5-hub-gh, #wn5-hub .wn5-hub-l > .wn5-hub-it')].map((e) => e.classList.contains('wn5-hub-gh') ? 'H ' + e.textContent.replace(/\s+/g, ' ').trim() : 'R ' + e.dataset.piece));
-  ok(scn, 'by day, the oldest first: Sun 11/10 (late, red «αργό · παράδοση Δευ 12/10») then Mon 12/10', g[0] === 'H ΚΥΡ 11/10 · 1 · 5παργό · παράδοση Δευ 12/10' && g[1] === 'R 4203' && /^H ΔΕΥ 12\/10 · 2 · 22π$/.test(g[2]) && g[3] === 'R 4201' && g[4] === 'R 4202', g);
-  const t = await hubText(page);
-  ok(scn, 'a delivery without a window says its day: «παρ. Τρί 13/10» (never «παρ. —»)', /παρ\. Τρί 13\/10/.test(t) && !/παρ\. —/.test(t), t);
-  ok(scn, 'the header counts the late: «1 αργό»', /1 αργό/.test(t), t);
-  ok(scn, '«Σε φορτηγό ▾» on the row; «Σπάσε…» only in «⋯»', (await K.count(page, '#wn5-hub .wn5-hub-it[data-piece="4201"] [data-hub="truck"]')) === 1 && !(await K.count(page, '#wn5-hub .wn5-hub-it .wn5-split-b')));
-  await page.click('#wn5-hub .wn5-hub-it[data-piece="4201"] [data-hub="more"]');
-  await page.click('.wn5-hub-pop [data-v="split"]');
-  ok(scn, '«⋯» → «Σπάσε…» opens the split window', await page.waitForSelector('.wn5-dlg[data-wn5="split"]', { timeout: 3000 }).then(() => true, () => false));
-  ok(scn, 'nothing written', !saves(S).length, saves(S).map((x) => x.path));
-  await page.context().close();
+// owner 8/12/2026 (the Veroia board removed): a piece at Veroia without a truck is a «ΠΡΟΣ ΑΝΑΘΕΣΗ» row, and one that
+// waits there for its own reason (for_split, stock, unloaded by a cycle) is its own row, assigned alone
+const hubRow = (piece) => `#content .wn5-row[data-key="wait:${piece}"]`;
+// «Σπάσε…» of a piece at Veroia: the row's «⋯» → «Σπάσε…» (modules/wn5_veroia.js waitMore → split, Veroia mode)
+async function openRowSplit(page, piece) {
+  await page.click(`${hubRow(piece)} .wn5-wmore`, { timeout: 3000 });
+  await page.click('.wn5-hub-pop [data-v="split"]', { timeout: 3000 });
+  await page.waitForSelector('.wn5-dlg[data-wn5="split"]', { timeout: 3000 }).catch(() => {});
 }
 
-// 8 · «Νέο φορτίο»: tick two rows, add another loading, pick the truck in the SAME form, one POST /plan/legs
-async function veroia_new({ browser, origin, ok, scn, shots }) {
-  const { page, S } = await K.openApp(browser, origin, { board: hubBoard(), plan: { 'POST /plan/legs': async () => OK('plan_put_pieces', { rt_id: 902 }) } });
-  await page.click('#wn5-hub [data-hub="open"]');
-  await page.click('#wn5-hub .wn5-hub-it[data-piece="4201"] .wn5-hub-ck');
-  await page.click('#wn5-hub .wn5-hub-it[data-piece="4202"] .wn5-hub-ck');
-  let t = await nfText(page);
-  ok(scn, '«ΝΕΟ ΦΟΡΤΙΟ · 2 επιλεγμένα · 22π», the Veroia day today Tue 13/10 (the rows are late: never before today), «όλη η ημέρα»', /ΝΕΟ ΦΟΡΤΙΟ 2 επιλεγμένα · 22π/.test(t)
-    && (await page.evaluate(() => document.querySelector('#wn5-hub .wn5-nf-day').value)) === '2026-10-13' && /όλη η ημέρα/.test(t), t);
-  ok(scn, 'no truck yet: «Λείπει: φορτηγό», «Δημιουργία φορτίου» off', /Λείπει: φορτηγό/.test(t) && await page.isDisabled('#wn5-hub [data-act="nf-create"]'), t);
-  ok(scn, 'no «κύκλος» on the panel (the Figma heading «…ΣΤΟΝ ΙΔΙΟ ΚΥΚΛΟ» reads «…ΣΤΟ ΙΔΙΟ ΦΟΡΤΗΓΟ»)', !jargon(t).length && /ΑΛΛΕΣ ΦΟΡΤΩΣΕΙΣ ΣΤΟ ΙΔΙΟ ΦΟΡΤΗΓΟ/.test(t), jargon(t));
-  await page.selectOption('#wn5-hub .wn5-nf-day', '2026-10-14');
-  t = await nfText(page);
-  // owner 3/11 («λιγότερα»): a Veroia day after the deliveries' day is no longer a warning on the panel
-  ok(scn, 'owner 3/11: a Veroia day after the deliveries\' day says nothing («θα φύγουν αργά» is gone)', !/αργά/.test(t), t);
-  await page.selectOption('#wn5-hub .wn5-nf-day', '2026-10-12');
-  await page.click('#wn5-hub .wn5-nf .wn5a-hrs');
-  await page.fill('#wn5-hub [data-nfhm="from"]', '1600');
-  await page.press('#wn5-hub [data-nfhm="from"]', 'Tab');
-  await page.fill('#wn5-hub [data-nfhm="to"]', '1800');
-  await page.press('#wn5-hub [data-nfhm="to"]', 'Tab');
-  await page.click('#wn5-hub .wn5-nf-add');
-  await page.click('.wn5-hub-pop [data-v="4301"]');
-  t = await nfText(page);
-  ok(scn, '«+ φόρτωση από αναμονή» adds the national that loads elsewhere (3 επιλεγμένα · 26π), the note gone', /3 επιλεγμένα · 26π/.test(t) && /ΠΕΛΑΤΗΣ Γ/.test(t) && !/αργά/.test(t), t);
-  await page.click('#wn5-hub .wn5-nf-pick');
-  await page.waitForSelector(DLG, { timeout: 4000 });
-  const f0 = await dlgText(page);
-  ok(scn, 'the truck is chosen in the SAME form; Veroia read-only on the panel\'s day and window', /Ανάθεση/.test(f0) && /Φόρτωση · Βέροια · Δευ 12\/10 ?16:00–18:00/.test(f0) && /ΔΙΚΟΣ ΣΤΟΛΟΣ/.test(f0), f0);
-  await pickIn(page, 'tk', '2106', 'TST-2106');
-  await pickIn(page, 'tl', '5104', 'TRL-5104');
-  await pickIn(page, 'dr', 'Test 03', 'Driver Test 03');
-  const f1 = await foot(page);
-  ok(scn, 'the form says «Επιλογή · TST-2106» (it writes nothing)', f1.save === 'Επιλογή · TST-2106' && !f1.off, f1);
-  await page.click(`${DLG} [data-act="save"]`);
-  await page.waitForTimeout(150);
-  ok(scn, '«Επιλογή» wrote nothing', !saves(S).length, saves(S).map((x) => x.path));
-  t = await nfText(page);
-  ok(scn, 'the panel: the truck line «TST-2106 · TRL-5104 · Driver Test 03 · ελεύθερο · 0 → 26/33 · Αλλαγή ▾»', /TST-2106 TRL-5104 · Driver Test 03 ελεύθερο 0 → 26\/33 Αλλαγή ▾/.test(t), t);
-  ok(scn, 'the stop order (the base\'s: by start) and the load: «Σειρά: 1 Aspropyrgos φόρτωση 09:00–10:00 → 2 Βέροια φόρτωση 16:00–18:00 → 3 Larisa → 4 Thessaloniki → 5 Athens», «26/33 · 7 ελεύθερες»',
-    /Σειρά: 1 Aspropyrgos φόρτωση 09:00–10:00 → 2 Βέροια φόρτωση 16:00–18:00 → 3 Larisa → 4 Thessaloniki → 5 Athens/.test(t) && /26\/33 · 7 ελεύθερες/.test(t), t);
-  ok(scn, 'temperatures 2 °C one value: «2 °C ✓»', /2 °C ✓/.test(t), t);
-  if (shots) await page.screenshot({ path: shots + '/veroia-new.png' });
-  ok(scn, '«Δημιουργία φορτίου · 26π → TST-2106» on', !(await page.isDisabled('#wn5-hub [data-act="nf-create"]')) && /Δημιουργία φορτίου · 26π → TST-2106/.test(t), t);
-  await page.click('#wn5-hub [data-act="nf-create"]');
-  await page.waitForTimeout(600);
-  const w = saves(S);
-  const body = w[0] && w[0].body;
-  ok(scn, 'ONE write: POST /plan/legs {pieces: 4201, 4202, 4301}', w.length === 1 && w[0].path === '/plan/legs' && body && JSON.stringify(body.pieces) === '[{"piece_id":4201},{"piece_id":4202},{"piece_id":4301}]', w.map((x) => x.raw));
-  ok(scn, 'target: new_rt OWNED 13 / 22 / 33, side KATHODOS', body && JSON.stringify(body.target) === JSON.stringify({ new_rt: { trip_type: 'OWNED', truck_id: 13, trailer_id: 22, driver_id: 33 }, side: 'KATHODOS' }), body && body.target);
-  const st = body ? body.stops : [];
-  const at = (loc) => st.find((s) => s.location_id === loc) || {};
-  ok(scn, 'stops: Veroia Mon 12/10 16:00–18:00 (the panel\'s), Aspropyrgos its own 09:00–10:00, the VS deliveries Tue 13/10 whole day, Athens its own',
-    at(1).planned_from === '2026-10-12T16:00:00+03:00' && at(1).planned_to === '2026-10-12T18:00:00+03:00' && at(3).planned_from === '2026-10-12T06:00:00+00:00'
-    && at(4).planned_from === '2026-10-13T00:00:00+03:00' && at(5).planned_to === '2026-10-13T23:59:00+03:00' && at(2).planned_from === '2026-10-13T05:00:00+00:00' && st.length === 5, st);
-  ok(scn, 'after the 200: the board read again, the new load empty', K.planOf(S, 'GET', '/plan/board').length >= 2 && !(await K.count(page, '#wn5-hub .wn5-hub-ck:checked')));
+// 7 · the rows: each VS piece sent to Veroia (for_split) is its own «ΠΡΟΣ ΑΝΑΘΕΣΗ» row with «⋯» → «Σπάσε…»
+async function veroia_rows({ browser, origin, ok, scn }) {
+  const { page, S } = await K.openApp(browser, origin, { board: hubBoard() });
+  const keys = await page.$$eval('#content .wn5-row[data-key^="wait:"]', (rs) => rs.map((r) => r.dataset.key)).catch(() => []);
+  ok(scn, 'every piece at Veroia is its own «ΠΡΟΣ ΑΝΑΘΕΣΗ» row (wait:4201 / 4202 / 4203), beside the national wait:4301',
+    ['wait:4201', 'wait:4202', 'wait:4203', 'wait:4301'].every((k) => keys.includes(k)), keys);
+  ok(scn, 'the row of a piece at Veroia: «ΠΡΟΣ ΑΝΑΘΕΣΗ» and «⋯»', (await K.count(page, `${hubRow(4201)} [data-act="assign"]`)) === 1 && (await K.count(page, `${hubRow(4201)} .wn5-wmore`)) === 1);
+  await openRowSplit(page, 4201);
+  ok(scn, '«⋯» → «Σπάσε…» opens the split window', (await K.count(page, '.wn5-dlg[data-wn5="split"]')) === 1);
+  ok(scn, 'nothing written', !saves(S).length, saves(S).map((x) => x.path));
+  ok(scn, 'no page errors', !S.pageErrors.length, S.pageErrors);
   await page.context().close();
 }
 
@@ -611,46 +555,10 @@ async function f54({ browser, origin, ok, scn }) {
   await page.context().close();
 }
 
-// 11 · 083 «Φορτηγό αργότερα» (owner 31/10): the load is made with no vehicle — new_rt {OWNED, later: true}, one POST;
-// «Με φορτηγό τώρα» gives the truck picked before back. NO-GO on #184 alone (no such choice).
-async function veroia_later({ browser, origin, ok, scn, shots }) {
-  const { page, S } = await K.openApp(browser, origin, { board: hubBoard(), plan: { 'POST /plan/legs': async () => OK('plan_put_pieces', { rt_id: 903 }) } });
-  await page.click('#wn5-hub [data-hub="open"]');
-  await page.click('#wn5-hub .wn5-hub-it[data-piece="4201"] .wn5-hub-ck');
-  await page.click('#wn5-hub .wn5-hub-it[data-piece="4202"] .wn5-hub-ck');
-  const has = await K.count(page, '#wn5-hub [data-act="nf-later"]');
-  ok(scn, '«Με φορτηγό τώρα | Φορτηγό αργότερα» under ΦΟΡΤΗΓΟ', has === 1);
-  if (!has) { await page.context().close(); return; }
-  await page.click('#wn5-hub .wn5-nf-pick');
-  await page.waitForSelector(DLG, { timeout: 4000 });
-  await pickIn(page, 'tk', '2106', 'TST-2106');
-  await page.click(`${DLG} [data-act="save"]`);
-  await page.waitForTimeout(150);
-  await page.click('#wn5-hub [data-act="nf-now"]');   // the option already chosen: nothing changes
-  ok(scn, 'a press on «Με φορτηγό τώρα» while it is chosen keeps the truck', /TST-2106/.test(await nfText(page)));
-  await page.click('#wn5-hub [data-act="nf-later"]');
-  let t = await nfText(page);
-  ok(scn, '«Φορτηγό αργότερα»: no truck line, «Δημιουργία φορτίου · 22π» on, no «Λείπει»', !/TST-2106/.test(t) && /Δημιουργία φορτίου · 22π$/.test(t)
-    && !(await page.isDisabled('#wn5-hub [data-act="nf-create"]')) && !/Λείπει/.test(t), t);
-  if (shots) await page.screenshot({ path: shots + '/veroia-later.png' });
-  await page.click('#wn5-hub [data-act="nf-now"]');
-  t = await nfText(page);
-  ok(scn, '«Με φορτηγό τώρα» brings TST-2106 back', /TST-2106/.test(t), t);
-  await page.click('#wn5-hub [data-act="nf-later"]');
-  await page.click('#wn5-hub [data-act="nf-create"]');
-  await page.waitForTimeout(600);
-  const w = saves(S);
-  const body = w[0] && w[0].body;
-  ok(scn, 'ONE POST /plan/legs: {pieces 4201, 4202, target {new_rt {OWNED, later: true}, side KATHODOS}} — no vehicle key at all',
-    w.length === 1 && JSON.stringify(body.pieces) === '[{"piece_id":4201},{"piece_id":4202}]' && JSON.stringify(body.target) === '{"new_rt":{"trip_type":"OWNED","later":true},"side":"KATHODOS"}', w.map((x) => x.raw));
-  ok(scn, 'stops: Veroia on the panel\'s day, whole day; the two deliveries on their day', !!body && body.stops.length === 3 && body.stops.every((s) => s.location_id && s.planned_from && s.planned_to), body && body.stops);
-  await page.context().close();
-}
-
 // 11 · third PR, group B (owner via coordinator 1/11). One Veroia default: an ΑΝΟΔΟΣ national to Veroia whose arrival
 // the order form wrote as «ως 23:59» (23:59 = 23:59, as it did until 1/11) opens «Ανάθεση» on «όλη η ημέρα», never the
-// hours «23:59–23:59» (plain c533d04e: the hours). B-27 (Figma audit 28/10): the Veroia board's «ΑΠΟΘΕΜΑ · n · π» with
-// stock in the data — verified here, its code is modules/wn5_veroia.js (pack 4), not changed.
+// hours «23:59–23:59» (plain c533d04e: the hours). B-27 (Figma audit 28/10) was the Veroia board's «ΑΠΟΘΕΜΑ · n · π»;
+// since the board was removed (owner 8/12/2026) stock is its own «ΠΡΟΣ ΑΝΑΘΕΣΗ» row, with no «⋯» (stock is not split).
 async function pr3b({ browser, origin, ok, scn }) {
   const b = hubBoard();
   b.waiting.push({ piece_id: 4401, shipment_id: 5501, kind: 'national', order_id: null, nat_order_id: 3401, order_stop_id: null, pallets: 6, leave_by: null,
@@ -667,58 +575,26 @@ async function pr3b({ browser, origin, ok, scn }) {
   ok(scn, 'one default · ΑΝΟΔΟΣ N-T401 → Veroia «ως 23:59»: «Άφιξη · Βέροια» opens on «όλη η ημέρα», no «23:59–23:59» — main: the hours 23:59|23:59',
     !!row && row.on === 'όλη η ημέρα' && !row.hm.length, row);
   await page.keyboard.press('Escape');
-  await page.click('#wn5-hub [data-hub="open"]').catch(() => {});
-  const gh = await page.evaluate(() => [...document.querySelectorAll('#wn5-hub .wn5-hub-l > .wn5-hub-gh')].map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
-  const st = await page.evaluate(() => { const h = [...document.querySelectorAll('#wn5-hub .wn5-hub-l > .wn5-hub-gh')].pop(); const n = h && h.nextElementSibling; return n ? n.dataset.piece || null : null; });
-  ok(scn, 'B-27 · stock in the data: the Veroia board shows «ΑΠΟΘΕΜΑ · 1 · 13π» after the day groups, with its row (verified, not changed)',
-    gh.length > 1 && gh[gh.length - 1] === 'ΑΠΟΘΕΜΑ · 1 · 13π' && st === '4204', { gh, st });
+  const stock = { assign: await K.count(page, `${hubRow(4204)} [data-act="assign"]`), more: await K.count(page, `${hubRow(4204)} .wn5-wmore`) };
+  ok(scn, 'stock in the data (VS-T203, 13π): its own «ΠΡΟΣ ΑΝΑΘΕΣΗ» row wait:4204, with no «⋯» (stock is not split)', stock.assign === 1 && stock.more === 0, stock);
   ok(scn, 'nothing written', !saves(S).length, saves(S).map((x) => x.path));
   ok(scn, 'no page errors', !S.pageErrors.length, S.pageErrors);
   await page.context().close();
 }
 
-// 12 · Π2 (owner 2/11) + owner 3/11: the Veroia board's «Νέο φορτίο» with a driver already on a trip the same day
-// (Driver Test 01 on TST-2104's RT-T101, Mon 16:00 → Tue 22:00; the new load runs Tue): said in amber beside
-// «Δημιουργία φορτίου» before the press, by name, day and places (no RT code, no hours, never Monday: the row's day is
-// not the trip's), and ONE POST carries target.accept_busy — the panel is the one that saves
-async function veroia_busy({ browser, origin, ok, scn }) {
-  const { page, S } = await K.openApp(browser, origin, { board: hubBoard(), plan: { 'POST /plan/legs': async () => OK('plan_put_pieces', { rt_id: 903 }) } });
-  await page.click('#wn5-hub [data-hub="open"]');
-  await page.click('#wn5-hub .wn5-hub-it[data-piece="4201"] .wn5-hub-ck');
-  await page.click('#wn5-hub .wn5-nf-pick');
-  await page.waitForSelector(DLG, { timeout: 4000 });
-  await pickIn(page, 'tk', '2106', 'TST-2106');
-  await pickIn(page, 'tl', '5104', 'TRL-5104');
-  await pickIn(page, 'dr', 'Test 01', 'Driver Test 01');
-  await page.click(`${DLG} [data-act="save"]`);
-  await page.waitForTimeout(200);
-  ok(scn, '«Επιλογή» wrote nothing', !saves(S).length, saves(S).map((x) => x.path));
-  const why = await page.evaluate(() => { const m = document.querySelector('#wn5-hub [data-nfwhy]'); return m ? { t: m.textContent, soft: m.classList.contains('wn5-soft'), color: getComputedStyle(m).color } : null; });
-  const T = 'Driver Test 01 είναι σε άλλο δρομολόγιο Τρί 13/10 · Athens → Βέροια.';
-  ok(scn, 'the panel says «' + T + '» in amber beside the save, no RT code, «Δημιουργία φορτίου» on',
-    !!why && why.t === T && why.soft && why.color === 'rgb(124, 45, 18)' && !jargon(why.t).length && !(await page.isDisabled('#wn5-hub [data-act="nf-create"]')), why);
-  await page.click('#wn5-hub [data-act="nf-create"]');
-  await page.waitForTimeout(600);
-  const w = saves(S);
-  ok(scn, 'ONE POST /plan/legs, target new_rt OWNED 13 / 22 / 31 + accept_busy: true (no refusal first)', w.length === 1 && w[0].path === '/plan/legs' && !!w[0].body
-    && JSON.stringify(w[0].body.target) === JSON.stringify({ new_rt: { trip_type: 'OWNED', truck_id: 13, trailer_id: 22, driver_id: 31 }, side: 'KATHODOS', accept_busy: true }), w.map((x) => x.raw));
-  ok(scn, 'no page errors', !S.pageErrors.length, S.pageErrors);
-  await page.context().close();
-}
-
-// 13 · the Veroia board bugs of the usability test (docs/national-v5/usability-test-2026-11-02.md §3, items 1–4):
-// «Σπάσε…» on the load's own day (not the panel's first), the day beside the hours, «κανένα φορτηγό» said; the list
-// keeps its place on a tick; the hour fields of «Νέο φορτίο» keep the focus and a press right after typing is not
-// eaten; «Λείπει» says a word once and marks the empty fields; a disabled «Δημιουργία φορτίου» does not look navy.
-// The week: hubBoard without the late VS-T202 (the panel's first day is then Mon 12/10, RT-T101's Veroia day) + a VS
-// ready Wed 14/10 (VS-T204) and RT-T103, which loads at Veroia on Wed 14/10 + 14 more VS rows (the list scrolls).
+// 13 · usability test 2/11 (docs/national-v5/usability-test-2026-11-02.md §3, item 1): «Σπάσε…» of a piece at Veroia
+// offers the trucks of the load's own day (never the earliest day of everything at Veroia), the day beside the hours,
+// and says when no truck loads at Veroia that day. Items 2–4 were the Veroia board's list and its «Νέο φορτίο», removed
+// with the board (owner 8/12/2026); the split is now opened from the piece's own «ΠΡΟΣ ΑΝΑΘΕΣΗ» row («⋯»).
+// The week: hubBoard without the late VS-T202 (the earliest Veroia day is then Mon 12/10, RT-T101's) + a VS ready
+// Wed 14/10 (VS-T204) and RT-T103, which loads at Veroia on Wed 14/10 + a VS ready Thu 15/10 (VS-T210), when none does.
 function fixBoard() {
   const b = hubBoard();
   b.hub = b.hub.filter((h) => h.piece_id !== 4203);
   b.hub.push(Object.assign({}, VS_BASE, { piece_id: 4204, shipment_id: 5304, order_id: 2204, reference: 'VS-T204', pallets: 20, nat_to_location_id: 4,
     nat_ready_day: '2026-10-14', nat_due_day: '2026-10-15', for_split: true }));
-  for (let i = 0; i < 14; i++) b.hub.push(Object.assign({}, VS_BASE, { piece_id: 4210 + i, shipment_id: 5310 + i, order_id: 2210 + i, reference: 'VS-T2' + (10 + i),
-    pallets: 2, nat_to_location_id: 2 + (i % 4), nat_ready_day: '2026-10-15', nat_due_day: '2026-10-16', for_split: true }));
+  b.hub.push(Object.assign({}, VS_BASE, { piece_id: 4210, shipment_id: 5310, order_id: 2210, reference: 'VS-T210',
+    pallets: 2, nat_to_location_id: 2, nat_ready_day: '2026-10-15', nat_due_day: '2026-10-16', for_split: true }));
   b.cycles.push({ rt_id: 103, code: 'RT-T103', trip_type: 'OWNED', truck_id: 13, truck: 'TST-2106', trailer_id: 22, trailer: 'TRL-5104', driver_id: 33, driver: 'Driver Test 03',
     partner_id: null, partner: null, partner_rate: null, start_at: '2026-10-14T16:00:00+03:00', end_at: '2026-10-15T09:00:00+03:00',
     date_start: '2026-10-14', date_end: '2026-10-15', ended: false,
@@ -728,13 +604,10 @@ function fixBoard() {
 }
 async function veroia_fixes({ browser, origin, ok, scn, shots }) {
   const { page, S } = await K.openApp(browser, origin, { board: fixBoard() });
-  await page.click('#wn5-hub [data-hub="open"]');
   const SP = '.wn5-dlg[data-wn5="split"]';
   const opts = () => page.$$eval(`${SP} select[data-part-target][data-i="0"] option`, (os) => os.map((o) => o.textContent)).catch(() => []);
-  // 1 · VS-T204 loads at Veroia Wed 14/10: RT-T103 of that day, its day beside its hours — never RT-T101 of Mon 12/10
-  await page.click('#wn5-hub .wn5-hub-it[data-piece="4204"] [data-hub="more"]');
-  await page.click('.wn5-hub-pop [data-v="split"]');
-  await page.waitForSelector(SP, { timeout: 3000 }).catch(() => {});
+  // VS-T204 loads at Veroia Wed 14/10: RT-T103 of that day, its day beside its hours — never RT-T101 of Mon 12/10
+  await openRowSplit(page, 4204);
   let o = await opts();
   ok(scn, '1 · «Σπάσε…» of a load of Wed 14/10 offers the truck of Wed 14/10 with its day «TST-2106 · Βέροια Τετ 14/10 16:00–18:00», not Mon\'s TST-2104',
     JSON.stringify(o) === JSON.stringify(['— διάλεξε —', 'μένει στη Βέροια', 'TST-2106 · Βέροια Τετ 14/10 16:00–18:00']), o);
@@ -742,66 +615,12 @@ async function veroia_fixes({ browser, origin, ok, scn, shots }) {
   await page.click(`${SP} [data-act="cancel"]`).catch(() => {});
   await page.waitForTimeout(150);
   // a load of Thu 15/10: no truck loads at Veroia that day → said, never an empty list
-  await page.click('#wn5-hub .wn5-hub-it[data-piece="4210"] [data-hub="more"]');
-  await page.click('.wn5-hub-pop [data-v="split"]');
-  await page.waitForSelector(SP, { timeout: 3000 }).catch(() => {});
+  await openRowSplit(page, 4210);
   o = await opts();
   const none = await page.$eval(`${SP} .wn5-split-none`, (e) => e.textContent).catch(() => null);
   ok(scn, '1 · a load of Thu 15/10, when no truck loads at Veroia: «Κανένα φορτηγό δεν φορτώνει στη Βέροια Πέμ 15/10», only «μένει στη Βέροια»',
     JSON.stringify(o) === JSON.stringify(['— διάλεξε —', 'μένει στη Βέροια']) && none === 'Κανένα φορτηγό δεν φορτώνει στη Βέροια Πέμ 15/10', { o, none });
   await page.click(`${SP} [data-act="cancel"]`).catch(() => {});
-  await page.waitForTimeout(150);
-  // 2 · a tick keeps the list where it was (16 rows: the list scrolls inside)
-  const sc = await page.evaluate(() => {
-    const l = document.querySelector('#wn5-hub .wn5-hub-l');
-    l.scrollTop = 300;
-    const before = l.scrollTop;
-    document.querySelector('#wn5-hub .wn5-hub-it[data-piece="4220"] .wn5-hub-ck').click();
-    const n = document.querySelector('#wn5-hub .wn5-hub-l');
-    return { before, after: n.scrollTop, ticked: !!document.querySelector('#wn5-hub .wn5-hub-it[data-piece="4220"] .wn5-hub-ck:checked'), max: n.scrollHeight - n.clientHeight };
-  });
-  ok(scn, '2 · a tick deep in the list keeps its place (scrollTop 300 → 300), the row ticked', sc.before === 300 && sc.after === 300 && sc.ticked, sc);
-  // 4 · a disabled «Δημιουργία φορτίου» is grey, never the navy of a button that works
-  const look = await page.evaluate(() => {
-    const b = document.querySelector('#wn5-hub [data-act="nf-create"]');
-    const probe = document.createElement('span'); probe.style.color = 'var(--wi4-ink)'; document.body.appendChild(probe);
-    const navy = getComputedStyle(probe).color; probe.remove();
-    return b ? { off: b.disabled, bg: getComputedStyle(b).backgroundColor, navy } : null;
-  });
-  ok(scn, '4 · a disabled «Δημιουργία φορτίου» is not navy', !!look && look.off && look.bg !== look.navy, look);
-  // pick a truck (the form writes nothing), then «ώρες…» with empty fields
-  await page.evaluate(() => document.querySelector('#wn5-hub .wn5-hub-it[data-piece="4220"] .wn5-hub-ck').click());   // untick 4220
-  await page.click('#wn5-hub .wn5-hub-it[data-piece="4201"] .wn5-hub-ck');
-  await page.click('#wn5-hub .wn5-nf-pick');
-  await page.waitForSelector(DLG, { timeout: 4000 });
-  await pickIn(page, 'tk', '2108', 'TST-2108');
-  await pickIn(page, 'tl', '5104', 'TRL-5104');
-  await pickIn(page, 'dr', 'Test 02', 'Driver Test 02');
-  await page.click(`${DLG} [data-act="save"]`);
-  await page.waitForTimeout(150);
-  await page.click('#wn5-hub .wn5-nf .wn5a-hrs');
-  const miss = await page.evaluate(() => ({ why: (document.querySelector('#wn5-hub [data-nfwhy]') || {}).textContent,
-    bad: [...document.querySelectorAll('#wn5-hub [data-nfhm]')].map((i) => i.classList.contains('bad')) }));
-  ok(scn, '3 · «Λείπει: παράθυρο Βέροιας» once, both empty hour fields marked', miss.why === 'Λείπει: παράθυρο Βέροιας' && JSON.stringify(miss.bad) === '[true,true]', miss);
-  // 2 · the hour fields keep the focus: type, Tab, type — never a redraw under the caret
-  await page.focus('#wn5-hub [data-nfhm="from"]');
-  await page.keyboard.type('1600');
-  await page.keyboard.press('Tab');
-  const foc = await page.evaluate(() => { const a = document.activeElement; return a && a.dataset ? a.dataset.nfhm || a.tagName : null; });
-  await page.keyboard.type('1800');
-  const vals = await page.evaluate(() => [...document.querySelectorAll('#wn5-hub [data-nfhm]')].map((i) => i.value + (i.classList.contains('bad') ? '!' : '')));
-  ok(scn, '2 · «ώρες»: 1600, Tab, 1800 typed without a click → the focus moves to «έως», both values kept, «από» normalised and unmarked',
-    foc === 'to' && JSON.stringify(vals) === JSON.stringify(['16:00', '1800']), { foc, vals });
-  // a press on «Αλλαγή ▾» right after typing (no Tab) is not eaten: the assignment form opens
-  await page.click('#wn5-hub .wn5-nf-ch');
-  const opened = await page.waitForSelector(DLG, { timeout: 2000 }).then(() => true, () => false);
-  ok(scn, '2 · a press on «Αλλαγή ▾» right after typing «έως» opens the form (the press is not eaten)', opened);
-  if (opened) await page.click(`${DLG} [data-act="save"]`).catch(() => {});
-  await page.waitForTimeout(150);
-  const fin = await page.evaluate(() => ({ why: (document.querySelector('#wn5-hub [data-nfwhy]') || {}).textContent,
-    off: (document.querySelector('#wn5-hub [data-act="nf-create"]') || {}).disabled, vals: [...document.querySelectorAll('#wn5-hub [data-nfhm]')].map((i) => i.value) }));
-  ok(scn, '2 · the window 16:00–18:00 stays and «Δημιουργία φορτίου» is on', JSON.stringify(fin.vals) === '["16:00","18:00"]' && fin.off === false, fin);
-  if (shots) await page.screenshot({ path: shots + '/fix-new-load.png' });
   ok(scn, 'nothing written', !saves(S).length, saves(S).map((x) => x.path));
   ok(scn, 'no page errors', !S.pageErrors.length, S.pageErrors);
   await page.context().close();
@@ -859,7 +678,7 @@ async function busy3({ browser, origin, ok, scn }) {
 
 // 16 · owner 3/11 (bigger forms): at a laptop height (1440×900, 1280×800) the form opens whole — inside the window,
 // nothing scrolls inside it — with its longest content: a VS of two deliveries (three day rows) and a same-day trailer
-// line beside the save; the Veroia board's «Νέο φορτίο» picks its truck in the same form. --shots: the screenshots.
+// line beside the save. --shots: the screenshots.
 async function fit({ browser, origin, ok, scn, shots }) {
   for (const vp of K.FIT_VIEWPORTS) {
     const tag = vp.width + 'x' + vp.height;
@@ -886,46 +705,22 @@ async function fit({ browser, origin, ok, scn, shots }) {
       ok(scn, tag + ' «Ανάθεση» with a partner after 115 (plates · driver · fee row): nothing scrolls in it', K.fits(f) && (await K.count(page, `${DLG} [data-ppl]`)) === 1, f);
       await page.context().close();
     }
-    {
-      const { page } = await K.openApp(browser, origin, { board: hubBoard(), viewport: vp });
-      await page.click('#wn5-hub [data-hub="open"]');
-      await page.click('#wn5-hub .wn5-hub-it[data-piece="4201"] .wn5-hub-ck');
-      await page.click('#wn5-hub .wn5-hub-it[data-piece="4202"] .wn5-hub-ck');
-      await page.click('#wn5-hub .wn5-nf-pick');
-      await page.waitForSelector(DLG, { timeout: 4000 });
-      await pickIn(page, 'tk', '2106', 'TST-2106');
-      await pickIn(page, 'tl', '5104', 'TRL-5104');
-      await pickIn(page, 'dr', 'Test 01', 'Driver Test 01');
-      await page.waitForTimeout(150);
-      const f = await K.fitOf(page, DLG);
-      ok(scn, tag + ' «Νέο φορτίο» → the truck form: inside the window, nothing scrolls in it', K.fits(f), f);
-      if (shots) await page.screenshot({ path: shots + '/veroia-pick-' + tag + '.png' });
-      await page.click(`${DLG} [data-act="save"]`);
-      await page.waitForTimeout(200);
-      if (shots) await page.screenshot({ path: shots + '/veroia-panel-' + tag + '.png' });
-      await page.context().close();
-    }
   }
 }
 
 // Sotiris report 8/11, item 1: a VS piece left at Veroia past its delivery day (4203: due Mon 12/10, overdue) goes on a
 // new load of today Tue 13/10. Before: its delivery was sent on 12/10, before the Veroia pickup of 13/10, and the base
-// refused it (093 stop_order). Now its delivery goes on the pickup day; the international is not touched.
+// refused it (093 stop_order). Now its delivery goes on the pickup day; the international is not touched. Since 8/12
+// (the Veroia board removed) the piece is its own «ΠΡΟΣ ΑΝΑΘΕΣΗ» row, and the form's save is the one write.
 async function sotiris_late({ browser, origin, ok, scn }) {
-  const { page, S } = await K.openApp(browser, origin, { board: hubBoard(), plan: { 'POST /plan/legs': async () => OK('plan_put_pieces', { rt_id: 903 }) } });
-  await page.click('#wn5-hub [data-hub="open"]');
-  await page.click('#wn5-hub .wn5-hub-it[data-piece="4203"] .wn5-hub-ck');
-  ok(scn, 'the Veroia day is today Tue 13/10 (a late row leaves today at the earliest)', (await page.evaluate(() => document.querySelector('#wn5-hub .wn5-nf-day').value)) === '2026-10-13');
-  await page.click('#wn5-hub .wn5-nf-pick');
-  await page.waitForSelector(DLG, { timeout: 4000 });
+  const { page, S } = await K.openApp(browser, origin, { board: hubBoard(), plan: { 'POST /plan/legs': async () => OK('plan_put_group', { rt_id: 903 }) } });
+  await openWaiting(page, 4203);
   await pickIn(page, 'tk', '2106', 'TST-2106');
   await pickIn(page, 'tl', '5104', 'TRL-5104');
   await pickIn(page, 'dr', 'Test 03', 'Driver Test 03');
   const f0 = await dlgText(page);
   ok(scn, 'the form (header and delivery row) says the day it sends: Τρί 13/10, never the passed Δευ 12/10', /Παράδοση · [^·]+ · Τρί 13\/10/.test(f0) && !/Δευ 12\/10/.test(f0), f0);
   await page.click(`${DLG} [data-act="save"]`);
-  await page.waitForTimeout(150);
-  await page.click('#wn5-hub [data-act="nf-create"]');
   await page.waitForTimeout(600);
   const w = saves(S);
   const st = (w[0] && w[0].body && w[0].body.stops) || [];
@@ -990,14 +785,12 @@ async function sotiris_esc({ browser, origin, ok, scn }) {
   await page.context().close();
 }
 
-// screenshot 8/11 (item 6 on the Veroia board): TST-2104 is back at Veroia Tue 22:00, so a new load of Tue starts there —
-// the form's «Φόρτωση · Βέροια» row says «από 22:00» (what req sends), never «όλη η ημέρα»
+// screenshot 8/11 (item 6, then on the Veroia board; since 8/12 the piece's own «ΠΡΟΣ ΑΝΑΘΕΣΗ» row): TST-2104 is back
+// at Veroia Tue 22:00, so a new load of Tue starts there — the form's «Φόρτωση · Βέροια» row says «από 22:00» (what req
+// sends), never «όλη η ημέρα»
 async function sotiris_hub_after({ browser, origin, ok, scn }) {
   const { page } = await K.openApp(browser, origin, { board: hubBoard() });
-  await page.click('#wn5-hub [data-hub="open"]');
-  await page.click('#wn5-hub .wn5-hub-it[data-piece="4203"] .wn5-hub-ck');
-  await page.click('#wn5-hub .wn5-nf-pick');
-  await page.waitForSelector(DLG, { timeout: 4000 });
+  await openWaiting(page, 4203);
   await pickIn(page, 'tk', '2104', 'TST-2104');
   const t = await dlgText(page);
   ok(scn, 'the Veroia row of a new load after the 22:00 return reads «από 22:00»', /Φόρτωση · Βέροια · Τρί 13\/10 ?από 22:00/.test(t) && /ελεύθερο από 22:00/.test(t), t);
@@ -1268,7 +1061,7 @@ async function new_driver({ browser, origin, ok, scn, shots }) {
   await r3.page.context().close();
 }
 
-K.run({ scenarios: { own_new, new_driver, own_join, only_hours, partner, accept_busy, vehicle, board_join, rate2, handover, veroia_list, veroia_new, f61, f54, veroia_later, pr3b, veroia_busy, veroia_fixes, busy3, fit, sotiris_late, sotiris_warn, sotiris_esc, sotiris_hub_after, rt_expect, partner_text, partner_text_board, partner_text_papers }, globals: ['WN5', 'WN5Act', 'WN5Assign', 'WN5Hand'],
+K.run({ scenarios: { own_new, new_driver, own_join, only_hours, partner, accept_busy, vehicle, board_join, rate2, handover, veroia_rows, f61, f54, pr3b, veroia_fixes, busy3, fit, sotiris_late, sotiris_warn, sotiris_esc, sotiris_hub_after, rt_expect, partner_text, partner_text_board, partner_text_papers }, globals: ['WN5', 'WN5Act', 'WN5Assign', 'WN5Hand'],
   // new_driver's scripted 403: _atRetry logs the refusal once (the app's own record of it, core/api.js)
   designedConsole: [/^\[TMS ERROR\] _atRetry 403: Error: Δεν έχετε δικαίωμα για αυτή την ενέργεια — Forbidden/],
-  go: 'the assignment form (own new / join / only / hours / F39 / partner / vehicle / F51-F61 / F54 / F56 / 089 two fees), ✈ «Αλλαγή οχήματος…» and the Veroia board v2 «Νέο φορτίο» hold' });
+  go: 'the assignment form (own new / join / only / hours / F39 / partner / vehicle / F51-F61 / F54 / F56 / 089 two fees), ✈ «Αλλαγή οχήματος…» and the pieces at Veroia as «ΠΡΟΣ ΑΝΑΘΕΣΗ» rows hold' });
