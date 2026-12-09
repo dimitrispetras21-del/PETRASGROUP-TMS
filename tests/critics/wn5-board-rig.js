@@ -2408,12 +2408,13 @@ SCN['twoday'] = async (browser, origin) => {
         : [...(el.classList.contains('wi4-pt-nd') ? ['D:' + txt(el.querySelector('.wi4-pt-dd'))] : []), 'P' + (txt(el.querySelector('.wi4-pt-n')) || '')]),
       all: document.querySelectorAll('#content .wn5 .wi4-pt-nd').length,
       inline: [...document.querySelectorAll('#content .wn5 .wi4-pt-nd, #content .wn5 .wi4-pt-dd, #content .wn5 .wi4-more-d')].filter((el) => el.getAttribute('style')).length,
-      over: [...document.querySelectorAll('#content .wn5 .wn5-pts')].filter((el) => el.scrollWidth > el.clientWidth + 1).length };
+      over: [...document.querySelectorAll('#content .wn5 .wn5-pts')].filter((el) => el.scrollWidth > el.clientWidth + 1).length, w: kto.clientWidth };
   });
   const wide = await openBoard(browser, origin, { board: board() });
   const a = await read(wide.page);
   ok(scn, '1920: head «Σάβ 10/10 → Δευ 12/10» (the FIRST delivery day)', !!a && /^Σάβ 10\/10\s*→ Δευ 12\/10$/.test(a.head), a && a.head);
-  ok(scn, '1920: P1, then «Τρί 13/10» on P2, then «+1 Τρί»', !!a && JSON.stringify(a.seq) === JSON.stringify(['P1', 'D:Τρί 13/10', 'P2', 'M:+1Τρί']), a && a.seq);
+  // owner 8/12 «όσα χωράνε, όπως Διεθνών» (WI4.points): at 1920 all three fit.
+  ok(scn, '1920: P1, then «Τρί 13/10» on P2, then P3 (all fit)', !!a && JSON.stringify(a.seq) === JSON.stringify(['P1', 'D:Τρί 13/10', 'P2', 'P3']), a && a.seq);
   ok(scn, 'one divider on the board; no inline style; no points cell overflows', !!a && a.all === 1 && a.inline === 0 && a.over === 0, a);
   ok(scn, 'nothing sent to /plan/* but the reads', wide.S.plan.every((x) => x.m === 'GET'), wide.S.plan.map((x) => x.m + ' ' + x.path));
   if (OUT) { const el = await wide.page.$('#content .wn5 .wn5-row[data-key="rt:101"]'); await el.scrollIntoViewIfNeeded(); await el.screenshot({ path: path.join(OUT, 'twoday-rt101-1920.png') }); }
@@ -2421,7 +2422,11 @@ SCN['twoday'] = async (browser, origin) => {
   await wide.page.context().close();
   const narrow = await openBoard(browser, origin, { board: board(), viewport: { width: 1440, height: 900 } });
   const n = await read(narrow.page);
-  ok(scn, '1440: one point, the «+2» names «Τρί»', !!n && JSON.stringify(n.seq) === JSON.stringify(['P1', 'M:+2Τρί']), n && n.seq);
+  // The count follows the cell's width NOW (WI4.points: three need 3 × 56 + 2 × 8 = 184px): a count measured at another
+  // width and never measured again fails here. At 1440 the cell is ~178px: two and «+1 Τρί».
+  const want3 = !!n && n.w >= 184;
+  ok(scn, '1440: the count fits the cell as it is (≥184px three, else two and «+1 Τρί»), no cell overflows',
+    !!n && JSON.stringify(n.seq) === JSON.stringify(want3 ? ['P1', 'D:Τρί 13/10', 'P2', 'P3'] : ['P1', 'D:Τρί 13/10', 'P2', 'M:+1Τρί']) && n.over === 0, n && { seq: n.seq, w: n.w, over: n.over });
   if (OUT) { const el = await narrow.page.$('#content .wn5 .wn5-row[data-key="rt:101"]'); await el.scrollIntoViewIfNeeded(); await el.screenshot({ path: path.join(OUT, 'twoday-rt101-1440.png') }); }
   pe.push(...narrow.S.pageErrors);
   await narrow.page.context().close();

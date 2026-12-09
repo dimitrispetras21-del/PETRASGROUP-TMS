@@ -38,6 +38,8 @@ const MONTH_SHORT = Object.freeze(['Ιαν', 'Φεβ', 'Μαρ', 'Απρ', 'Μα
 // the sidebar) a point column is ~240px: two stops side by side wrapped every name and doubled the row height, so it
 // shows ONE whole stop + «+N» (fidelity T5 r1). Decided at paint (the same query as the wn5 CSS block); a resize
 // across 1600 repaints once (_install), so a hidden stop never hides behind a CSS rule the rigs cannot see.
+// Since 8/12/2026 the delivery cells and the ΑΝΟΔΟΣ loadings fit by their measured width instead (_ptsHTML col,
+// owner «όσα χωράνε, όπως Διεθνών»); this query still counts the ΦΟΡΤΩΣΗ of the ΚΑΘΟΔΟΣ and the ΕΠΟΜΕΝΑ cards.
 const NARROW_MQ = '(max-width:1600px)';
 function _visPts() {
   try { return typeof window.matchMedia === 'function' && window.matchMedia(NARROW_MQ).matches ? 1 : 2; } catch (_) { return 2; }
@@ -554,6 +556,7 @@ function _paint() {
   // the page opened again (from another page, or back from the old board) is a week opening too (3a)
   if (!content.querySelector(':scope > .wn5')) _toToday = true;
   const anchor = _toToday || _focusAfter ? null : _anchorTake(content);
+  _ptsAt.clear();
   content.innerHTML = _rootHTML();
   // the one listener of the board's actions lives on this root and dies with it at the next paint
   if (typeof WN5Act !== 'undefined') WN5Act.bind(document.querySelector('#content > .wn5'));
@@ -566,6 +569,7 @@ function _paint() {
   _applySearch(false);
   _fitUpd();
   _fitAfterFonts();
+  _layoutPts();
   _place(content, anchor);
   _rdFill();   // an open «Διαδρομή» follows the board just painted
 }
@@ -639,7 +643,8 @@ function _fitUpd() {
 // Greek text appears) swap in later and widen the bar's words without changing #content's size, so the
 // ResizeObserver never fires and the range got the ellipsis while «Ενημερώθηκε» stayed. Measured again when they land.
 function _fitAfterFonts() {
-  try { if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { if (active()) _fitUpd(); }); } catch (_) {}
+  // the webfonts move the columns: the points measure again (_layoutPts)
+  try { if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { if (active()) { _fitUpd(); _layoutPts(); } }); } catch (_) {}
 }
 function _today() { return typeof localToday === 'function' ? localToday() : ''; }
 // The day words come from ONE place (core/wi4-logic.js dayLabel): «Τρί 13/10» / «Τρί».
@@ -992,7 +997,7 @@ function _dayRowsHTML(d, m, no) {
     + html(rest)
     + (loc.length ? `<div class="wn5-dgrp wn5-dgrp-loc" data-grp="local"><div class="wn5-dgrp-h">Τοπικές παραλαβές · ${loc.length}</div>${html(loc)}</div>` : '');
 }
-function _oldTog(open) { _oldOpen = !!open; }
+function _oldTog(open) { _oldOpen = !!open; if (open) _layoutPts(); }   // its rows had no width while folded
 // Days are folded only by the user's click (owner 12/10), and stay as the user left them until the week changes.
 function _dayTog(date) {
   if (!DAY_RE.test(String(date || ''))) return;
@@ -1001,6 +1006,7 @@ function _dayTog(date) {
   if (_closedDays.has(date)) _closedDays.delete(date); else _closedDays.add(date);
   const closed = _closedDays.has(date);
   sec.classList.toggle('closed', closed);
+  if (!closed) _layoutPts();   // its rows had no width while folded
   const h = sec.querySelector('.wn5-dayh');
   if (h) h.setAttribute('aria-expanded', String(!closed));
 }
@@ -1145,7 +1151,7 @@ function _kathHTML(r, m, ok) {
   const refInFl = !!(s.veroia && !WN5L.winText(s.veroia.from, s.veroia.to, s.veroia.allDay));
   return `<div class="wn5-kd">${lateK ? `<span class="wi4-dc red" title="αργό">${_esc(_dl(s.day))}</span>` : _chipHTML(r, 'KATHODOS', `wi4-dc ${_chipCls(s.day, m.today)}${hd}`, _dl(s.day))}${toDay}${refInFl ? '' : vsRef}</div>`
     + `<div class="wn5-fl"${_legAttr(r, 'KATHODOS')}>${_flHTML(s, ok, hd, refInFl ? vsRef : '', r.bare ? Infinity : null)}</div>`
-    + `<div class="wn5-kto${_hx(r, s, null)}"${_legAttr(r, 'KATHODOS')}>${_hxHTML(r, s, null)}${_ptsHTML(s.to, ok, null, false, r.bare ? Infinity : null, s.toDay)}</div>`
+    + `<div class="wn5-kto${_hx(r, s, null)}"${_legAttr(r, 'KATHODOS')}>${_hxHTML(r, s, null)}${_ptsHTML(s.to, ok, null, false, r.bare ? Infinity : null, s.toDay, 'kto')}</div>`
     + `<div class="wn5-kpal"${_legAttr(r, 'KATHODOS')}>${_palHTML(s)}${_plusHTML(r, 'KATHODOS')}${_prtHTML(r, 'KATHODOS')}</div>`;
 }
 function _anodHTML(r, m, ok) {
@@ -1196,10 +1202,11 @@ function _anodHTML(r, m, ok) {
     ? `<span class="wn5-add"><span class="wi4-dc ${ddLate ? 'red' : _chipCls(s.toDay, m.today)}${ddLate ? '' : _dc(ok && ddDim)}" title="${ddLate ? 'Ημέρα παράδοσης · αργό' : 'Ημέρα παράδοσης'}">${_esc(_dl(s.toDay))}</span></span>`
     : '';
   return `<div class="wn5-ad">${_prtHTML(r, 'ANODOS')}${lateA ? `<span class="wi4-dc red" title="αργό">${_esc(_dl(s.day))}</span>` : _chipHTML(r, 'ANODOS', `wi4-dc ${_chipCls(s.day, m.today)}${hd}`, _dl(s.day))}</div>`
-    // ΑΝΟΔΟΣ: one point whole, the rest «+N» (owner 1/11): two points shared 55% / 45% of the side and both were cut
-    // («EFTHIMIOS PAN. – KORI…», «13π · +…»); the «+N» names them all in its title, a late one never folded first
-    + `<div class="wn5-afl"${_legAttr(r, 'ANODOS')}>${_ptsHTML(s.from, ok, null, false, r.bare ? Infinity : 1, s.day)}</div>`
-    + `<div class="wn5-ato${_hx(r, s, r.end)}"${_legAttr(r, 'ANODOS')}>${_hxHTML(r, s, r.end)}${dd}${_ptsHTML(s.to, ok, null, false, r.bare ? Infinity : 1, s.toDay || s.day)}${end}</div>`
+    // ΑΝΟΔΟΣ: as many numbered points as fit, as the Weekly International (owner 8/12/2026, «όσα χωράνε, όπως
+    // Διεθνών»; until then one point whole and «+N», owner 1/11). The «+N» names the rest in its title, a late one never
+    // folded first.
+    + `<div class="wn5-afl"${_legAttr(r, 'ANODOS')}>${_ptsHTML(s.from, ok, null, false, r.bare ? Infinity : null, s.day, 'afl')}</div>`
+    + `<div class="wn5-ato${_hx(r, s, r.end)}"${_legAttr(r, 'ANODOS')}>${_hxHTML(r, s, r.end)}${dd}${_ptsHTML(s.to, ok, null, false, r.bare ? Infinity : null, s.toDay || s.day, 'ato')}${end}</div>`
     + `<div class="wn5-apal"${_legAttr(r, 'ANODOS')}>${_palHTML(s)}${_plusHTML(r, 'ANODOS')}</div>`;
 }
 // ΦΟΡΤΩΣΗ of ΚΑΘΟΔΟΣ: «Βέροια» and its window stay together (owner 25/10); a loading the cycle makes BEFORE Veroia
@@ -1222,11 +1229,44 @@ function _flHTML(s, ok, hd, vsRef, max) {
 // FIRST delivery day; every other cell: the side's day). A shown point of another day than the one before it gets the
 // divider «Τετ 4/11» (WI4.dayBreaks, the Weekly International's own rule), over the SHOWN order: a break that fell on
 // a folded point still lands on the next shown one. A folded point of another day than day0 is named on the «+N».
-function _ptsHTML(pts, ok, start, inl, max, day0) {
+// col ('kto' | 'afl' | 'ato'): the cell shows as many points as fit its width, by the Weekly International's own rule
+// (WI4.points: ≤4 all when they fit at 56px each, else as many as fit beside a «+N»; owner 8/12/2026, «όσα χωράνε,
+// όπως Διεθνών»). The width is measured after the paint (_layoutPts), per cell, and only a cell whose count changes is
+// drawn again; until a cell was measured the last width of its column is used, never a guess that flashes.
+function _ptsHTML(pts, ok, start, inl, max, day0, col) {
   if (!pts.length) return '';
+  const fit = !!col && max == null;
+  const vis = max === Infinity ? pts.length : fit ? _fitN(pts.length, _ptW[col]) : max != null ? Math.min(max, _visPts()) : _visPts();
+  const k = fit ? 'n' + (++_ptsSeq) : null;
+  if (k) _ptsAt.set(k, { pts, ok, start, inl, day0, col });
+  return `<span class="wi4-pts wn5-pts"${k ? ` data-pk="${k}" data-vis="${vis}"` : ''}>${_ptsInner(pts, ok, start, inl, vis, day0)}</span>`;
+}
+const _ptsAt = new Map();   // the fitted cells of the last paint: data-pk → what _ptsInner needs to draw them again
+let _ptsSeq = 0;
+const _ptW = {};            // the last measured width of each fitted column
+function _fitN(n, w) {
+  // not measured yet: the count before 8/12 (one or two by the 1600 query), so the first paint does not flash all
+  if (!(w > 0) || typeof WI4 === 'undefined' || typeof WI4.points !== 'function') return Math.min(n, _visPts());
+  return WI4.points(Array.from({ length: n }, () => ({})), w).shown.length;
+}
+// Reads every fitted cell's width first, then draws again only the cells whose count changed (one layout pass).
+function _layoutPts() {
+  try {
+    const els = [...document.querySelectorAll('#content .wn5 .wn5-pts[data-pk]')];
+    const ws = els.map((el) => el.clientWidth);
+    els.forEach((el, i) => {
+      const d = _ptsAt.get(el.dataset.pk);
+      if (!d || !ws[i]) return;   // a folded day: measured when it opens (_dayTog / _oldTog)
+      _ptW[d.col] = ws[i];
+      const v = _fitN(d.pts.length, ws[i]);
+      if (String(v) === el.dataset.vis) return;
+      el.dataset.vis = String(v);
+      el.innerHTML = _ptsInner(d.pts, d.ok, d.start, d.inl, v, d.day0);
+    });
+  } catch (e) { try { console.warn('[weekly natl v5] points layout:', e); } catch (_) {} }
+}
+function _ptsInner(pts, ok, start, inl, vis, day0) {
   const num = start == null ? (p) => (pts.length === 1 ? null : p.n) : (p, i) => start + i;
-  // max Infinity: every point (a line without a vehicle names each place, wave 2c; weekly-notes §1: «+1» hid the second)
-  const vis = max === Infinity ? pts.length : max != null ? Math.min(max, _visPts()) : _visPts();
   // «Ποτέ σβηστό ό,τι θέλει δουλειά» (rule 2036:7735): a late stop is never folded into «+N» while a slot holds an
   // on-time one — at ≤1600 (one slot) RT-T104's late 2nd stop would otherwise vanish into a grey «+1». The late ones
   // take the slots first; the shown and the folded keep the base's order and their own numbers.
@@ -1248,7 +1288,7 @@ function _ptsHTML(pts, ok, start, inl, max, day0) {
     : '';
   const sh = idx.filter((i) => shown.has(i));
   const brk = typeof WI4 !== 'undefined' && WI4.dayBreaks ? WI4.dayBreaks(sh.map((i) => (pts[i].hub ? '' : pts[i].day)), day0) : [];
-  return `<span class="wi4-pts wn5-pts">${sh.map((i, j) => _ptHTML(pts[i], num(pts[i], i), ok, inl, brk[j])).join('')}${more}</span>`;
+  return `${sh.map((i, j) => _ptHTML(pts[i], num(pts[i], i), ok, inl, brk[j])).join('')}${more}`;
 }
 // Who, then where (Figma H1 «Omega Market · Rentis»): the client in bold, the place in grey. Two runs that break
 // between them, the «·» staying on the first line («ΠΕΛΑΤΗΣ Δ ·» / «Aspropyrgos»), never inside a name that fits. A waiting load's point
@@ -1790,7 +1830,9 @@ function _install() {
     new MutationObserver(() => { if (!content.querySelector('.wn5')) _cleanup(); }).observe(content, { childList: true });
   }
   // The window or the sidebar changed #content's width: «Ενημερώθηκε» is measured again (_fitUpd).
-  if (content && typeof ResizeObserver === 'function') new ResizeObserver(() => { if (active()) _fitUpd(); }).observe(content);
+  // The points of each cell follow its width too (_layoutPts): the window, the sidebar, or the table shown again after
+  // a search with no match all change #content's size.
+  if (content && typeof ResizeObserver === 'function') new ResizeObserver(() => { if (active()) { _fitUpd(); if (content.querySelector('.wn5')) _layoutPts(); } }).observe(content);
   // ...and when a web font lands after the paint (the swap widens the words, not #content: _fitAfterFonts).
   try { if (document.fonts && typeof document.fonts.addEventListener === 'function') document.fonts.addEventListener('loadingdone', () => { if (active() && document.querySelector('#content .wn5')) _fitUpd(); }); } catch (_) {}
   // A click outside the open ✈ menu closes it (capture: before any other handler acts on the click).
