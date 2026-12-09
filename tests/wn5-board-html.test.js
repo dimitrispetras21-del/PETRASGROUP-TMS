@@ -176,11 +176,14 @@ test('day divider: Mon, Mon, Tue — no divider on the shown two, the «+1» nam
   const kto2 = cell(rowOf(c.WN5._html(m2), 'rt:101'), 'wn5-kto');
   assert.ok(kto2.includes('<span class="wi4-pt-dd">Δευ 12/10</span>'), kto2);
 });
-test('day divider: an ΑΝΟΔΟΣ cell (one point) names a folded loading of another day on its «+1»', () => {
+test('day divider: an ΑΝΟΔΟΣ cell shows both loadings (owner 8/12, as many as fit) and divides the one of another day', () => {
   const c = load();
-  // RT-T101 ΑΝΟΔΟΣ: Aspropyrgos and Rentis on Mon 12/10; Rentis moved to Tue
+  // RT-T101 ΑΝΟΔΟΣ: Aspropyrgos and Rentis on Mon 12/10; Rentis moved to Tue. Until 8/12 the ΑΝΟΔΟΣ showed one point and
+  // named Tuesday on its «+1»; now both stand numbered (not measured in the test: the two of the 1600 query) and
+  // Tuesday is the divider on the second
   const afl = cell(rowOf(c.WN5._html(c.WN5L.model(daysMoved([1006], '2026-10-13'), { today: '2026-10-13' })), 'rt:101'), 'wn5-afl');
-  assert.ok(/<b>\+1<\/b><span class="wi4-more-d">Τρί<\/span>/.test(afl) && !/wi4-pt-nd/.test(afl), afl);
+  assert.ok(/wi4-pt-nd/.test(afl) && /<span class="wi4-pt-dd">Τρί 13\/10<\/span>/.test(afl) && !/wi4-more/.test(afl), afl);
+  assert.ok(/<span class="wi4-pt-n">1<\/span>/.test(afl) && /<span class="wi4-pt-n">2<\/span>/.test(afl), afl);
   const afl0 = cell(rowOf(c.WN5._html(c.WN5L.model(FIX, { today: '2026-10-13' })), 'rt:101'), 'wn5-afl');
   assert.ok(!/wi4-more-d/.test(afl0), afl0);
 });
