@@ -1186,7 +1186,11 @@ function _asgHTML(row, rs) {
     cls = 'un'; inner = 'ΠΡΟΣ ΑΝΑΘΕΣΗ'; title = (isImp ? 'Εισαγωγή χωρίς όχημα' : 'Προς ανάθεση') + ' — κλικ για ανάθεση';
     if (rs.NO_TRUCK) r = ' data-r="NO_TRUCK"';
   }
-  const box = `<button type="button" class="wi4-box ${cls}"${r} title="${_esc(title)}"${open ? ` onclick="event.stopPropagation();${open}"` : ''}>${inner}</button>`;
+  // Drag the box onto another load's box (owner 8/12): an assigned box of a role that plans; WI_INTERNAL.asgDrop
+  // decides exchange or move. Order ids, never row ids: a repaint renumbers the rows (as the other drags, §a.4).
+  const dragOk = row.saved && oid && typeof can === 'function' && can('planning') === 'full';
+  const dragA = dragOk ? ` draggable="true" data-asg-src="${_esc(oid)}"` : '';
+  const box = `<button type="button" class="wi4-box ${cls}"${r}${dragA} title="${_esc(title + (dragOk ? ' · σύρε σε άλλο φορτίο: ανταλλαγή ανάθεσης' : ''))}"${open ? ` onclick="event.stopPropagation();${open}"` : ''}>${inner}</button>`;
   // Copy the plates in one click (walkthrough 13/10 item 16, C5): on row hover,
   // over the box's right end, so no width on the board moves. Every role, as it
   // writes nothing; the per-load menu has the same action for the keyboard.
@@ -1224,7 +1228,7 @@ function _asgHTML(row, rs) {
   // packet when that import travels in an import group.
   const prtR = isImp ? impPrint(group ? row : null, oid)
     : (row.importId ? impPrint(typeof I.impGroupRowOf === 'function' ? I.impGroupRowOf(row.importId) : null, row.importId) : '');
-  return `<div class="wi4-asg">${prtL}${box}${cpy}${prtR}</div>`;
+  return `<div class="wi4-asg"${oid ? ` data-asg-dst="${_esc(oid)}"` : ''}>${prtL}${box}${cpy}${prtR}</div>`;
 }
 // why = every reason of the row in one line (_whyOf): the rail is a colour
 // and a shape, the title of the number beside it says what they mean.
@@ -2156,6 +2160,7 @@ function _paint() {
     `<div id="wi-rows">${rowsHTML}</div></div>` +
     '<div id="wi-ctx"></div><div id="wi-popover"></div><div id="wi-panel" class="wi-panel"></div>';
   window._wiDragging = null;   // as _wiPaint: a repaint ends any drag
+  window._wiAsgDragging = null;
   document.body.classList.add('wi4-on');
   _topMount();
   _install();
@@ -2290,9 +2295,46 @@ function _install() {
   };
   document.addEventListener('dragend', clear, true);
   document.addEventListener('drop', clear, true);
-  // Edge auto-scroll while an import is dragged.
+  // The assignment box dragged onto another load (owner 8/12, WI_INTERNAL.asgDrop). Its own data type, so a dragged
+  // import, point or file is never read as an assignment, and an assignment never reaches their drops.
+  const ASG = 'application/x-wi4-asg';
+  const asgTarget = (ev) => {
+    const t = ev.target && ev.target.closest ? ev.target.closest('#content .wi4 [data-asg-dst]') : null;
+    return t && window._wiAsgDragging && t.dataset.asgDst !== window._wiAsgDragging ? t : null;
+  };
+  document.addEventListener('dragstart', (ev) => {
+    const b = _live() && ev.target && ev.target.closest ? ev.target.closest('#content .wi4 [data-asg-src]') : null;
+    if (!b) return;
+    ev.stopPropagation();
+    window._wiAsgDragging = b.dataset.asgSrc;
+    try { ev.dataTransfer.setData(ASG, b.dataset.asgSrc); ev.dataTransfer.effectAllowed = 'move'; } catch (_) {}
+  });
+  document.addEventListener('dragend', () => { window._wiAsgDragging = null; }, true);
   document.addEventListener('dragover', (ev) => {
-    if (!_live() || !window._wiDragging) return;
+    const t = asgTarget(ev);
+    if (!t) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    try { ev.dataTransfer.dropEffect = 'move'; } catch (_) {}
+    t.classList.add('wi4-dh');
+  });
+  document.addEventListener('dragleave', (ev) => {
+    const t = asgTarget(ev);
+    if (t && !t.contains(ev.relatedTarget)) t.classList.remove('wi4-dh');
+  });
+  document.addEventListener('drop', (ev) => {
+    const t = asgTarget(ev);
+    if (!t) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const src = window._wiAsgDragging;
+    window._wiAsgDragging = null;
+    t.classList.remove('wi4-dh');
+    Promise.resolve(W().asgDrop(src, t.dataset.asgDst)).catch((e) => { _logErr(e, 'wi4 asg drop'); toast('Η ανάθεση δεν μετακινήθηκε — ξαναδοκίμασε', 'warn'); });
+  });
+  // Edge auto-scroll while an import or an assignment is dragged.
+  document.addEventListener('dragover', (ev) => {
+    if (!_live() || !(window._wiDragging || window._wiAsgDragging)) return;
     const sc = _scroller();
     if (!sc) return;
     const top = sc === document.scrollingElement ? 0 : sc.getBoundingClientRect().top;

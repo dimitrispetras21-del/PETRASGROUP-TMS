@@ -87,7 +87,7 @@ const WI_INTERNAL_ORIGIN = Object.freeze({
   stockGapLink: '_wiStockGapLink',
   // Assignment and dates
   openPopover: '_wiOpenPopover', openImpPopover: '_wiOpenImpPopover',
-  closePopover: '_wiClosePopover', saveFromPopover: '_wiSaveFromPopover', clear: '_wiClear',
+  closePopover: '_wiClosePopover', saveFromPopover: '_wiSaveFromPopover', clear: '_wiClear', asgDrop: '_wiAsgDrop',
   dateWrite: '_wiDateWrite', pickDate: '_wk3PickDate',
   // Drag and drop
   dropOnRow: '_wiDropOnRow', dropImport: '_wiDropImport', impDragStart: '_wiImpDragStart',
@@ -203,7 +203,10 @@ const WI_INTERNAL = {
   openImpPopover(e, impId, rowId) {},
   closePopover() {},
   saveFromPopover(rowId) { return resolved(undefined); },
-  clear(rowId) { return resolved(undefined); },
+  clear(rowId, opt) { return resolved(undefined); },
+  /** NEW (owner 8/12): the assignment box dropped on another load's box — exchange, or move when that load has none.
+   *  Order ids, re-resolved with WIV2.rowIdOf. @param {string} srcOrderId @param {string} dstOrderId */
+  asgDrop(srcOrderId, dstOrderId) { return resolved(undefined); },
   /** NEW (§a.5): the inp.onchange body of _wk3PickDate. Same atSafePatch +
    *  invalidateCache + syncOrderDownstream as today; carries _expect only when
    *  v4 is active (via expectOpt).
