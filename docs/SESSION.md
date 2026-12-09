@@ -12,6 +12,7 @@ What is live (commit, versions, flags) is not kept here: it goes stale within ho
 ## Now (each owner edits only their own lines)
 
 **In flight** (who · branch · topic)
+- dimitris · `fix/wn5-locals-panel` · Εβδομαδιαίο Εθνικών: οι τοπικές παραλαβές (VS εξαγωγή ≤80 km από τη Βέροια) φεύγουν από τις ημέρες του πίνακα φορτηγών και μπαίνουν στο ΤΟΠΙΚΑ, στην ημέρα τους, ως «Παραλαβή» με Ανάθεση / στον πίνακα φορτίων / ⋯ (owner 9/12)· έλεγχος του ΤΟΠΙΚΑ μέχρι τον πίνακα (μόνο SELECT)· το βέλος «Στον πίνακα φορτίων» μόνο από `WN_LOADS_FROM` και μετά· μόνο front end, ?v= / SW_VERSION 1796950000 (`docs/sessions/2026-12-09-dimitris-wn5-locals-panel.md`)
 - dimitris · `fix/weekly-hide-board-sent` · Εβδομαδιαίο Εθνικών: ό,τι στάλθηκε στον πίνακα φορτίων φεύγει από τις γραμμές ΠΡΟΣ ΑΝΑΘΕΣΗ / ΕΠΟΜΕΝΑ / παλιά αιτήματα, με «στον πίνακα · N» στη λωρίδα (owner 8/12)· **128 ΠΡΟΣΧΕΔΙΟ** (`board_sent` στο `hub[]`, εκτέλεση owner μετά τις 15:00)· το front end ασφαλές πριν από την 128
 - vd-aris · `vd/load-board-tie-day` · «Φορτία»: η λίστα που δένει γραμμή με παραγγελία γράφει την ημέρα· μόνο οθόνη
 - vd-nick · `vd/driver-avail-server-stamp` · Σειρά οδηγών: το «Updated By» και η ώρα της «Επαναφοράς» τα γράφει ο Worker, όχι ο browser (ερώτηση του Δημήτρη 5/12, T245)· μόνο Worker, φρουρός `--dstamp 1` (57), χωρίς ?v= / SW_VERSION· deploy από `main` μετά το merge (`docs/sessions/2026-12-07-vd-nick-driver-avail-stamp.md`)

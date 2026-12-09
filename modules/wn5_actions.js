@@ -774,7 +774,8 @@
     // reload) must not leave the drop on the new root with nothing to drop (code review)
     const mark = (row) => { if (DRAG.over === row) return; if (DRAG.over) DRAG.over.classList.remove('wn5-drop'); DRAG.over = row; if (row) row.classList.add('wn5-drop'); };
     root.addEventListener('dragstart', (ev) => {
-      const row = ev.target && ev.target.closest ? ev.target.closest('.wn5-row[data-piece][draggable="true"]') : null;
+      // a local pickup of «ΤΟΠΙΚΑ» (owner 9/12) is dragged onto a truck's row as its waiting row was
+      const row = ev.target && ev.target.closest ? ev.target.closest('.wn5-row[data-piece][draggable="true"], .wn5-loc-pick[data-piece][draggable="true"]') : null;
       if (!row || !_live()) return;
       DRAG.pid = _id(row.dataset.piece);
       try { ev.dataTransfer.setData('text/plain', 'wn5-piece:' + DRAG.pid); ev.dataTransfer.effectAllowed = 'move'; } catch (_) { /* the drop reads DRAG.pid */ }
@@ -1558,13 +1559,14 @@
   // the ids are read at click time (rule of v4: never a DOM index)
   ACTS.assign = (el) => {
     const card = el.closest('.wn5-qcard[data-piece]');
-    const row = el.closest('.wn5-row');
+    // a local pickup is an item of «ΤΟΠΙΚΑ» since owner 9/12 (.wn5-loc-pick, the piece and its day on it), not a row
+    const row = el.closest('.wn5-row') || el.closest('.wn5-loc-pick[data-piece]');
     const pid = _id(card ? card.dataset.piece : row && row.dataset.piece);
     if (pid) {
       const it = _item(pid);
       if (!it) { WN5Act.strip(_boardHost(), _clientErr('piece_missing', 'Η παράδοση δεν είναι πια στο board — ανανέωσε')); return; }
       const group = it.order_id != null ? { order_id: it.order_id } : (it.nat_order_id != null ? { nat_order_id: it.nat_order_id } : null);
-      const dayEl = row && row.closest('.wn5-day[data-date]');
+      const dayEl = row && row.closest('.wn5-day[data-date], .wn5-loc-pick[data-date]');
       // 114: a part of a split load is its own row and goes alone; the order's other rows go without its parts
       // (plan_put_group would take every waiting piece of the order, the parts too). Owner 8/12: so does a piece that
       // waits at Veroia for its own reason (WN5L.atHubAlone: stock, unloaded there, sent to be split), as the removed
@@ -2884,17 +2886,16 @@
   // someone else in the meantime is refused (board_changed) and said, never overwritten.
   WN5Act.toBoard = async (el) => {
     if (!_live() || !el || el.disabled) return;
-    const row = el.closest('.wn5-row[data-piece]');
+    const row = el.closest('.wn5-row[data-piece], .wn5-loc-pick[data-piece]');
     const it = _item(_id(row && row.dataset.piece));
     if (!it) { WN5Act.strip(_boardHost(), _clientErr('piece_missing', 'Η παράδοση δεν είναι πια στο Εβδομαδιαίο — ανανέωσε')); return; }
     const ref = it.order_id != null ? { order_id: it.order_id } : it.nat_order_id != null ? { nat_order_id: it.nat_order_id } : null;
     if (!ref) return;
-    // The board offers only points of its day from WN_LOADS_FROM on (121 plan_loads_read, E9: ΑΝΟΔΟΣ its ready day,
-    // ΚΑΘΟΔΟΣ its due day). An order with a point before it would leave the Weekly and never show on the board - lost
-    // on both screens (code review xhigh 8/12): it is not sent, and said why. No day set: the board cannot open at all.
+    // An order the board would not show (WN5L.boardEarly, the rule the screen uses to hide the icon too) is not sent,
+    // and said why: a safety net for an icon drawn before WN_LOADS_FROM or the board changed.
     const from = typeof WN_LOADS_FROM === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(WN_LOADS_FROM) ? WN_LOADS_FROM : '';
-    const early = _groupItems(ref).some((x) => { const d = _sideFor(x) === 'ANODOS' ? x.nat_ready_day : x.nat_due_day; return !!d && d < from; });
-    if (!from || early) {
+    const m = _state().model;
+    if (WN5L.boardEarly(_groupItems(ref), m && m.hubId != null ? m.hubId : null, from)) {
       const day = from && typeof PlainRef !== 'undefined' && PlainRef.day ? PlainRef.day(from) : from;
       WN5Act.strip(_boardHost(), _clientErr('board_before', from
         ? 'Ο πίνακας φορτίων δείχνει από ' + day + ': αυτή η παραγγελία είναι για νωρίτερα και μένει εδώ για ανάθεση'

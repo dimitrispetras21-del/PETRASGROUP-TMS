@@ -139,11 +139,17 @@ async function scnToBoardAdded({ browser, origin, ok, scn }) {
   await done(page, S, ok, scn);
 }
 // an order of a day before the board's first day (WN_LOADS_FROM): sent, it would leave the Weekly and never show on the
-// board. Not sent, said why, the row stays
+// board. Owner 9/12: the row offers no «Στον πίνακα» at all (WN5L.boardEarly); the send keeps the same rule as its safety
+// net (an icon drawn before the start day moved): not sent, said why, the row stays
 async function scnToBoardEarly({ browser, origin, ok, scn }) {
   const b0 = board(); for (const w of b0.waiting) w.board_sent = false;
   const { page, S, st } = await toBoardApp(browser, origin, b0, { from: '2026-10-16' });
-  await page.click(`${ROW(4101)} [data-act="to-board"]`);
+  ok(scn, 'no «Στον πίνακα» on a row before the board\'s first day', await K.count(page, `${ROW(4101)} [data-act="to-board"]`) === 0);
+  await page.evaluate((sel) => {
+    const row = document.querySelector(sel);
+    const b = document.createElement('button'); b.dataset.act = 'to-board'; row.appendChild(b);
+    return WN5Act.toBoard(b);
+  }, ROW(4101));
   await page.waitForTimeout(800);
   const strip = await K.text(page, '#content .wn5-strip');
   ok(scn, 'no send; «Ο πίνακας φορτίων δείχνει από Παρ 16/10: …»; the row stays; no board', !st.sends.length && /δείχνει από Παρ 16\/10/.test(strip || '')
