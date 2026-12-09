@@ -567,6 +567,15 @@ function waitSide(w, hubId) {
   if (w.kind === 'vs_export' || (hub != null && w.nat_to_location_id != null && Number(w.nat_to_location_id) === hub)) return 'ANODOS';
   return w.direction === 'ANODOS' || w.direction === 'KATHODOS' ? w.direction : 'KATHODOS';
 }
+// «Στον πίνακα φορτίων» is refused for an order the load board would not show (owner 9/12, one rule for the icon and the
+// send): the board shows points of its day from WN_LOADS_FROM on (121 plan_loads_read, E9: ΑΝΟΔΟΣ its ready day,
+// ΚΑΘΟΔΟΣ its due day), so an order with a piece before that day would leave the Weekly and never show there (code
+// review xhigh 8/12). No valid start day: the board cannot open at all. items = every piece of the order (hub ones with
+// at_hub true), as WN5Act sends them.
+function boardEarly(items, hubId, from) {
+  if (typeof from !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(from)) return true;
+  return (items || []).some((x) => { const d = waitSide(x, hubId) === 'ANODOS' ? x.nat_ready_day : x.nat_due_day; return !!d && d < from; });
+}
 // A load without a vehicle is a «ΠΡΟΣ ΑΝΑΘΕΣΗ» row of its order (all its pieces: a VS with two deliveries is one
 // row with two points, Figma 2011:7745 VS-118) — one row because the base assigns the order whole (072
 // plan_put_group: «a group is its waiting pieces, whole»). Its side: towards the hub = ΑΝΟΔΟΣ, else ΚΑΘΟΔΟΣ.
@@ -893,6 +902,22 @@ function localPanel(m) {
     }
   };
   for (const x of (m && m.boardLocals) || []) { seen.add(x.row.rtId); boardItem(x.row, x.day); }
+  // owner 9/12 («τα τοπικα θελω να εμφανιζονται στον κατω πινακα»): a local pickup (owner 25/11, LOCAL_PICKUP_KM) is a
+  // «Παραλαβή» item of this panel on the day the board placed it, never a row among the trucks'. It stays in m.days, so
+  // the printed week, the numbers and the search read the model as before; only the screen draws it here. It has no
+  // RT yet: its «Ανάθεση» is the waiting row's assignment window (a vehicle if one is needed), never 127's local driver.
+  // row = the model's row, for the screen's actions of a waiting row («⋯ Σπάσε», «Στον πίνακα φορτίων»).
+  for (const d of (m && m.days) || []) for (const r of d.rows || []) {
+    if (r.kind !== 'unassigned' || !r.pickupLocal || !r.anod) continue;
+    // one point: its window first, as every item of the panel; several: each point with its own window (code review 9/12)
+    const pts = r.anod.from;
+    const win = (p) => (p && !p.allDay ? [p.from, p.to].filter(Boolean).join('–') : '');
+    add(d.date, { kind: 'pickup', rtId: null, id: r.key, key: r.key, pieceId: r.pieceIds[0], row: r, side: 'ANODOS',
+      driver: 'χωρίς τοπικό οδηγό', vehicle: null, assigned: false,
+      at: pts.length === 1 ? win(pts[0]) : '',
+      what: pts.map((p) => [pts.length > 1 ? win(p) : '', p.name].filter(Boolean).join(' ') + ` · ${palText(p.pallets, p.palUnknown)}π`).join(', ') + ' → Βέροια',
+      why: r.clients.join(', '), late: r.late === true, old: r.old === true ? r.dayKey : null, warn: null, dim: false });
+  }
   for (const d of (m && m.days) || []) for (const r of d.rows || []) {
     if (r.kind !== 'cycle' || seen.has(r.rtId)) continue;
     seen.add(r.rtId);
@@ -967,6 +992,6 @@ function awayNumbers(m, models) {
   return out;
 }
 
-const WN5L = freeze({ model, localPlace, kmBetween, LOCAL_PICKUP_KM,boardNumbers, localPanel, LOCAL_DELIVERY_NOTE, loadDayOf, weekOf, awayWeeks, awayNumbers, rowOrder, waitSide, segmentsOf, joinTarget, stopSegments, handoversOf, searchParts, cycleNumbers, capacity, stopRank, hubFromBoard, atHubAlone, onBoard, athensDay, athensTime, allDay, winText, DAY_WIN, palText, CAP, HUB_UNKNOWN, ShapeError });
+const WN5L = freeze({ model, localPlace, kmBetween, LOCAL_PICKUP_KM,boardNumbers, localPanel, LOCAL_DELIVERY_NOTE, loadDayOf, weekOf, awayWeeks, awayNumbers, rowOrder, waitSide, boardEarly, segmentsOf, joinTarget, stopSegments, handoversOf, searchParts, cycleNumbers, capacity, stopRank, hubFromBoard, atHubAlone, onBoard, athensDay, athensTime, allDay, winText, DAY_WIN, palText, CAP, HUB_UNKNOWN, ShapeError });
 if (typeof module !== 'undefined') module.exports = WN5L; else window.WN5L = WN5L;
 })();

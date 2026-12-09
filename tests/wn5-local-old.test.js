@@ -92,7 +92,8 @@ test('old requests: in another (not the current) week they stay out, as before',
 test('screen: the fold, the local group and ΕΠΟΜΕΝΑ read the model; no screen keeps a copy of the rule', () => {
   const src = fs.readFileSync(path.join(ROOT, 'modules/weekly_natl_v5.js'), 'utf8');
   assert.match(src, /παλιά αιτήματα · \$\{old\.length\}/);
-  assert.match(src, /Τοπικές παραλαβές · \$\{loc\.length\}/);
+  // owner 9/12: the local pickups left the day for «ΤΟΠΙΚΑ» (tests/wn5-locals-panel.test.js); one filter for the table
+  assert.match(src, /const _tableRows = \(d\) => d\.rows\.filter\(\(r\) => !_isPickup\(r\)\);/);
   assert.match(src, /const q = m\.queue\.filter\(\(it\) => !it\.old\);/, 'ΕΠΟΜΕΝΑ · N = the week\'s own (owner 25/11)');
   assert.doesNotMatch(src, /LOCAL_PICKUP_KM\s*=|kmBetween\s*\(|6371/, 'no copy in the board');
   const act = fs.readFileSync(path.join(ROOT, 'modules/wn5_actions.js'), 'utf8');
