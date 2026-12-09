@@ -12,6 +12,7 @@ What is live (commit, versions, flags) is not kept here: it goes stale within ho
 ## Now (each owner edits only their own lines)
 
 **In flight** (who · branch · topic)
+- dimitris · `fix/weekly-hide-board-sent` · Εβδομαδιαίο Εθνικών: ό,τι στάλθηκε στον πίνακα φορτίων φεύγει από τις γραμμές ΠΡΟΣ ΑΝΑΘΕΣΗ / ΕΠΟΜΕΝΑ / παλιά αιτήματα, με «στον πίνακα · N» στη λωρίδα (owner 8/12)· **128 ΠΡΟΣΧΕΔΙΟ** (`board_sent` στο `hub[]`, εκτέλεση owner μετά τις 15:00)· το front end ασφαλές πριν από την 128
 - vd-aris · `vd/load-board-tie-day` · «Φορτία»: η λίστα που δένει γραμμή με παραγγελία γράφει την ημέρα· μόνο οθόνη
 - vd-nick · `vd/driver-avail-server-stamp` · Σειρά οδηγών: το «Updated By» και η ώρα της «Επαναφοράς» τα γράφει ο Worker, όχι ο browser (ερώτηση του Δημήτρη 5/12, T245)· μόνο Worker, φρουρός `--dstamp 1` (57), χωρίς ?v= / SW_VERSION· deploy από `main` μετά το merge (`docs/sessions/2026-12-07-vd-nick-driver-avail-stamp.md`)
 - dimitris · `docs/load-board-design` · Πίνακας φορτίων εθνικών (ο dispatcher χτίζει φορτία χωρίς φορτηγό· ανοίγει πάνω από το Εβδομαδιαίο): **ΜΟΝΟ σχέδιο**, κανένας κώδικας εφαρμογής· πρωτότυπο και έλεγχοι στο `docs/national-v5/load-board-2026-11-29/`, αρχές σχεδίασης στο `docs/design/DESIGN_PRINCIPLES.md`· όψη εγκεκριμένη από owner 30/11· μένουν το «ναι» του στο «τι μένει στον πίνακα», οι ώρες και το «πρώτα φορτίο, μετά παραγγελία» (`docs/sessions/2026-11-30-dimitris-load-board-design.md`)

@@ -884,6 +884,11 @@
   const _item = (pieceId) => _allItems().find((x) => x.piece_id === pieceId) || null;
   // a group goes whole: plan_put_group takes every waiting piece of the order, the ones at the hub too (072:860)
   const _groupItems = (g) => _allItems().filter((x) => (g.order_id != null ? x.order_id === g.order_id : x.nat_order_id === g.nat_order_id));
+  // Owner 8/12: a piece sent to the load board is that board's work (WN5L.onBoard, the one rule the board's rows use
+  // too): the «+» lists and the order a row assigns leave it out. _allItems keeps it, so _item and the order card
+  // still know it. Without WN5L nothing is hidden (shown twice beats lost).
+  const _onBoard = (x) => typeof WN5L !== 'undefined' && typeof WN5L.onBoard === 'function' && WN5L.onBoard(x);
+  const _offBoard = (list) => list.filter((x) => !_onBoard(x));
   function _row(rtId) {
     const m = _state().model;
     for (const d of (m && m.days) || []) for (const r of d.rows || []) if (r.rtId === rtId) return r;
@@ -1565,10 +1570,12 @@
       // waits at Veroia for its own reason (WN5L.atHubAlone: stock, unloaded there, sent to be split), as the removed
       // Veroia board's «Σε φορτηγό ▾» sent it.
       const alone = (x) => x.parent_piece_id != null || (x.at_hub === true && WN5L.atHubAlone(x));
-      const parts = group ? _groupItems(group).filter(alone) : [];
+      // Owner 8/12: the order's pieces sent to the load board stay out the same way (plan_put_group would take them,
+      // code review 8/12): an order sent in part assigns only what the Weekly shows of it
+      const parts = group ? _groupItems(group).filter((x) => alone(x) || _onBoard(x)) : [];
       const src = alone(it) ? { pieces: [{ piece_id: pid }] }
         // band: the order, for the form's «μόνο αυτό το σημείο» and its heading; the body stays these pieces
-        : parts.length ? { pieces: _groupItems(group).filter((x) => !alone(x)).map((x) => ({ piece_id: x.piece_id })), band: group }
+        : parts.length ? { pieces: _groupItems(group).filter((x) => !alone(x) && !_onBoard(x)).map((x) => ({ piece_id: x.piece_id })), band: group }
           : group ? { group } : { pieces: [{ piece_id: pid }] };
       // The removed Veroia board's two day rules (rigs 8/12), kept for a piece at Veroia pressed on its own row:
       // - one that goes alone opens as «Σε φορτηγό ▾» did, through the hub entry, on its Veroia day (WN5Hub.dayOf: never
@@ -1784,7 +1791,7 @@
       for (const it of items) {
         // its day: the base's ready day, else its window's (a VS without cross-dock has no nat_ready_day, code review)
         const rd = it.nat_ready_day || _ymdOf(it.load_from) || _ymdOf(it.deliver_from);
-        if (have.has(it.piece_id) || (rd && rd > st.beyond.to)) continue;
+        if (have.has(it.piece_id) || (rd && rd > st.beyond.to) || _onBoard(it)) continue;
         have.add(it.piece_id);
         out.push(it);
       }
@@ -1800,11 +1807,11 @@
   // per head: a VS with pieces on both sides of the week, the stock, the ΑΝΟΔΟΣ requests are never said twice with
   // half the count (code review r9); inside a group the loaded week's lines come first (the order of `all`)
   function _plusGroups(st) {
-    if (st.rota) return _rotaGroups(st, _copy(_allItems().concat(st.more || [])));
-    const loaded = _plusGroupsOf(st, _copy(_allItems()));
+    if (st.rota) return _rotaGroups(st, _copy(_offBoard(_allItems()).concat(st.more || [])));
+    const loaded = _plusGroupsOf(st, _copy(_offBoard(_allItems())));
     if (!st.more || !st.more.length) return loaded;
     const at = new Map(loaded.map((g, i) => [g.head, i]));
-    return _plusGroupsOf(st, _copy(_allItems().concat(st.more)))
+    return _plusGroupsOf(st, _copy(_offBoard(_allItems()).concat(st.more)))
       .map((g, i) => [g, at.has(g.head) ? at.get(g.head) : loaded.length + i]).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
   }
   // Rota mode of the «+» window (owner 8/11, ✈ «⤷ Επόμενο φορτίο με το ίδιο φορτηγό ›», as _wiRotCands of the
@@ -2870,6 +2877,53 @@
     _gate(d);
     return d;
   };
+  // ═══ «Στον πίνακα» (owner 8/12: «μόλις φεύγουν από το weekly να μπουν στο πίνακα, κατευθείαν να ανοίγουν») ═══
+  // One press on a waiting row: its order is sent to the load board (POST /plan/loads/send, 121: every point of the order),
+  // the Weekly is read again (the row leaves by board_sent) and the board opens on that order - no second «+» there.
+  // expect = what this screen saw: the order is on the board when any of its pieces is (121's own rule); a change by
+  // someone else in the meantime is refused (board_changed) and said, never overwritten.
+  WN5Act.toBoard = async (el) => {
+    if (!_live() || !el || el.disabled) return;
+    const row = el.closest('.wn5-row[data-piece]');
+    const it = _item(_id(row && row.dataset.piece));
+    if (!it) { WN5Act.strip(_boardHost(), _clientErr('piece_missing', 'Η παράδοση δεν είναι πια στο Εβδομαδιαίο — ανανέωσε')); return; }
+    const ref = it.order_id != null ? { order_id: it.order_id } : it.nat_order_id != null ? { nat_order_id: it.nat_order_id } : null;
+    if (!ref) return;
+    // The board offers only points of its day from WN_LOADS_FROM on (121 plan_loads_read, E9: ΑΝΟΔΟΣ its ready day,
+    // ΚΑΘΟΔΟΣ its due day). An order with a point before it would leave the Weekly and never show on the board - lost
+    // on both screens (code review xhigh 8/12): it is not sent, and said why. No day set: the board cannot open at all.
+    const from = typeof WN_LOADS_FROM === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(WN_LOADS_FROM) ? WN_LOADS_FROM : '';
+    const early = _groupItems(ref).some((x) => { const d = _sideFor(x) === 'ANODOS' ? x.nat_ready_day : x.nat_due_day; return !!d && d < from; });
+    if (!from || early) {
+      const day = from && typeof PlainRef !== 'undefined' && PlainRef.day ? PlainRef.day(from) : from;
+      WN5Act.strip(_boardHost(), _clientErr('board_before', from
+        ? 'Ο πίνακας φορτίων δείχνει από ' + day + ': αυτή η παραγγελία είναι για νωρίτερα και μένει εδώ για ανάθεση'
+        : 'Ο πίνακας φορτίων δεν έχει ημέρα έναρξης: πες το στον Δημήτρη'));
+      return;
+    }
+    el.disabled = true;
+    const send = (expect) => planFetch('POST', '/plan/loads/send', { body: Object.assign({}, ref, { sent: true, expect }) });
+    const saw = _groupItems(ref).some(_onBoard);
+    try {
+      // a point added to an order already on the board (121: «marked by the next send of the order») is the one case where
+      // the Weekly sees none of it sent while the base does: once refused board_changed, the send says «on the board» -
+      // never the other way round, so an order someone took off the board is never put back (code review xhigh 8/12)
+      try { await send(saw); }
+      catch (e) { if (saw || !e || e.code !== 'board_changed') throw e; await send(true); }
+    } catch (e) {
+      el.disabled = false;
+      if (e && e._sessionGone) return;   // signed in again, the same press works
+      WN5Act.strip(_boardHost(), e);     // the Worker's words (board_changed, board_no_points): the row stays
+      return;
+    }
+    let fresh = false;
+    try { fresh = await _heldReload(); } catch (e) { _log(e, 'WN5Act toBoard reload'); }
+    // the send is real even when the read after it failed: the strip says the Weekly is old (principle 1)
+    if (!fresh) WN5Act.strip(_boardHost(), _clientErr('board_stale', 'Στάλθηκε στον πίνακα · το Εβδομαδιαίο δεν ανανεώθηκε — πάτα Ανανέωση'));
+    if (typeof WN5Loads !== 'undefined' && typeof WN5Loads.open === 'function') await WN5Loads.open({ focus: ref });
+  };
+  ACTS['to-board'] = (el) => { WN5Act.toBoard(el).catch((e) => _log(e, 'WN5Act toBoard')); };
+
   ACTS['local-cancel'] = (el) => WN5Act.localCancel(_id(el.dataset.lm));
 
   // ═══ 127 · a local load of the board (owner 6/12/2026) ═══

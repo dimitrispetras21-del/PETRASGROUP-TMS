@@ -951,11 +951,20 @@ function mount() {
       catch (err) { var back = ids.slice(i); E.unread(back); E.external(function () { E.ui.alerts.push('Η ειδοποίηση δεν σημειώθηκε ως διαβασμένη' + (err && err.message ? ': ' + err.message : '.') + ' Ξαναφαίνεται.'); });
         reread(); return; } } })(); }
   function close() { cancelCarry(); closeLk(); if (edit) { edit.cancel(); edit = null; } kb = null; E.S.open = false; render(); }
-  return { E: E, render: render, close: close };
+  /* owner 8/12 («να μπουν στον πίνακα κατευθείαν»): an order sent from the Weekly's row is shown at once, on its side's tab, its
+     first point that still waits marked and in view. false = the board has no such order (said by the caller, never silent) */
+  function show(ref) { var hit = E.S.orders.filter(function (x) { return x.db && !x.del && x.sent && (ref.order_id != null ? x.db.order_id === ref.order_id : x.db.nat_order_id === ref.nat_order_id); });
+    var o = hit.filter(function (x) { return x.ships.some(function (s) { return rest(s.id) > 0; }); })[0] || hit[0]; if (!o) return false;
+    var s = o.ships.filter(function (x) { return rest(x.id) > 0; })[0]; E.S.kind = o.kind; E.ui.cur = s ? s.id : null; render();
+    var el = $('#left .row.cur') || $('#left [data-order="' + o.id + '"]'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' }); return true; }
+  return { E: E, render: render, close: close, show: show };
 }
 
-async function open() {
+// opts.focus = {order_id} | {nat_order_id}: the order just sent from the Weekly (WN5Act toBoard), shown when the board opens
+const NOT_SHOWN = 'Η παραγγελία στάλθηκε στον πίνακα αλλά δεν φαίνεται στη λίστα του. Πες το στον Δημήτρη.';
+async function open(opts) {
   if (!on()) return false;
+  const focus = opts && opts.focus;
   try {
     if (!document.querySelector('link[data-wn5-loads-font]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = FONT; l.setAttribute('data-wn5-loads-font', '1'); document.head.appendChild(l); }
     if (!ctl) ctl = mount();
@@ -969,6 +978,7 @@ async function open() {
     E.load(data || { kind: 'A', today: todayIso(), orders: [] });
     if (why) E.say(why);
     E.S.open = true; ctl.render();
+    if (data && focus && !ctl.show(focus)) { E.say(NOT_SHOWN); ctl.render(); }
     if (data) { otherSay(data); startPoll(); }
   } catch (err) {
     // the door is an inline onclick: a throw here would be an unhandled rejection, seen by nobody (principle 1)
