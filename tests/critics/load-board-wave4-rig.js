@@ -113,8 +113,9 @@ async function order({ browser, origin, ok, scn, shots }) {
   // the «—» of the line, then «Νέα παραγγελία…»
   await page.locator(`${SHEET} .row.free .rf`).click();
   await page.waitForTimeout(200);
-  const pop = await sr(page, (R) => { const l = R.querySelector('.lk'); return l ? { btn: !!l.querySelector('[data-neworder]'), ref: !!l.querySelector('.lkin'), rows: l.querySelectorAll('.lkrow').length, focus: !!R.activeElement && R.activeElement.classList.contains('lkrow') } : null; });
+  const pop = await sr(page, (R) => { const l = R.querySelector('.lk'); return l ? { btn: !!l.querySelector('[data-neworder]'), ref: !!l.querySelector('.lkin'), rows: l.querySelectorAll('.lkrow').length, day: (l.querySelector('.lkrow em') || {}).textContent, focus: !!R.activeElement && R.activeElement.classList.contains('lkrow') } : null; });
   ok(scn, 'the «—» offers the order that waits (focused) and then «Νέα παραγγελία…»; no reference field', !!pop && pop.btn && !pop.ref && pop.rows === 1 && pop.focus, pop);
+  ok(scn, 'the row says the day of the order: two orders of one place are told apart without the mouse', !!pop && pop.day === 'Τετ 14/10', pop);
   if (shots) await page.screenshot({ path: path.join(shots, 'built-w4-3-popover.png') });
   await page.locator(`${SHEET} [data-neworder]`).click();
   await page.waitForSelector(ORDER, { timeout: 5000 }).catch(() => {});
