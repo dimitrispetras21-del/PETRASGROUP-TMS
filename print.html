@@ -893,6 +893,13 @@ function waStopLines(lines,emo,x,tag,pal,after){
   lines.push(emo+' '+fmtDT(x.dt)+(tag?' · '+tag:'')+(pal?' · *'+pal+'*':''));
   lines.push(x.name);
   if(x.addr)lines.push(x.addr);
+  // Owner 10/12: the place's opening hours / delivery days travel with the
+  // stop on the phone too, the same LOCATIONS values the paper card prints
+  // (buildCard). Only stops resolved from a location carry x.loc; the Veroia
+  // cross-dock and summary-only stops print as before.
+  var lc=x.loc||{}, L=LBL||LBL_EN;
+  if(lc.hours)lines.push('🕒 '+L.hours+': '+lc.hours);
+  if(lc.days)lines.push('📅 '+L.days+': '+lc.days);
   if(x.lat&&x.lng){
     // Pantelis 7/10: drivers type the coordinates into the truck's GPS unit,
     // which takes numbers, not a link. Inside the URL they were glued to
