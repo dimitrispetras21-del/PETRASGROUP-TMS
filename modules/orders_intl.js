@@ -690,6 +690,67 @@ function _oiHrsOpen(type, i) {
   c.classList.add('open');
   document.getElementById(`tf_${type}_${i}`)?.focus();
 }
+// Owner 10/12 («μόλις επιλέγω Lidl Fundeni να αναγράφει αμέσως τις ώρες»): picking a place, or changing the point's
+// day, fills the point's «Ώρα» with that place's hours ON THAT DAY (core/loc-hours.js, the reader the driver sheet
+// prints with). Only into empty fields or ones this filled: an hour someone typed is never overwritten. A closed day
+// fills nothing and says so (a warning, never a refusal: the order still saves). The hours are read for the one
+// place picked (LOCATIONS «Opening Hours» is not in the places cache), once per place per page: an hours change made
+// in Locations reaches the form at the next page load (the driver sheet always reads fresh).
+const _oiLocHrs = {};
+async function _oiLocHoursFill(type, i) {
+  const tf = document.getElementById(`tf_${type}_${i}`), tt = document.getElementById(`tt_${type}_${i}`);
+  const cell = document.getElementById(`hrs_${type}_${i}`);
+  if (!tf || !tt || !cell) return;
+  const mine = tf.dataset.auto === '1' || tt.dataset.auto === '1';
+  if (!mine && (tf.value || tt.value)) return;
+  const locId = document.getElementById(`lv_${type}_${i}`)?.value || '';
+  const day = document.getElementById(`dt_${type}_${i}`)?.value || '';
+  const clear = () => {
+    if (!mine) return;
+    tf.value = ''; tt.value = ''; delete tf.dataset.auto; delete tt.dataset.auto;
+    if (cell.dataset.auto === '1') { cell.classList.remove('open'); delete cell.dataset.auto; }
+  };
+  if (!locId || !day) { clear(); return; }
+  if (typeof LocHours === 'undefined') {
+    if (!_oiLocHrs._missing) { _oiLocHrs._missing = true; logError(new Error('LocHours not loaded'), 'orders_intl: _oiLocHoursFill'); }
+    return;
+  }
+  // the read's promise is kept, so two points picking the same place at once share one request
+  if (!_oiLocHrs[locId]) _oiLocHrs[locId] = atGetOne(TABLES.LOCATIONS, locId)
+    .then(r => (r && r.fields && r.fields['Opening Hours']) || '')
+    .catch(e => { delete _oiLocHrs[locId]; throw e; });
+  let hours;
+  try { hours = await _oiLocHrs[locId]; }
+  catch (e) { return; } // atGetOne already logged it and told the user; the point keeps «όλη η ημέρα»
+  // the place or the day changed while the read was out: that newer change fills it
+  if ((document.getElementById(`lv_${type}_${i}`)?.value || '') !== locId || (document.getElementById(`dt_${type}_${i}`)?.value || '') !== day) return;
+  if (!mine && (tf.value || tt.value)) return; // typed while the read was out
+  const h = LocHours.on(hours, day);
+  if (!h || (!h.from && !h.to)) {
+    clear();
+    if (h && h.closed) toast(`${_fhLocationsMap[locId] || 'Η τοποθεσία'}: κλειστά ${LocHours.dayName(h, 'el')} ${h.date}`, 'warn');
+    return;
+  }
+  tf.value = h.from || ''; tt.value = h.to || '';
+  tf.dataset.auto = '1'; tt.dataset.auto = '1';
+  if (!cell.classList.contains('open')) { cell.classList.add('open'); cell.dataset.auto = '1'; }
+}
+// One listener set for every open of the form (the form is redrawn, the document stays): a pick, a day, a typed hour.
+document.addEventListener('fh:picked', e => {
+  const m = /^(l|u)_(\d+)$/.exec((e.detail && e.detail.id) || '');
+  if (m && e.target.closest && e.target.closest('#oi2')) _oiLocHoursFill(m[1], +m[2]);
+});
+document.addEventListener('change', e => {
+  const m = /^dt_(l|u)_(\d+)$/.exec(e.target.id || '');
+  if (m && e.target.closest('#oi2')) _oiLocHoursFill(m[1], +m[2]);
+});
+document.addEventListener('input', e => {
+  const m = /^t[ft]_(l|u)_(\d+)$/.exec(e.target.id || '');
+  if (!m || !e.target.closest('#oi2')) return;
+  // a typed hour is the dispatcher's: both ends stop following the place
+  ['tf', 'tt'].forEach(k => { const x = document.getElementById(`${k}_${m[1]}_${m[2]}`); if (x) delete x.dataset.auto; });
+  const cell = document.getElementById(`hrs_${m[1]}_${m[2]}`); if (cell) delete cell.dataset.auto;
+});
 // The national side of the order (where the VS ticks live): an import's deliveries, an export's loadings.
 function _oiNatSide() {
   const d = document.getElementById('f_Direction')?.value;

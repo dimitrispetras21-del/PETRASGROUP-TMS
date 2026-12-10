@@ -249,6 +249,7 @@ body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 <script src="core/share-helpers.js?v=1787730518"></script>
 <script src="core/countries.js"></script>
 <script src="core/load-group.js?v=1794740000"></script>
+<script src="core/loc-hours.js?v=1797010000"></script>
 <script>
 // Airtable token REMOVED (S-1 remediation, 2026-07-13). This page now reads
 // through the Cloudflare Worker with the logged-in user's JWT, same as core/api.js.
@@ -418,42 +419,22 @@ function hasTime(s){
   t=t.slice(0,5); return t!=='00:00'&&t!=='12:00';
 }
 // Owner 10/12: the sheet says the place's hours ON THE STOP'S DAY («Ωράριο Κυρ
-// 13/12: 06:00–18:00»), not the whole week. The LOCATIONS 'Opening Hours' text
-// is read as «Mon–Fri 06:00–13:00 · Sat 06:00–11:00 · Sun closed» (day or day
-// range, then that day's hours; segments split by «·»). Returns null when the
-// stop has no date or ANY segment is not in that form: the caller then prints
-// the stored text whole, so a hand-written value is never silently dropped.
-var WD_KEY={sun:0,mon:1,tue:2,wed:3,thu:4,fri:5,sat:6};
-function hoursOn(text,dt){
-  if(!text||!dt)return null;
-  var d=String(dt).split('T')[0].split('-');
-  if(d.length!==3||!(+d[0])||!(+d[1])||!(+d[2]))return null;
-  // Weekday of the written date itself (UTC), never of a parsed local time.
-  var wd=new Date(Date.UTC(+d[0],+d[1]-1,+d[2])).getUTCDay(), hit=null;
-  var segs=String(text).split('·');
-  for(var i=0;i<segs.length;i++){
-    var m=segs[i].trim().match(/^(sun|mon|tue|wed|thu|fri|sat)(?:\s*[–-]\s*(sun|mon|tue|wed|thu|fri|sat))?\s+(\S.*)$/i);
-    if(!m)return null;
-    var a=WD_KEY[m[1].toLowerCase()], b=m[2]?WD_KEY[m[2].toLowerCase()]:a;
-    // A range may wrap the week (Sat–Mon): walk from a to b.
-    for(var k=a,n=0;n<7;k=(k+1)%7,n++){ if(k===wd&&hit===null)hit=m[3].trim(); if(k===b)break; }
-  }
-  if(hit===null)return null;
-  return {wd:wd,date:d[2]+'/'+d[1],val:hit,closed:/^closed$/i.test(hit)};
-}
-// The hours line of one stop for the current sheet language: {label, val, hot}
-// or null (the place has no hours). One producer for the paper card and the
-// WhatsApp text, so phone and paper say the same thing.
+// 13/12: 06:00–18:00»), not the whole week, read by core/loc-hours.js — the same
+// reader the order form fills its «Ώρα» with. {label, val, hot} or null (the
+// place has no hours). A text LocHours cannot read, or a stop without a date,
+// prints the stored text whole, so a hand-written value is never dropped. One
+// producer for the paper card and the WhatsApp text.
 function hoursLine(hours,dt){
   if(!hours)return null;
-  var L=LBL||LBL_EN, gr=(L===LBL_GR), h=hoursOn(hours,dt);
+  var L=LBL||LBL_EN, lang=(L===LBL_GR)?'el':'en';
+  // core/loc-hours.js not loaded = the whole text, logged (the sheet still prints)
+  if(typeof LocHours==='undefined'){
+    if(!window.__locHoursMissing){window.__locHoursMissing=true;printLogError(new Error('LocHours not loaded'),'print: hoursLine');}
+    return {label:L.hours,val:String(hours),hot:false};
+  }
+  var h=LocHours.on(hours,dt);
   if(!h)return {label:L.hours,val:String(hours),hot:false};
-  var val=h.val;
-  if(gr)val=val.replace(/\bclosed\b/ig,'ΚΛΕΙΣΤΑ').replace(/\buntil\b/ig,'έως').replace(/\bfrom\b/ig,'από')
-    .replace(/\bnext day\b/ig,'επόμενης ημέρας').replace(/\b24h\b/ig,'24ωρο');
-  else if(h.closed)val='CLOSED';
-  var names=gr?['Κυρ','Δευ','Τρι','Τετ','Πεμ','Παρ','Σαβ']:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-  return {label:L.hours+' '+names[h.wd]+' '+h.date,val:val,hot:h.closed};
+  return {label:L.hours+' '+LocHours.dayName(h,lang)+' '+h.date,val:LocHours.say(h,lang),hot:h.closed};
 }
 // «Κατά CMR» (owner 7/10, Παντελής): the order's temperature is the one its
 // CMR states — no number. The same rule as OrdersCommon.tempText in the app

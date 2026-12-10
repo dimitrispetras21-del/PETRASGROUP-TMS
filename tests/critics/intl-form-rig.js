@@ -30,7 +30,9 @@ const TODAY = ymd(new Date());
 const LOC = (id, Name, City, Country) => ({ id, fields: { Name, City, Country } });
 const LOCS = [LOC('recLA', 'Farm A', 'Stubenberg', 'AT'), LOC('recLB', 'Farm B', 'Ried', 'AT'), LOC('recG1', 'Market One', 'Thessaloniki', 'GR'),
   LOC('recG2', 'Fresh Two', 'Larisa', 'GR'), LOC('recG3', 'Foods Three', 'Athens', 'GR'), LOC('recG4', 'Bakery Four', 'Athens', 'GR'),
-  LOC('recSE', 'Buyer Five', 'Helsingborg', 'SE')];
+  LOC('recSE', 'Buyer Five', 'Helsingborg', 'SE'),
+  // owner 10/12: a place with opening hours (core/loc-hours.js form) — read one record at a time by the form
+  { id: 'recLH', fields: { Name: 'Depot Six', City: 'Fundeni', Country: 'RO', 'Opening Hours': 'Mon–Fri 05:00–10:00 · Sat closed · Sun 06:00–11:00' } }];
 const CLIENTS_FX = [{ id: 'recCliA', fields: { 'Company Name': 'Πελάτης Α', City: 'Wien', Country: 'AT' } }];
 const st = (id, parent, type, n, loc, pal, dt, extra) => ({ id, fields: Object.assign({ 'Parent Order': [parent], 'Stop Type': type, 'Stop Number': n, Location: [loc], Pallets: pal, DateTime: dt }, extra || {}) });
 function fixtures() {
@@ -73,7 +75,11 @@ async function newPage(browser) {
     return json(r, { id: 'recStub' + (++cap.seq), fields: b.fields || {} });
   });
   for (const p of ['**/pallets/**', '**/costs/**', '**/plan/**']) await page.route(p, r => json(r, { records: [] }));
-  await page.route(`**/${LOCATIONS}**`, r => json(r, { records: LOCS }));
+  await page.route(`**/${LOCATIONS}**`, r => {
+    const one = r.request().url().match(/\/(rec[A-Za-z0-9]+)(\?|$)/);
+    if (one) { cap.locReads = (cap.locReads || 0) + 1; (cap.locUrls = cap.locUrls || []).push(r.request().url().split('/').pop()); }
+    return json(r, one ? (LOCS.find(l => l.id === one[1]) || { id: one[1], fields: {} }) : { records: LOCS });
+  });
   await page.route(`**/${CLIENTS}**`, r => {
     const one = r.request().url().match(/\/(rec[A-Za-z0-9]+)(\?|$)/);
     return json(r, one ? (CLIENTS_FX.find(c => c.id === one[1]) || { id: one[1], fields: {} }) : { records: CLIENTS_FX });
@@ -135,12 +141,68 @@ async function save(page, cap) {
   await page.waitForTimeout(1500);
 }
 
+// owner 10/12: picking a place / a day fills the point's hours from LOCATIONS «Opening Hours» (core/loc-hours.js).
+// RIG_ONLY=hours runs this stage alone.
+async function hoursStage(page, cap) {
+  console.log('\nώρες από το ωράριο της τοποθεσίας (owner 10/12)');
+  // the next Monday, the Saturday and the Sunday after it, from today
+  const mon = (() => { const d = new Date(TODAY + 'T12:00:00'); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); return ymd(d); })();
+  const sat = addDays(mon, 5), sun = addDays(mon, 6);
+  const hrs = () => page.evaluate(() => ({ tf: document.getElementById('tf_u_1').value, tt: document.getElementById('tt_u_1').value,
+    open: document.getElementById('hrs_u_1').classList.contains('open') }));
+  const settle = () => page.waitForTimeout(600);
+  await openNew(page);
+  await page.evaluate(() => _oiSegPick('f_Direction', document.querySelector('#f_DirectionSeg button[data-v="Import"]')));
+  await pick(page, 'client', 'recCliA', 'Πελάτης Α');
+  await page.fill('#f_Price', '1800'); await page.fill('#f_Temp', '4'); await page.evaluate(() => { _oiSegPick('f_ReeferMode', document.querySelector('#f_ReeferModeSeg button[data-v="Continuous"]')); _oiSegPick('f_PalletType', document.querySelector('#f_PalletTypeSeg button[data-v="EUR"]')); });
+  await page.evaluate(() => { const r = document.querySelector('#f_PalletExch input[value="no"]'); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); });
+  await pick(page, 'l_1', 'recLA', 'Farm A'); await page.fill('#dt_l_1', addDays(mon, -2)); await page.fill('#pal_l_1', '33');
+  await pick(page, 'u_1', 'recLH', 'Depot Six'); await settle();
+  let h = await hrs();
+  ok(!h.tf && !h.tt && !h.open, 'a place picked without a day fills nothing — ' + JSON.stringify(h));
+  await page.fill('#dt_u_1', mon); await settle();
+  h = await hrs();
+  ok(h.tf === '05:00' && h.tt === '10:00' && h.open, 'the day given: Monday fills 05:00 – 10:00 and opens «ώρες» — ' + JSON.stringify(h));
+  await page.screenshot({ path: shot('hours-filled'), clip: await modalClip(page) });
+  await page.fill('#dt_u_1', sun); await settle();
+  h = await hrs();
+  ok(h.tf === '06:00' && h.tt === '11:00', 'the day changed to Sunday: the filled hours follow (06:00 – 11:00) — ' + JSON.stringify(h));
+  await page.fill('#dt_u_1', sat); await settle();
+  h = await hrs();
+  const toastTxt = await page.$eval('#toast', e => e.innerText).catch(() => '');
+  ok(!h.tf && !h.tt && !h.open, 'a closed Saturday empties what it filled, back to «όλη η ημέρα» — ' + JSON.stringify(h));
+  ok(/Depot Six/.test(toastTxt) && /κλειστά Σαβ/.test(toastTxt), 'and says so (a warning, the order still saves) — ' + toastTxt);
+  const lhReads = (cap.locUrls || []).filter(u => u.startsWith('recLH')).length;
+  ok(lhReads === 1, 'the place is read once, not on every day change — ' + lhReads);
+  await page.fill('#dt_u_1', mon); await settle();
+  await page.fill('#tf_u_1', '07:30'); await page.dispatchEvent('#tf_u_1', 'blur');
+  await page.fill('#dt_u_1', addDays(mon, 1)); await settle();
+  h = await hrs();
+  ok(h.tf === '07:30' && h.tt === '10:00', 'an hour someone typed is never overwritten by the next day change — ' + JSON.stringify(h));
+  await page.fill('#pal_u_1', '33');
+  const nH = cap.orderPosts.length; cap.stopCreates.length = 0;
+  await save(page, cap);
+  const uh = cap.stopCreates.find(s => (s.Location || [])[0] === 'recLH') || {};
+  ok(cap.orderPosts.length === nH + 1 && uh['Time From'] === '07:30' && uh['Time To'] === '10:00', 'ORDER STOPS: the delivery saves the hours the form shows — ' + JSON.stringify({ tf: uh['Time From'], tt: uh['Time To'] }));
+  await openNew(page);
+  await pick(page, 'u_1', 'recG3', 'Foods Three'); await page.fill('#dt_u_1', mon); await settle();
+  h = await hrs();
+  ok(!h.tf && !h.tt && !h.open, 'a place without hours fills nothing — ' + JSON.stringify(h));
+  await page.evaluate(() => closeModal());
+
+}
+
 async function run() {
   const browser = await chromium.launch();
   const page = await newPage(browser);
   const cap = page._cap;
   await gotoPage(page, 'orders', BASE_URL);
   await page.waitForFunction(() => typeof openIntlCreate === 'function', null, { timeout: 20000 });
+  if (process.env.RIG_ONLY === 'hours') {
+    await hoursStage(page, cap);
+    ok(cap.errors.length === 0, 'no page error — ' + cap.errors.join(' | '));
+    await browser.close(); console.log(`\n${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);
+  }
 
   console.log('\nΦ1 · new import, one loading, one delivery');
   await openNew(page);
@@ -354,6 +416,8 @@ async function run() {
   ok(sl2.Pallets === 13 && !('Time From' in sl2) && sl2['Time To'] === '15:30' && !('Via Hub' in sl2) && !('Pallets Exchanged' in sl2), 'scan → ORDER STOPS: loading 2 until 15:30, nothing else new');
   ok(su.Pallets === 33 && su['Time From'] === '06:00' && su['Time To'] === '06:00' && su.DateTime === addDays(TODAY, 3), 'scan → ORDER STOPS: the delivery 33 pallets, appointment 06:00–06:00');
   ok(!(await page.evaluate(() => document.body.innerText.includes('ΔΕΝ κρατήθηκαν'))), 'the scanned hours read back');
+
+  await hoursStage(page, cap);
 
   console.log('\n«σε απόθεμα»');
   await openNew(page);
