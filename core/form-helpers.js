@@ -368,6 +368,9 @@ function fhPickLinked(id, recId, label) {
   if (v) v.value = recId;
   const d = document.getElementById('ls_' + id + '_d');
   if (d) d.style.display = 'none';
+  // Owner 10/12: a form that reacts to a pick (the international order form fills the stop's hours from the place)
+  // listens for this; a pick fired no event before. A custom name, so no existing «change» handler runs twice.
+  if (v) v.dispatchEvent(new CustomEvent('fh:picked', { bubbles: true, detail: { id, recId } }));
 }
 
 // ─── Searchable select: type to filter a long list (T33, walkthrough 13/10 #1) ─
