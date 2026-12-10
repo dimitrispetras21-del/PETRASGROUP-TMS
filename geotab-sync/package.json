@@ -1,0 +1,8 @@
+{
+  "name": "petras-geotab-sync",
+  "private": true,
+  "type": "module",
+  "comment": "Nightly MyGeotab odometer → Supabase (spec docs/superpowers/specs/2026-12-05-geotab-odometer-design.md). Run `npm install` before wrangler.",
+  "scripts": { "test": "node --test test/*.test.mjs" },
+  "dependencies": { "postgres": "^3.4.5" }
+}

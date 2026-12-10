@@ -1,0 +1,21 @@
+# petras-geotab-sync — spec docs/superpowers/specs/2026-12-05-geotab-odometer-design.md
+# Secrets (set by the owner with `npx wrangler secret put <NAME>`, never in this file):
+#   GEOTAB_DATABASE, GEOTAB_USER, GEOTAB_PASSWORD (the View-only TMS user), SYNC_DB_URL (pooler URL as geotab_sync)
+name = "petras-geotab-sync"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false
+
+[triggers]
+# 00:30 UTC = 02:30 Athens in winter, 03:30 in summer; either way before the 02:10 UTC daily checks of the NEXT night
+crons = ["30 0 * * *"]
+
+[vars]
+# "1" = read Geotab and log, write nothing (first night, spec step 3). "0" from the first live night.
+DRY_RUN = "1"
+ODOMETER_DIAGNOSTIC = "DiagnosticOdometerAdjustmentId"
+
+[observability]
+enabled = true
