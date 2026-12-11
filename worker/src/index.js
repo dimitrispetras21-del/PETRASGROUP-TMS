@@ -5506,21 +5506,31 @@ async function handleCosts(request, url, origin, env) {
       // The count first, then the pages - never both at once (code review xhigh 9/11): with the page read before the
       // count, an RT created between them is in the count and under maxId but not in the rows, a false «truncated».
       // Count first, that RT's id is above maxId and waits for the next load.
-      const counted = await dbSelectRaw(env, "ct_round_trips", countParams, { Prefer: "count=exact" });
-      const first = await dbSelectRaw(env, "ct_v_rt_pnl", page(null));
-      const total = dbExactCount(counted.contentRange, "ct_round_trips");
+      // The list reads ct_rt_pnl_stored, a copy of ct_v_rt_pnl refreshed every 5 minutes by pg_cron (ValueDriven
+      // 11/12/2026, ops T259): production spends 0.9 to 6.5 s only planning the view, the reads stop at 8 s. The count
+      // and the pages come from the same copy, so they agree; the copy's own check (trips the view drops) is
+      // ct_rt_pnl_stored_meta.missing, made at each refresh. The paper (pnl-paper) still reads the live view.
+      const [meta] = (await dbSelectRaw(env, "ct_rt_pnl_stored_meta", new URLSearchParams([["select", "refreshed_at,missing"]]))).rows;
+      if (!meta) throw new Error("ct_rt_pnl_stored_meta: no row (the stored P&L was never refreshed)");
+      const counted = await dbSelectRaw(env, "ct_rt_pnl_stored", countParams, { Prefer: "count=exact" });
+      const first = await dbSelectRaw(env, "ct_rt_pnl_stored", page(null));
+      const total = dbExactCount(counted.contentRange, "ct_rt_pnl_stored");
       const maxId = total > 0 ? Number(counted.rows[0] && counted.rows[0].id) : -Infinity;
-      if (Number.isNaN(maxId)) throw new Error(`ct_round_trips: count ${total} without its highest id`);
+      if (Number.isNaN(maxId)) throw new Error(`ct_rt_pnl_stored: count ${total} without its highest id`);
       const rows = first.rows.filter((r) => r.id <= maxId);
       let got = first.rows.length, last = got ? first.rows[got - 1].id : null, pages = 1;
       while (got > 0 && !(got < PNL_PAGE && rows.length >= total) && pages < PNL_MAX_PAGES) {
-        const { rows: next } = await dbSelectRaw(env, "ct_v_rt_pnl", page(last));
+        const { rows: next } = await dbSelectRaw(env, "ct_rt_pnl_stored", page(last));
         rows.push(...next.filter((r) => r.id <= maxId));
         got = next.length; last = got ? next[got - 1].id : last; pages++;
       }
-      const truncated = rows.length < total;
-      if (truncated) console.error(`[costs/pnl] read ${rows.length} of ${total} RTs in ${pages} page(s)`);
-      return jsonOk({ records: rows, truncated, total }, origin, env);
+      // missing is counted over every live trip: added to the total only when the page asked for all of them (it
+      // sends no filter today); with a filter it cannot be placed, so it still marks the list truncated
+      const dropped = Math.max(Number(meta.missing) || 0, 0);
+      const said = total + (filters.length === 0 ? dropped : 0);
+      const truncated = rows.length < said || dropped > 0;
+      if (truncated) console.error(`[costs/pnl] read ${rows.length} of ${said} RTs in ${pages} page(s), ${dropped} dropped by the view`);
+      return jsonOk({ records: rows, truncated, total: said, stored_at: meta.refreshed_at }, origin, env);
     }
     // ---- GET /costs/pnl-paper?rt=<id> | ?from=<date>&to=<date>  (P&L PAPERS — OWNER ONLY) ----
     // The two approved P&L prints (owner 3/11/2026, Figma 2542:7735 one trip, 2537:7735 a week;

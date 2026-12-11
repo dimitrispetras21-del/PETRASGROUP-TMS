@@ -1,7 +1,10 @@
 // (this file was costs-pnl-cap.test.mjs until the owner dropped the cap)
 // GET /costs/pnl reads EVERY RT (owner 8/11: «θέλω να έχω πρόσβαση σε όλα»). It was one read of «limit 300» with
 // nothing said: 248 RTs on 8/11, 18 a week, so the P&L would have lost RTs from the list and the totals in silence.
-// The view is read in keyset pages (id.desc, id < last) to the exact count, which comes from ct_round_trips (an
+// Since 11/12/2026 (ops T259) the list reads ct_rt_pnl_stored, the copy of the view pg_cron refreshes every 5 minutes:
+// count and pages come from the copy, and the trips the view's joins drop come from ct_rt_pnl_stored_meta.missing.
+// The fake below gives every read the live set, so a change between two reads stands for a refresh between them.
+// (Before: the view is read in keyset pages (id.desc, id < last) to the exact count, which came from ct_round_trips (an
 // index read), never from the view. Fewer rows than the count = truncated, said, never a short list in silence.
 // The fake PostgREST honours limit, order, id=lt., the four filters, status=neq.cancelled, count=exact and db-max-rows.
 import { test, beforeEach, afterEach } from 'node:test';
@@ -51,21 +54,26 @@ beforeEach(() => {
     const sp = u.searchParams;
     const prefer = (init.headers || {}).Prefer;
     calls.push({ name, ...Object.fromEntries(sp), prefer });
-    if (name === 'ct_v_rt_pnl') onPage(calls.filter((c) => c.name === 'ct_v_rt_pnl').length); // a write between pages
+    const isPage = name === 'ct_rt_pnl_stored' && prefer !== 'count=exact';
+    if (isPage) onPage(calls.filter((c) => c.name === 'ct_rt_pnl_stored' && c.prefer !== 'count=exact').length); // a write between pages
     const live = rts.filter((r) => r.status !== 'cancelled' && match(sp, r));
     const headers = { 'content-type': 'application/json' };
-    if (name === 'ct_round_trips') {
+    if (name === 'ct_rt_pnl_stored_meta') {
+      const missing = rts.filter((r) => r.status !== 'cancelled' && dropFromView(r)).length;
+      return new Response(JSON.stringify([{ refreshed_at: '2026-12-11T07:40:00+00:00', missing }]), { headers });
+    }
+    if (name === 'ct_rt_pnl_stored' && prefer === 'count=exact') {
       assert.equal(sp.get('status'), 'neq.cancelled', 'the count uses the view\'s own WHERE');
       assert.equal(prefer, 'count=exact');
       assert.equal(sp.get('order'), 'id.desc', 'the count read also takes the highest id');
       // an RT made «after the count» (afterCount) is not in the count's snapshot
-      const counted = live.filter((r) => !r.afterCount).sort((a, b) => b.id - a.id);
+      const counted = live.filter((r) => !r.afterCount && !dropFromView(r)).sort((a, b) => b.id - a.id);
       const out = counted.slice(0, Number(sp.get('limit'))).map((r) => ({ id: r.id }));
       if (!noCount) headers['content-range'] = badRange ?? (out.length ? `0-${out.length - 1}/${counted.length}` : `*/${counted.length}`);
       return new Response(JSON.stringify(out), { status: out.length ? 206 : 200, headers });
     }
-    assert.equal(name, 'ct_v_rt_pnl');
-    assert.equal(prefer, undefined, 'never count=exact on the view: it ran past the statement timeout (28/10)');
+    assert.equal(name, 'ct_rt_pnl_stored', 'the list never reads the live view (T259)');
+    assert.equal(prefer, undefined);
     assert.equal(sp.get('order'), 'id.desc');
     const view = live.filter((r) => !dropFromView(r)).sort((a, b) => b.id - a.id);
     return new Response(JSON.stringify(view.slice(0, Math.min(Number(sp.get('limit')), MAX_ROWS))), { headers });
@@ -75,7 +83,7 @@ afterEach(() => { globalThis.fetch = realFetch; console.error = realError; });
 const mk = (n, extra = () => ({})) => Array.from({ length: n }, (_, i) => ({ id: i + 1, status: 'closed',
   scope: i % 4 ? 'INTL' : 'NATL', truck_id: 1 + (i % 3), date_start: `2026-${String(8 + Math.floor(i * 3 / n)).padStart(2, '0')}-15`, ...extra(i) }));
 
-const views = () => calls.filter((c) => c.name === 'ct_v_rt_pnl');
+const views = () => calls.filter((c) => c.name === 'ct_rt_pnl_stored' && c.prefer !== 'count=exact');
 
 test('248 RTs today: ONE read of the view, all of them, truncated false, total said', async () => {
   rts = mk(248);
@@ -135,8 +143,8 @@ test('an RT the view\'s joins drop: truncated, said and logged, never a quiet sh
   assert.equal(r.json.records.length, 247);
   assert.equal(r.json.total, 248);
   assert.equal(r.json.truncated, true);
-  assert.equal(views().length, 2, 'a short page below the count reads on, the empty one ends');
-  assert.ok(logged.some((m) => /read 247 of 248/.test(m)), logged.join('|'));
+  assert.equal(views().length, 1, 'the copy holds 247 and the count says 247: one page; the drop comes from the meta row');
+  assert.ok(logged.some((m) => /read 247 of 248 .*1 dropped by the view/.test(m)), logged.join('|'));
 });
 
 test('an RT created while the pages are read (count taken before): all read, not a cut', async () => {
@@ -164,7 +172,7 @@ test('a count without its highest id: a loud error', async () => {
   const fake = globalThis.fetch; // beforeEach's fake PostgREST; afterEach puts the real fetch back
   globalThis.fetch = async (u, init) => {
     const res = await fake(u, init);
-    if (!String(u).includes('/ct_round_trips?')) return res;
+    if (!String(u).includes('/ct_rt_pnl_stored?') || (init.headers || {}).Prefer !== 'count=exact') return res;
     return new Response('[]', { status: 206, headers: { 'content-range': '0-0/10' } });
   };
   const r = await get();
@@ -197,7 +205,7 @@ test('filters go to BOTH reads, so the count is the same set', async () => {
   assert.equal(r.json.records.length, want);
   assert.equal(r.json.total, want);
   assert.equal(r.json.truncated, false);
-  for (const c of calls) {
+  for (const c of calls.filter((x) => x.name !== 'ct_rt_pnl_stored_meta')) {
     assert.equal(c.scope, 'eq.INTL', c.name);
     assert.equal(c.truck_id, 'eq.2', c.name);
   }
@@ -243,13 +251,39 @@ test('the count is read BEFORE the first page, never at once (code review xhigh 
   let countResolved = false;
   globalThis.fetch = async (url, init) => {
     const name = new URL(url).pathname.replace(/^\/rest\/v1\//, '');
-    if (name === 'ct_v_rt_pnl') assert.equal(countResolved, true, 'a page read started before the count came back');
+    const isCount = name === 'ct_rt_pnl_stored' && (init.headers || {}).Prefer === 'count=exact';
+    if (name === 'ct_rt_pnl_stored' && !isCount) assert.equal(countResolved, true, 'a page read started before the count came back');
     const res = await inner(url, init);
-    if (name === 'ct_round_trips') countResolved = true;
+    if (isCount) countResolved = true;
     return res;
   };
   const r = await get();
   assert.equal(r.status, 200);
-  assert.equal(calls[0].name, 'ct_round_trips');
+  assert.equal(calls.find((c) => c.name !== 'ct_rt_pnl_stored_meta').prefer, 'count=exact', 'the first read of the copy is the count');
   assert.equal(r.json.truncated, false);
+});
+
+test('T259: no meta row (the copy never refreshed): a loud error, never a list of unknown age', async () => {
+  rts = mk(10);
+  const fake = globalThis.fetch;
+  globalThis.fetch = async (u, init) => (String(u).includes('/ct_rt_pnl_stored_meta?')
+    ? new Response('[]', { headers: { 'content-type': 'application/json' } }) : fake(u, init));
+  const r = await get();
+  assert.ok(r.status >= 500, 'status ' + r.status);
+});
+
+test('T259: a trip the view drops, with a filter: still truncated, the total stays the filtered count', async () => {
+  rts = mk(248);
+  dropFromView = (x) => x.id === 77;
+  const r = await get('?scope=INTL');
+  const want = rts.filter((x) => x.scope === 'INTL' && x.id !== 77).length;
+  assert.equal(r.json.records.length, want);
+  assert.equal(r.json.total, want, 'the drop cannot be placed in a filtered set');
+  assert.equal(r.json.truncated, true);
+});
+
+test('T259: the answer says when the copy was taken', async () => {
+  rts = mk(3);
+  const r = await get();
+  assert.equal(r.json.stored_at, '2026-12-11T07:40:00+00:00');
 });
