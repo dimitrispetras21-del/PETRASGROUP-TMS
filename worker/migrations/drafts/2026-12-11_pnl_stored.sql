@@ -10,7 +10,7 @@
 --   1. materialized view ct_rt_pnl_stored = select * from ct_v_rt_pnl, unique index on id, index on date_start;
 --      select for service_role only, as the view (011).
 --   2. table ct_rt_pnl_stored_meta, one row: when the copy was taken and how long the refresh took (the page can say
---      «υπολογίστηκε στις HH:MM»). RLS on, no policy: service_role only.
+--      «υπολογίστηκε στις HH:MM»). RLS on, no policy: anon and authenticated read nothing.
 --   3. function ct_rt_pnl_stored_refresh(): REFRESH ... CONCURRENTLY (readers are never blocked) + the meta row
 --      (when, how long, trips the view drops, whether the copy still has the view's columns).
 --   4. pg_cron job "pnl-stored-refresh", every 5 minutes. The name does not start with "tms-" (048's reverse).
@@ -20,7 +20,13 @@
 --     the view's: it reads the live view as before (answer "source": "live") and logs why.
 --   - The copy has the view's columns AS OF CREATION. After any change to ct_v_rt_pnl's columns, drop and recreate
 --     ct_rt_pnl_stored (this file's step 1) or the new column is missing from the list. DROP VIEW ct_v_rt_pnl now
---     fails while the copy depends on it: that is deliberate.
+--     fails while the copy depends on it: that is deliberate. A rollback script that drops the view (073, 080 do)
+--     must drop the copy first (the ROLLBACK block below) and re-run this file after.
+--   - REFRESH runs with search_path pg_catalog, pg_temp (Postgres 17). Every function the view chain calls must name
+--     its tables with the schema (public.x) or carry SET search_path, or the refresh fails, the copy goes stale and
+--     the list falls back to the slow live view. ct_setting was the one that did not (step 0 fixes it).
+--   - The pages that save (new trip, cost, close, settings) reload the list at once and see the copy as it was; the
+--     page must say so (open question to the owner, ops T259).
 -- RESTORE: a dump brings the copy back EMPTY and without the pg_cron job (cron is not in the dump). After a restore:
 --   select public.ct_rt_pnl_stored_refresh();  and re-create the job (step 4). Until then the Worker reads the live view.
 -- REVERSE: the ROLLBACK block at the bottom (job, function, table, copy; the live view is untouched).
@@ -70,7 +76,8 @@ BEGIN
   );
   ALTER TABLE public.ct_rt_pnl_stored_meta ENABLE ROW LEVEL SECURITY;
   REVOKE ALL ON public.ct_rt_pnl_stored_meta FROM public, anon, authenticated;
-  GRANT SELECT ON public.ct_rt_pnl_stored_meta TO service_role;
+  GRANT SELECT ON public.ct_rt_pnl_stored_meta TO service_role;   -- Supabase's default grants already give service_role
+                                                                    -- ALL on a new table; the Worker only reads it
   INSERT INTO public.ct_rt_pnl_stored_meta (refreshed_at, took_ms, missing, columns_match) VALUES (now(), 0, 0, true);
 
   CREATE FUNCTION public.ct_rt_pnl_stored_refresh() RETURNS void
@@ -87,10 +94,15 @@ BEGIN
     UPDATE public.ct_rt_pnl_stored_meta
        SET refreshed_at = t0,
            took_ms = (extract(epoch FROM clock_timestamp() - t0) * 1000)::integer,
-           -- the check /costs/pnl made on every load (count of ct_round_trips against the view's rows), now made once
-           -- per refresh: the page says «truncated» when the view drops a trip, as before
-           missing = (SELECT count(*) FROM public.ct_round_trips WHERE status <> 'cancelled')
-                   - (SELECT count(*) FROM public.ct_rt_pnl_stored),
+           -- the check /costs/pnl made on every load (ct_round_trips against the view's rows), now made once per
+           -- refresh: the page says «truncated» when the view drops a trip, as before. Only trips the copy should hold:
+           -- live, not newer than its newest trip, and absent from it. A trip created or cancelled between the REFRESH
+           -- and this statement (they are seconds apart in production) is then neither a false drop nor a negative
+           -- count that hides a real one (code review 11/12)
+           missing = (SELECT count(*) FROM public.ct_round_trips r
+                       WHERE r.status <> 'cancelled'
+                         AND r.id <= (SELECT coalesce(max(id), 0) FROM public.ct_rt_pnl_stored)
+                         AND NOT EXISTS (SELECT 1 FROM public.ct_rt_pnl_stored s WHERE s.id = r.id)),
            -- a column added to or changed in ct_v_rt_pnl does not reach the copy: the Worker then reads the live
            -- view (its fallback) until the copy is recreated, and the scorecard says so
            columns_match = (SELECT array_agg(attname || ':' || format_type(atttypid, atttypmod) ORDER BY attnum)

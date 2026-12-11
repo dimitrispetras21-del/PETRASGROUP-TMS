@@ -5476,6 +5476,8 @@ async function handleCosts(request, url, origin, env) {
       // It was one read of «limit 300» with nothing said (8/11: 248 RTs, 18 in 7 days, so it would have cut around
       // 22-29/11, from the list AND the totals). Owner 8/11: no cap, every RT reachable («θέλω να έχω πρόσβαση σε όλα»).
       // So the view is read in keyset pages (id.desc, id < last) until the exact count is reached; the count comes from
+      // [since 11/12/2026, T259: the list reads the stored copy, count and pages alike; what follows describes the live
+      // fallback, and the paging rules hold for both]
       // ct_round_trips with the view's own WHERE (status <> cancelled) and the same filters - an index read, never
       // count=exact on the view (it ran past the statement timeout on 28/10).
       // PNL_PAGE = PostgREST's db-max-rows (1000), so one read until 1000 RTs - as before. Each later page recomputes

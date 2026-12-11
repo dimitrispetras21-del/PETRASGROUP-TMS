@@ -5,7 +5,7 @@
 // count and pages come from the copy, and the trips the view's joins drop come from ct_rt_pnl_stored_meta.missing.
 // The fake below gives every read the live set, so a change between two reads stands for a refresh between them.
 // (Before: the view is read in keyset pages (id.desc, id < last) to the exact count, which came from ct_round_trips (an
-// index read), never from the view. Fewer rows than the count = truncated, said, never a short list in silence.
+// index read), never from the view. Fewer rows than the count = truncated, said, never a short list in silence.)
 // The fake PostgREST honours limit, order, id=lt., the four filters, status=neq.cancelled, count=exact and db-max-rows.
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -334,4 +334,12 @@ test('T259 fallback: the live view drops a trip: truncated as before 11/12', asy
   assert.equal(r.json.records.length, 247);
   assert.equal(r.json.total, 248);
   assert.equal(r.json.truncated, true);
+});
+
+test('T259: a negative missing (a meta row written by an older refresh) counts as none, never shrinks the total', async () => {
+  rts = mk(10); meta = { missing: -1 };
+  const r = await get();
+  assert.equal(r.json.source, 'stored');
+  assert.equal(r.json.total, 10);
+  assert.equal(r.json.truncated, false);
 });
