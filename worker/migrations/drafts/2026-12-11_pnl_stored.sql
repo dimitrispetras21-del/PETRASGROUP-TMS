@@ -11,13 +11,18 @@
 --      select for service_role only, as the view (011).
 --   2. table ct_rt_pnl_stored_meta, one row: when the copy was taken and how long the refresh took (the page can say
 --      «υπολογίστηκε στις HH:MM»). RLS on, no policy: service_role only.
---   3. function ct_rt_pnl_stored_refresh(): REFRESH ... CONCURRENTLY (readers are never blocked) + the meta row.
+--   3. function ct_rt_pnl_stored_refresh(): REFRESH ... CONCURRENTLY (readers are never blocked) + the meta row
+--      (when, how long, trips the view drops, whether the copy still has the view's columns).
 --   4. pg_cron job "pnl-stored-refresh", every 5 minutes. The name does not start with "tms-" (048's reverse).
 -- KNOWN LIMITS
 --   - The list is up to 5 minutes old. A cost saved now shows in the list at the next refresh (or call the function).
+--   - The Worker does not use a copy that is missing, unreadable, older than 15 minutes or whose columns differ from
+--     the view's: it reads the live view as before (answer "source": "live") and logs why.
 --   - The copy has the view's columns AS OF CREATION. After any change to ct_v_rt_pnl's columns, drop and recreate
 --     ct_rt_pnl_stored (this file's step 1) or the new column is missing from the list. DROP VIEW ct_v_rt_pnl now
 --     fails while the copy depends on it: that is deliberate.
+-- RESTORE: a dump brings the copy back EMPTY and without the pg_cron job (cron is not in the dump). After a restore:
+--   select public.ct_rt_pnl_stored_refresh();  and re-create the job (step 4). Until then the Worker reads the live view.
 -- REVERSE: the ROLLBACK block at the bottom (job, function, table, copy; the live view is untouched).
 
 DO $do$
@@ -60,25 +65,38 @@ BEGIN
     id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
     refreshed_at timestamptz NOT NULL,
     took_ms integer NOT NULL,
-    missing integer NOT NULL     -- live trips (not cancelled) the copy lacks: the view's joins dropped them
+    missing integer NOT NULL,    -- live trips (not cancelled) the copy lacks: the view's joins dropped them
+    columns_match boolean NOT NULL   -- the copy still has exactly the view's columns (false after a column change)
   );
   ALTER TABLE public.ct_rt_pnl_stored_meta ENABLE ROW LEVEL SECURITY;
   REVOKE ALL ON public.ct_rt_pnl_stored_meta FROM public, anon, authenticated;
   GRANT SELECT ON public.ct_rt_pnl_stored_meta TO service_role;
-  INSERT INTO public.ct_rt_pnl_stored_meta (refreshed_at, took_ms, missing) VALUES (now(), 0, 0);
+  INSERT INTO public.ct_rt_pnl_stored_meta (refreshed_at, took_ms, missing, columns_match) VALUES (now(), 0, 0, true);
 
   CREATE FUNCTION public.ct_rt_pnl_stored_refresh() RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $f$
   DECLARE t0 timestamptz := clock_timestamp();
   BEGIN
-    REFRESH MATERIALIZED VIEW CONCURRENTLY public.ct_rt_pnl_stored;
+    -- a dump (supabase db dump / pg_dump) recreates the copy WITH NO DATA and carries no REFRESH, and CONCURRENTLY
+    -- refuses an empty copy: after a restore the first refresh is a plain one (it blocks readers for that one run)
+    IF (SELECT relispopulated FROM pg_class WHERE oid = 'public.ct_rt_pnl_stored'::regclass) THEN
+      REFRESH MATERIALIZED VIEW CONCURRENTLY public.ct_rt_pnl_stored;
+    ELSE
+      REFRESH MATERIALIZED VIEW public.ct_rt_pnl_stored;
+    END IF;
     UPDATE public.ct_rt_pnl_stored_meta
        SET refreshed_at = t0,
            took_ms = (extract(epoch FROM clock_timestamp() - t0) * 1000)::integer,
            -- the check /costs/pnl made on every load (count of ct_round_trips against the view's rows), now made once
            -- per refresh: the page says «truncated» when the view drops a trip, as before
            missing = (SELECT count(*) FROM public.ct_round_trips WHERE status <> 'cancelled')
-                   - (SELECT count(*) FROM public.ct_rt_pnl_stored)
+                   - (SELECT count(*) FROM public.ct_rt_pnl_stored),
+           -- a column added to or changed in ct_v_rt_pnl does not reach the copy: the Worker then reads the live
+           -- view (its fallback) until the copy is recreated, and the scorecard says so
+           columns_match = (SELECT array_agg(attname || ':' || format_type(atttypid, atttypmod) ORDER BY attnum)
+                              FROM pg_attribute WHERE attrelid = 'public.ct_v_rt_pnl'::regclass AND attnum > 0 AND NOT attisdropped)
+                         = (SELECT array_agg(attname || ':' || format_type(atttypid, atttypmod) ORDER BY attnum)
+                              FROM pg_attribute WHERE attrelid = 'public.ct_rt_pnl_stored'::regclass AND attnum > 0 AND NOT attisdropped)
      WHERE id = 1;
   END $f$;
   REVOKE ALL ON FUNCTION public.ct_rt_pnl_stored_refresh() FROM public, anon, authenticated;
@@ -105,7 +123,7 @@ END $do$;
 -- VERIFY (read-only, every column true):
 --   select (select count(*) from ct_rt_pnl_stored) = (select count(*) from ct_v_rt_pnl) as same_count,
 --          not exists (select * from ct_v_rt_pnl except select * from ct_rt_pnl_stored) as same_rows,
---          (select refreshed_at > now() - interval '6 minutes' and missing = 0 from ct_rt_pnl_stored_meta) as fresh,
+--          (select refreshed_at > now() - interval '6 minutes' and missing = 0 and columns_match from ct_rt_pnl_stored_meta) as fresh,
 --          exists (select 1 from cron.job where jobname = 'pnl-stored-refresh' and active) as job_on;
 --   (same_rows can be false for a moment if a trip changed since the last refresh; run the function, then again)
 --

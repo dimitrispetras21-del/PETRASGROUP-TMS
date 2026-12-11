@@ -37,7 +37,8 @@ async function get(q = '', role = 'owner') {
 }
 
 let MAX_ROWS; // PostgREST db-max-rows
-let rts; let calls; let dropFromView; let noCount; let badRange; let onPage;
+let rts; let calls; let dropFromView; let noCount; let badRange; let onPage; let meta; let copyFails;
+const FRESH = () => new Date(Date.now() - 60e3).toISOString(); // a copy refreshed a minute ago
 const realFetch = globalThis.fetch;
 const realError = console.error;
 const match = (sp, r) => ['date_start', 'scope', 'truck_id'].every((col) => sp.getAll(col).every((f) => {
@@ -48,31 +49,36 @@ const match = (sp, r) => ['date_start', 'scope', 'truck_id'].every((col) => sp.g
 beforeEach(() => {
   console.error = () => {};
   calls = []; MAX_ROWS = 1000; dropFromView = () => false; noCount = false; badRange = null; onPage = () => {};
+  meta = {}; copyFails = false; // meta: fields over the fresh default; null = the table does not exist
   globalThis.fetch = async (url, init = {}) => {
     const u = new URL(url);
     const name = u.pathname.replace(/^\/rest\/v1\//, '');
     const sp = u.searchParams;
     const prefer = (init.headers || {}).Prefer;
     calls.push({ name, ...Object.fromEntries(sp), prefer });
-    const isPage = name === 'ct_rt_pnl_stored' && prefer !== 'count=exact';
-    if (isPage) onPage(calls.filter((c) => c.name === 'ct_rt_pnl_stored' && c.prefer !== 'count=exact').length); // a write between pages
+    const isPage = (name === 'ct_rt_pnl_stored' || name === 'ct_v_rt_pnl') && prefer !== 'count=exact';
+    if (isPage) onPage(calls.filter((c) => c.name === name && c.prefer !== 'count=exact').length); // a write between pages
     const live = rts.filter((r) => r.status !== 'cancelled' && match(sp, r));
     const headers = { 'content-type': 'application/json' };
     if (name === 'ct_rt_pnl_stored_meta') {
+      if (meta === null) return new Response('{"code":"PGRST205","message":"Could not find the table"}', { status: 404, headers });
       const missing = rts.filter((r) => r.status !== 'cancelled' && dropFromView(r)).length;
-      return new Response(JSON.stringify([{ refreshed_at: '2026-12-11T07:40:00+00:00', missing }]), { headers });
+      return new Response(JSON.stringify([{ refreshed_at: FRESH(), missing, columns_match: true, ...meta }]), { headers });
     }
-    if (name === 'ct_rt_pnl_stored' && prefer === 'count=exact') {
+    if (name === 'ct_rt_pnl_stored' && copyFails) return new Response('{"code":"42P01"}', { status: 404, headers });
+    const copyCount = name === 'ct_rt_pnl_stored' && prefer === 'count=exact';
+    if (copyCount || name === 'ct_round_trips') {
       assert.equal(sp.get('status'), 'neq.cancelled', 'the count uses the view\'s own WHERE');
       assert.equal(prefer, 'count=exact');
       assert.equal(sp.get('order'), 'id.desc', 'the count read also takes the highest id');
       // an RT made «after the count» (afterCount) is not in the count's snapshot
-      const counted = live.filter((r) => !r.afterCount && !dropFromView(r)).sort((a, b) => b.id - a.id);
+      // the copy lacks the trips the view drops; ct_round_trips (the live path's count) has them
+      const counted = live.filter((r) => !r.afterCount && !(copyCount && dropFromView(r))).sort((a, b) => b.id - a.id);
       const out = counted.slice(0, Number(sp.get('limit'))).map((r) => ({ id: r.id }));
       if (!noCount) headers['content-range'] = badRange ?? (out.length ? `0-${out.length - 1}/${counted.length}` : `*/${counted.length}`);
       return new Response(JSON.stringify(out), { status: out.length ? 206 : 200, headers });
     }
-    assert.equal(name, 'ct_rt_pnl_stored', 'the list never reads the live view (T259)');
+    assert.ok(name === 'ct_rt_pnl_stored' || name === 'ct_v_rt_pnl', name);
     assert.equal(prefer, undefined);
     assert.equal(sp.get('order'), 'id.desc');
     const view = live.filter((r) => !dropFromView(r)).sort((a, b) => b.id - a.id);
@@ -172,7 +178,8 @@ test('a count without its highest id: a loud error', async () => {
   const fake = globalThis.fetch; // beforeEach's fake PostgREST; afterEach puts the real fetch back
   globalThis.fetch = async (u, init) => {
     const res = await fake(u, init);
-    if (!String(u).includes('/ct_rt_pnl_stored?') || (init.headers || {}).Prefer !== 'count=exact') return res;
+    // both counts (the copy's, and ct_round_trips for the live fallback): a bad copy alone would just fall back
+    if ((init.headers || {}).Prefer !== 'count=exact') return res;
     return new Response('[]', { status: 206, headers: { 'content-range': '0-0/10' } });
   };
   const r = await get();
@@ -263,13 +270,11 @@ test('the count is read BEFORE the first page, never at once (code review xhigh 
   assert.equal(r.json.truncated, false);
 });
 
-test('T259: no meta row (the copy never refreshed): a loud error, never a list of unknown age', async () => {
-  rts = mk(10);
+test('T259 fallback: an empty meta table: the live view, never a list of unknown age', async () => {
   const fake = globalThis.fetch;
   globalThis.fetch = async (u, init) => (String(u).includes('/ct_rt_pnl_stored_meta?')
     ? new Response('[]', { headers: { 'content-type': 'application/json' } }) : fake(u, init));
-  const r = await get();
-  assert.ok(r.status >= 500, 'status ' + r.status);
+  await livePath('empty meta');
 });
 
 test('T259: a trip the view drops, with a filter: still truncated, the total stays the filtered count', async () => {
@@ -282,8 +287,51 @@ test('T259: a trip the view drops, with a filter: still truncated, the total sta
   assert.equal(r.json.truncated, true);
 });
 
-test('T259: the answer says when the copy was taken', async () => {
+test('T259: the answer says when the copy was taken, and that it read the copy', async () => {
   rts = mk(3);
+  const at = FRESH(); meta = { refreshed_at: at };
   const r = await get();
-  assert.equal(r.json.stored_at, '2026-12-11T07:40:00+00:00');
+  assert.equal(r.json.stored_at, at);
+  assert.equal(r.json.source, 'stored');
+  assert.equal(calls.some((c) => c.name === 'ct_v_rt_pnl'), false, 'a fresh copy: the live view is never read');
+});
+
+// Fallback: whatever is wrong with the copy, the list reads the live view as before 11/12, says so, and logs why.
+const livePath = async (why) => {
+  rts = mk(248);
+  const logged = []; console.error = (m) => logged.push(String(m));
+  const r = await get();
+  assert.equal(r.status, 200, why);
+  assert.equal(r.json.source, 'live', why);
+  assert.equal(r.json.stored_at, null, why);
+  assert.equal(r.json.records.length, 248, why);
+  assert.equal(r.json.truncated, false, why);
+  assert.ok(calls.some((c) => c.name === 'ct_round_trips') && calls.some((c) => c.name === 'ct_v_rt_pnl'), why);
+  assert.ok(logged.some((m) => /stored copy not used/.test(m)), logged.join('|'));
+  return logged;
+};
+test('T259 fallback: the copy was never created (no meta table): the live view', async () => {
+  meta = null; await livePath('no meta table');
+});
+test('T259 fallback: a copy older than 15 minutes (the job stopped): the live view', async () => {
+  meta = { refreshed_at: new Date(Date.now() - 20 * 60e3).toISOString() };
+  const logged = await livePath('stale');
+  assert.ok(logged.some((m) => /20 min old/.test(m)), logged.join('|'));
+});
+test('T259 fallback: the view gained a column the copy lacks: the live view', async () => {
+  meta = { columns_match: false }; await livePath('columns');
+});
+test('T259 fallback: the copy itself cannot be read (dropped with the view): the live view', async () => {
+  copyFails = true; await livePath('copy unreadable');
+});
+test('T259 fallback: a meta row with no time: the live view, never a copy of unknown age', async () => {
+  meta = { refreshed_at: null }; await livePath('no time');
+});
+test('T259 fallback: the live view drops a trip: truncated as before 11/12', async () => {
+  meta = null; rts = mk(248); dropFromView = (x) => x.id === 77;
+  const r = await get();
+  assert.equal(r.json.source, 'live');
+  assert.equal(r.json.records.length, 247);
+  assert.equal(r.json.total, 248);
+  assert.equal(r.json.truncated, true);
 });
