@@ -328,7 +328,7 @@ async function ctReload() {
   // πρέπει να στοιχειώνει την επόμενη επιτυχία (εύρημα review 24/8).
   _ct.palletGateFailed = false; _ct.linesFailed = false;
   _ct.linesCapped = false; _ct.rtsCapped = false; _ct.pnlCut = null;
-  _ct.loadFailed = false; _ct.loadError = '';
+  _ct.loadFailed = false; _ct.loadError = ''; _ct.pnlStoredAt = null;
   try {
     // Φ4: pallet-gate failure must NOT take down the whole PnL page — a
     // missing auxiliary "is the sheet in?" signal is far less bad than the
@@ -350,6 +350,8 @@ async function ctReload() {
     ]);
     _ct.pnl = pnl.records || [];
     _ct.pnlCut = ctPnlCut(pnl);
+    // T259: the list may come from the stored copy (refreshed every 5 minutes); «live» and a Worker before T259 leave it null
+    _ct.pnlStoredAt = pnl.source === 'stored' && pnl.stored_at ? pnl.stored_at : null;
     // An empty list the count says is not empty is a failed read, never the «waiting for the first RT» onboarding.
     if (!_ct.pnl.length && _ct.pnlCut) throw new Error(`το P&L ήρθε κενό ενώ υπάρχουν ${_ct.pnlCut.total} δρομολόγια`);
     _ct.splitMissing = _ct.pnl.some(t => !ctHasSplit(t));
@@ -417,6 +419,16 @@ function ctPnlCutNote(cut) {
     // «ίσως»: 300 is also what exactly 300 RTs look like, the old Worker cannot tell them apart
     : `Φορτώθηκαν μόνο ${cut.n} δρομολόγια: ο Worker που τρέχει κόβει στα 300, οπότε ίσως λείπουν δρομολόγια από τη λίστα ΚΑΙ από τα σύνολα (έσοδα, κόστη, καθαρό).`;
   return `<div class="ct-note ct-nwarn" id="ctPnlCut">${icon('warning', 13)} ${txt}</div>`;
+}
+// T259 (ValueDriven 14/12/2026): the list reads a copy of ct_v_rt_pnl that pg_cron refreshes every 5 minutes, so right
+// after a save the P&L figures can trail the cost lines by up to 5 minutes. The page says when they were computed and
+// says it again after each save, instead of letting old figures read as new. Empty when the list was read live.
+function ctPnlTime() {
+  return _ct.pnlStoredAt ? new Date(_ct.pnlStoredAt).toLocaleTimeString('el-GR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '';
+}
+function ctPnlAgeNote() {
+  const t = ctPnlTime();
+  return t ? `<div class="ct-note" id="ctPnlAge">Τα ποσά P&L υπολογίστηκαν στις ${t} και ανανεώνονται κάθε 5 λεπτά.</div>` : '';
 }
 function ctErrorCard() {
   return `<div class="ct-empty ct-fail">Τα /costs/* δεν απάντησαν: <b>${ctEsc(_ct.loadError)}</b><br>
@@ -669,7 +681,7 @@ function ctRenderSummary() {
     netVal = `<b class="nv ct-mono${p < 0 ? ' neg' : p > 0 ? ' pos' : ''}">${ctEurP(p)}</b>`;
     foot = `Περιθώριο ${rev ? (p / rev * 100).toFixed(1) + '%' : '—'} με ΦΠΑ · ${rev ? ((rev - net) / rev * 100).toFixed(1) + '%' : '—'} χωρίς. Τα δρομολόγια ταξινομούνται κατά έσοδα φθίνοντα.`;
   }
-  lede.innerHTML = ctPnlCutNote(_ct.pnlCut) + `<div class="ct-stake">
+  lede.innerHTML = ctPnlCutNote(_ct.pnlCut) + ctPnlAgeNote() + `<div class="ct-stake">
     <div class="ct-stop"><span class="t">${title}</span>${stake}</div>
     <div class="ct-eq">
       <span class="ct-eqi"><span class="l">Έσοδα</span><b class="nv ct-mono">${ctEur(rev)}</b></span>
@@ -1047,7 +1059,9 @@ function ctRecon() {
 
 // ── drill-down ───────────────────────────────────────────────────
 async function ctOpenPanel(id) {
-  const t = _ct.pnl.find(x => x.id === id); if (!t) return;
+  const t = _ct.pnl.find(x => x.id === id);
+  // T259: a trip written in the last 5 minutes is not in the stored copy yet; said, so it is not created twice
+  if (!t) { if (_ct.pnlStoredAt && typeof toast === 'function') toast('Το δρομολόγιο γράφτηκε. Θα φανεί στη λίστα P&L μέσα σε 5 λεπτά.', 'info'); return; }
   _ct.openRt = id;
   const rt = _ct.rts[id] || {};
   const panel = document.getElementById('ctPanel');
@@ -1111,6 +1125,7 @@ async function ctOpenPanel(id) {
        · ${fmtDate(t.date_start)}${t.date_end ? ' → ' + fmtDate(t.date_end) : ''} · ${t.total_km ? t.total_km.toLocaleString('el-GR') + ' km' : 'χωρίς km'}</div>
       ${t.status === 'planned' || t.status === 'in_progress' ? `<button class="ct-btn" style="margin-top:12px" onclick="ctCloseRt(${t.id})">Κλείσιμο δρομολογίου — χειροκίνητο</button>` : ''}</div>
     ${gateNote}
+    ${_ct.pnlStoredAt ? `<div class="ct-psec"><div class="ct-note" style="margin:0">Τα σύνολα υπολογίστηκαν στις ${ctPnlTime()}. Οι γραμμές κόστους παρακάτω είναι οι τρέχουσες: μια νέα γραμμή μετρά στα σύνολα μέσα σε 5 λεπτά.</div></div>` : ''}
     ${ctRevMissing(t) ? `<div class="ct-psec"><div class="ct-note ct-nwarn" style="margin:0">${icon('warning', 13)} Έσοδα ελλιπή — ${CT_REV_MISSING_WHY}: το έσοδό της δεν μετρά ακόμη στα ${ctEur(t.revenue)}. ${CT_REV_MISSING_FIX}</div></div>` : ''}
     ${!complete ? `<div class="ct-psec"><div class="ct-note ct-nwarn" style="margin:0">
       <div style="font-weight:700;font-size:13px">Κόστη ελλιπή — καμία γραμμή κόστους ακόμη</div>
@@ -1269,13 +1284,15 @@ async function ctOpenSettings() {
       <div class="ct-srow"><span>${labels[r.key] || r.key}</span>
       <input type="number" step="0.001" id="ctS_${r.key}" value="${r.value}">
       <button class="ct-btn" onclick="ctSaveSetting('${r.key}')">Αποθήκευση</button></div>`).join('') +
-      '<div class="ct-note">Μόνο ιδιοκτήτης. Οι αλλαγές επηρεάζουν ΟΛΟΥΣ τους υπολογισμούς PnL άμεσα (τα views διαβάζουν live).</div>';
+      (_ct.pnlStoredAt
+        ? '<div class="ct-note">Μόνο ιδιοκτήτης. Οι αλλαγές μετρούν σε ΟΛΟΥΣ τους υπολογισμούς PnL. Η λίστα τις δείχνει μέσα σε 5 λεπτά, η εκτύπωση αμέσως.</div>'
+        : '<div class="ct-note">Μόνο ιδιοκτήτης. Οι αλλαγές επηρεάζουν ΟΛΟΥΣ τους υπολογισμούς PnL άμεσα (τα views διαβάζουν live).</div>');
   } catch (e) { m.querySelector('.ct-mbody').innerHTML = 'Σφάλμα: ' + ctEsc(e.message); }
 }
 async function ctSaveSetting(key) {
   try {
     await ctFetch('/costs/settings', { method: 'PATCH', body: { key, value: parseFloat(document.getElementById('ctS_' + key).value) } });
-    await ctReload(); alert('Αποθηκεύτηκε — τα PnL ενημερώθηκαν.');
+    await ctReload(); alert(_ct.pnlStoredAt ? 'Αποθηκεύτηκε. Τα PnL θα ενημερωθούν μέσα σε 5 λεπτά.' : 'Αποθηκεύτηκε — τα PnL ενημερώθηκαν.');
   } catch (e) { alert('Σφάλμα: ' + e.message); }
 }
 
