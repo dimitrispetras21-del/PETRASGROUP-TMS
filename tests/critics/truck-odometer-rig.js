@@ -27,7 +27,7 @@ async function open(browser, origin, o = {}) {
       if (req.method() === 'PATCH') { const b = JSON.parse(req.postData()); st.patches.push(b); return json({ id: 'recTrk1', fields: TRUCKS[0].fields }); }
       return p.endsWith('/recTrk1') ? json(TRUCKS[0]) : json({ records: TRUCKS });
     }
-    if (/tblOdo4Kq9GtXm2Lw/.test(p)) return o.odo === 'fail' ? broken() : json({ records: o.odo || FRESH });
+    if (/tblOdo4Kq9GtXm2Lw/.test(p)) return (o.odo || st.odo) === 'fail' ? broken() : json({ records: o.odo || FRESH });
     if (/tbllPbPPd6N3zEZF1/.test(p)) return o.service === 'fail' ? broken() : json({ records: SERVICE });
     return req.method() === 'GET' ? json({ records: [] }) : route.fallback();
   });
@@ -55,14 +55,14 @@ async function fresh({ browser, origin, ok, scn }) {
   const p3 = await panel(page, 'recTrk3');
   ok(scn, 'a truck without a reading says so, never 0', p3.km === 'Χωρίς ένδειξη από το Geotab.', p3);
   await page.evaluate(() => openEntityEdit('trucks', 'recTrk1'));
-  await page.waitForSelector('#ef__odoKm');
-  const f = await page.evaluate(() => { const e = document.getElementById('ef__odoKm'); return { v: e.value, off: e.disabled }; });
-  ok(scn, 'the form shows the km, locked', f.v === '503218' && f.off, f);
+  await page.waitForSelector('#ef__odoText');
+  const f = await page.evaluate(() => { const e = document.getElementById('ef__odoText'); return { v: e.value, off: e.disabled }; });
+  ok(scn, 'the form shows the km with their day, locked', f.v === '503.218 · Δευ 14/12' && f.off, f);
   await shot(page, 'form-1440');
   await page.fill('#ef_Model', 'XG TEST');
   await page.evaluate(() => saveEntityRecord('trucks', 'recTrk1'));
   await page.waitForTimeout(800);
-  ok(scn, 'a save sends the model and never the km', st.patches.length === 1 && /XG TEST/.test(JSON.stringify(st.patches)) && !/odoKm|Odometer|503218/.test(JSON.stringify(st.patches)), st.patches);
+  ok(scn, 'a save sends the model and never the km', st.patches.length === 1 && /XG TEST/.test(JSON.stringify(st.patches)) && !/odo|Odometer|503/.test(JSON.stringify(st.patches)), st.patches);
   ok(scn, 'after the save the list still shows the km', (await list(page)).cells[0] === '503.218 km', await list(page));
   ok(scn, 'no page errors', !S.pageErrors.length, S.pageErrors);
   await page.context().close();
@@ -89,6 +89,16 @@ async function fail({ browser, origin, ok, scn }) {
   const p = await panel(x.page, 'recTrk1');
   await x.page.waitForTimeout(1000);
   ok(scn, 'the panel says it too', /Δεν φόρτωσαν τα χιλιόμετρα/.test(await x.page.evaluate(() => document.getElementById('ec_recTrk1_km').textContent)), p);
+  await x.page.evaluate(() => openEntityEdit('trucks', 'recTrk1'));
+  ok(scn, 'the form says it too', (await x.page.evaluate(() => document.getElementById('ef__odoText').value)) === 'δεν φόρτωσαν');
+  await x.page.context().close();
+  // read once, then the next read fails while the truck list still comes from the cache; two renders at once
+  x = await open(browser, origin);
+  x.st.odo = 'fail';
+  await x.page.evaluate(async () => { invalidateCache(TABLES.TRUCK_ODOMETER); await Promise.all([renderEntity('trucks'), renderEntity('trucks')]); });
+  await x.page.waitForTimeout(2500);
+  const again = await list(x.page);
+  ok(scn, 'a later failed read leaves no earlier number, and one warning', again.cells.every((c) => c === '—') && (await x.page.evaluate(() => document.querySelectorAll('#ev2_odo_warn').length)) === 1, again);
   await x.page.context().close();
   x = await open(browser, origin, { service: 'fail' });
   await panel(x.page, 'recTrk1'); await x.page.waitForTimeout(1500);

@@ -34,6 +34,11 @@ test('km: the number, or null when missing (never 0)', () => {
   for (const f of [{}, undefined, { 'Odometer km': '' }, { 'Odometer km': 'x' }]) assert.strictEqual(OV.km(f), null);
 });
 
+test('formText: the number with its day; a missing reading in words', () => {
+  assert.strictEqual(OV.formText(OLD), '503.000 · Τετ 2/12');
+  assert.strictEqual(OV.formText(undefined), 'χωρίς ένδειξη');
+});
+
 test('listNote: silent when fresh, names the few, one day when all are old', () => {
   const r = (plate, fields) => ({ plate, fields });
   assert.strictEqual(OV.listNote([], NOW), '');

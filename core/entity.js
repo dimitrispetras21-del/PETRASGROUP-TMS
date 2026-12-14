@@ -488,7 +488,7 @@ const ENTITY_CONFIG = {
         { f: 'Euro Standard', label: 'Euro', type: 'select', options: ['Euro 3','Euro 4','Euro 5','Euro 6'] },
         { f: 'Tare Weight kg', label: 'Απόβαρο (kg)', type: 'number' },
         // shown, never sent: the only writer is the nightly Geotab read (122)
-        { f: '_odoKm', label: 'Χιλιόμετρα (km)', type: 'number', disabled: true, disabledReason: 'Έρχονται από το Geotab' },
+        { f: '_odoText', label: 'Χιλιόμετρα (km)', disabled: true, disabledReason: 'Έρχονται από το Geotab' },
       ]},
       { section: 'Έγγραφα', fields: [
         { f: 'KTEO Expiry',       label: 'ΚΤΕΟ έως',        type: 'date' },
@@ -1292,6 +1292,9 @@ async function _truckOdometers() {
 async function _enrichTrucksOdometer(entityKey, trucks) {
   const shown = () => document.getElementById(entityKey + '_table') && (_entityState[entityKey] || {}).records === trucks;
   const note = (text) => {
+    // replaced, not added: two renders can share one cached list, and both enrichments then end here
+    const old = document.getElementById('ev2_odo_warn');
+    if (old) old.remove();
     const bar = document.querySelector('.ev2-bar');
     if (bar && text) bar.insertAdjacentHTML('beforeend', `<span id="ev2_odo_warn" class="ecard-fail">${_ecEsc(text)}</span>`);
   };
@@ -1301,12 +1304,19 @@ async function _enrichTrucksOdometer(entityKey, trucks) {
     for (const t of trucks) {
       const n = OdometerView.km(byTruck.get(t.id));
       if (n == null) delete t.fields['_odoKm']; else t.fields['_odoKm'] = n;
+      t.fields['_odoText'] = OdometerView.formText(byTruck.get(t.id));
     }
     applyEntityFilters(entityKey);
     note(OdometerView.listNote(trucks.filter(t => t.fields['Active'] && byTruck.has(t.id))
       .map(t => ({ plate: t.fields['License Plate'], fields: byTruck.get(t.id) })), Date.now()));
   } catch (e) {
-    if (shown()) note('⚠ Τα χιλιόμετρα δεν φόρτωσαν');
+    if (shown()) {
+      // the truck records outlive the odometer read in the cache: a number of an earlier read must not stay under
+      // a message that says nothing loaded
+      for (const t of trucks) { delete t.fields['_odoKm']; t.fields['_odoText'] = 'δεν φόρτωσαν'; }
+      applyEntityFilters(entityKey);
+      note('⚠ Τα χιλιόμετρα δεν φόρτωσαν');
+    }
     if (typeof logError === 'function') logError(e, 'trucks odometer');
   }
 }

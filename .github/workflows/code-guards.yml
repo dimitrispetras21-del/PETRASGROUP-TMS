@@ -221,3 +221,17 @@ jobs:
       # Node only, no npm install.
       - name: Run the driver availability stamp tests
         run: node --test worker/test/driver-avail-stamp.test.mjs worker/test/local-relay.test.mjs
+
+  truck-odometer:
+    name: The trucks' kilometres are read only, and an old or failed reading says so (122)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # Owner 14/12/2026: v_truck_odometer through the facade is GET only for every role, owner included; the deploy guard's
+      # --odo marker; the words on the card, the list and the form. Node only, no npm install.
+      - name: Run the truck odometer tests
+        run: node --test worker/test/truck-odometer.test.mjs tests/odometer-view.test.js

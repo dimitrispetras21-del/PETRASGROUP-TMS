@@ -39,6 +39,13 @@ function cardHtml(f, nowMs) {
   return `<div class="ecard-km"><span class="ecard-km-num">${n == null ? '—' : n.toLocaleString('el-GR')}</span><span class="ecard-km-unit">χλμ</span>${sign}</div>${sub}`;
 }
 
+// The form's locked field: the number never stands without its day
+function formText(f) {
+  const n = km(f);
+  if (n == null) return 'χωρίς ένδειξη';
+  return `${n.toLocaleString('el-GR')} · ${f['Checked At'] ? athens(f['Checked At']).day : 'άγνωστη ημέρα'}`;
+}
+
 // The one line above the trucks list. rows: [{ plate, fields }], only trucks that HAVE a reading. '' = all fresh.
 function listNote(rows, nowMs) {
   const old = rows.filter((r) => isStale(r.fields, nowMs));
@@ -51,6 +58,6 @@ function listNote(rows, nowMs) {
   return last ? `⚠ Τα χιλιόμετρα είναι της ${athens(last).day}` : '⚠ Τα χιλιόμετρα δεν έχουν ημέρα ένδειξης';
 }
 
-const OdometerView = Object.freeze({ athens, km, isStale, cardHtml, listNote });
+const OdometerView = Object.freeze({ athens, km, isStale, cardHtml, formText, listNote });
 if (typeof module !== 'undefined') module.exports = OdometerView; else window.OdometerView = OdometerView;
 })();
