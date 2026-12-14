@@ -211,12 +211,12 @@ const BEFORE = write('before.js', bundle.split(MARK).join('serverStampsGone: { a
 const TWICE = write('twice.js', bundle + '\n' + MARK + ' },\n');
 const WITHOUT = FLAGS.slice(0, FLAGS.indexOf('--dstamp'));
 
-test('guard-flags.txt ends with --dstamp 1, and this source passes with it', () => {
-  assert.deepEqual(FLAGS.slice(-2), ['--dstamp', '1']);
+test('guard-flags.txt has --dstamp 1, and this source passes with it', () => {
+  assert.equal(FLAGS[FLAGS.indexOf('--dstamp') + 1], '1');
   assert.equal(index.split(MARK).length - 1, 1);
   const r = run(BUNDLE, ...FLAGS);
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /GUARD OK \(\d+ markers, .*llocal=1, dstamp=1\)/);
+  assert.match(r.out, /GUARD OK \(\d+ markers, .*llocal=1, dstamp=1[,)]/);
   assert.equal(run(BUNDLE, ...WITHOUT, '--dstamp', '0').code, 1);
 });
 
@@ -224,7 +224,7 @@ test('the Worker before it: --dstamp 0 OK, --dstamp 1 STOP; twice = STOP; withou
   assert.equal(run(BEFORE, ...WITHOUT, '--dstamp', '0').code, 0);
   assert.equal(run(BEFORE, ...WITHOUT, '--dstamp', '1').code, 1);
   assert.equal(run(TWICE, ...WITHOUT, '--dstamp', '1').code, 1);
-  const a = run(BEFORE, ...WITHOUT), b = run(BUNDLE, ...FLAGS);
+  const a = run(BEFORE, ...WITHOUT), b = run(BUNDLE, ...WITHOUT, '--dstamp', '1');
   assert.equal(a.code, 0, a.out);
   const n = (out) => Number(/GUARD OK \((\d+) markers/.exec(out)[1]);
   assert.equal(n(b.out), n(a.out) + 1);

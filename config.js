@@ -64,6 +64,7 @@ const TABLES = {
   CONS_LOADS:    'tbl5XSLQjOnG6yLCW',
   WORKSHOPS:     'tblMiFxbm9ky8PCQi',
   MAINT_HISTORY: 'tbllPbPPd6N3zEZF1',
+  TRUCK_ODOMETER: 'tblOdo4Kq9GtXm2Lw', // 122: newest km per truck, nightly from MyGeotab, read only
   MAINT_REQ:     'tbl3vhUmzKDWhJynR',
   NAT_LOADS:     'tblVW42cZnfC47gTb',
   // Τοπικές κινήσεις — γεννήθηκε στη Supabase, χωρίς Airtable προέλευση,

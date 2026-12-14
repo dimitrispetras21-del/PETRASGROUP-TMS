@@ -523,7 +523,9 @@ var PERMISSIONS = {
     // object (or an orphaned one), which is exactly the lie principle 1 warns
     // against. Real writes only happen through /docs/upload (streams into R2
     // first, then inserts the row). GET stays open — owner reads everything.
-    order_documents: ["GET"]
+    order_documents: ["GET"],
+    // 122: read only for everyone, owner included: a "*" would open writes on the view by itself (facade trap 3)
+    v_truck_odometer: ["GET"]
   },
   // The reference/maintenance WRITE grants below mirror the frontend PERMS
   // levels ('full' -> write, 'view' -> read-only) so the migrated app behaves
@@ -576,6 +578,8 @@ var PERMISSIONS = {
     // is that this table must NEVER get a POST/PATCH/DELETE row anywhere (see
     // the owner block's comment for why a facade write here would be a lie).
     order_documents: ["GET"],
+    // 122: read only for everyone, owner included: a "*" would open writes on the view by itself (facade trap 3)
+    v_truck_odometer: ["GET"],
     // STOCK LOTS (057, owner 3–4/10/2026): read-only, explicit like
     // order_documents. Marking, unmarking and closing a lot belong to the
     // roles that work the lot (Ε3 names dispatcher, accountant, owner) — an
@@ -629,6 +633,8 @@ var PERMISSIONS = {
     // '*': GET already covers it, listed explicitly so it never accidentally
     // gains a write row.
     order_documents: ["GET"],
+    // 122: read only for everyone, owner included: a "*" would open writes on the view by itself (facade trap 3)
+    v_truck_odometer: ["GET"],
     // STOCK LOTS (057, owner decision Ε3, 4/10/2026): «Κλείσιμο υπολοίπου»
     // (PATCH Closed Note, reason required by the DB) may be done by whoever
     // is working, the accountant included — she meets the lot at invoicing,
@@ -723,6 +729,8 @@ var PERMISSIONS = {
     // silent 403 for the role that scans the documents in the first place.
     // GET only — real writes go through /docs/upload, never the facade.
     order_documents: ["GET"],
+    // 122: read only for everyone, owner included: a "*" would open writes on the view by itself (facade trap 3)
+    v_truck_odometer: ["GET"],
     // STOCK LOTS (057, owner 3–4/10/2026): dispatchers mark an order as a
     // lot (POST), close a remainder (PATCH, Ε3) and unmark a lot entered by
     // mistake (DELETE = facade soft delete). No wildcard here, so without
@@ -1178,6 +1186,21 @@ var TABLES = {
       Workshop: { column: "workshop_id", table: "workshops" },
       Truck: { column: "truck_id", table: "trucks" },
       Trailer: { column: "trailer_id", table: "trailers" }
+    }
+  },
+  // TRUCK ODOMETER (122, owner 5/12 and 14/12/2026): the newest odometer of each truck, a view over the nightly
+  // MyGeotab history. READ ONLY for every role (see PERMISSIONS): the only writer is the separate Worker
+  // petras-geotab-sync, through geotab_odometer_ingest.
+  tblOdo4Kq9GtXm2Lw: {
+    name: "TRUCK ODOMETER",
+    pg: "v_truck_odometer",
+    fields: {
+      "Odometer km": "odometer_km",
+      "Checked At": "checked_at",
+      Decreased: "decreased"
+    },
+    links: {
+      Truck: { column: "truck_id", table: "trucks" }
     }
   },
   tbl3vhUmzKDWhJynR: {
