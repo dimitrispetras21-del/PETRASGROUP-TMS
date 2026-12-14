@@ -459,6 +459,9 @@ const ENTITY_CONFIG = {
       { field: 'Country',             label: 'Χώρα' },
       { field: 'Brand',               label: 'Μάρκα' },
       { field: 'Model',               label: 'Μοντέλο' },
+      // keepEmpty: filled by _enrichTrucksOdometer after the first paint. «—» = no reading, never 0.
+      // Before Έτος so the open side panel does not cover it at 1280.
+      { field: '_odoKm',              label: 'Χιλιόμετρα', type: 'number', unit: 'km', keepEmpty: true },
       { field: 'Year',                label: 'Έτος', type: 'number' },
       { field: 'Euro Standard',       label: 'Euro', stripPrefix: 'Euro ' },
       { field: 'Tare Weight kg',      label: 'Απόβαρο', type: 'number', unit: 'kg' },
@@ -484,6 +487,8 @@ const ENTITY_CONFIG = {
       { section: 'Τεχνικά', fields: [
         { f: 'Euro Standard', label: 'Euro', type: 'select', options: ['Euro 3','Euro 4','Euro 5','Euro 6'] },
         { f: 'Tare Weight kg', label: 'Απόβαρο (kg)', type: 'number' },
+        // shown, never sent: the only writer is the nightly Geotab read (122)
+        { f: '_odoText', label: 'Χιλιόμετρα (km)', disabled: true, disabledReason: 'Έρχονται από το Geotab' },
       ]},
       { section: 'Έγγραφα', fields: [
         { f: 'KTEO Expiry',       label: 'ΚΤΕΟ έως',        type: 'date' },
@@ -893,6 +898,7 @@ async function renderEntity(entityKey) {
     _renderStatsBarV2(entityKey, records);
     if (cfg.kpiCards) _renderKpiCards(entityKey, records);
     if (entityKey === 'workshops') _enrichWorkshopsV2(entityKey, records);
+    if (entityKey === 'trucks') _enrichTrucksOdometer(entityKey, records);
     return;
   }
 
@@ -1266,6 +1272,52 @@ async function _enrichWorkshopsV2(entityKey, workshops) {
         '<span id="ev2_enrich_warn" class="ecard-fail">⚠ Εργασίες/Δαπάνη δεν φόρτωσαν</span>');
     }
     if (typeof logError === 'function') logError(e, 'workshops enrichment');
+  }
+}
+
+// Kilometres of the trucks (122, owner 14/12): one read of v_truck_odometer for the list, the form and the card, keyed
+// by the truck's record id. Throws on a failed read; a truck without a Geotab device is simply absent.
+async function _truckOdometers() {
+  if (typeof OdometerView === 'undefined') throw new Error('core/odometer-view.js not loaded');
+  const byTruck = new Map();
+  for (const r of await atGetAll(TABLES.TRUCK_ODOMETER, {}, true)) {
+    const t = (r.fields['Truck'] || [])[0];
+    if (t) byTruck.set(t, r.fields);
+  }
+  return byTruck;
+}
+
+// Same guards as _enrichWorkshopsV2: the list may be gone or drawn again by the time the read lands. A failed read
+// says so on the bar; «—» alone would read as «no device».
+async function _enrichTrucksOdometer(entityKey, trucks) {
+  const shown = () => document.getElementById(entityKey + '_table') && (_entityState[entityKey] || {}).records === trucks;
+  const note = (text) => {
+    // replaced, not added: two renders can share one cached list, and both enrichments then end here
+    const old = document.getElementById('ev2_odo_warn');
+    if (old) old.remove();
+    const bar = document.querySelector('.ev2-bar');
+    if (bar && text) bar.insertAdjacentHTML('beforeend', `<span id="ev2_odo_warn" class="ecard-fail">${_ecEsc(text)}</span>`);
+  };
+  try {
+    const byTruck = await _truckOdometers();
+    if (!shown()) return;
+    for (const t of trucks) {
+      const n = OdometerView.km(byTruck.get(t.id));
+      if (n == null) delete t.fields['_odoKm']; else t.fields['_odoKm'] = n;
+      t.fields['_odoText'] = OdometerView.formText(byTruck.get(t.id));
+    }
+    applyEntityFilters(entityKey);
+    note(OdometerView.listNote(trucks.filter(t => t.fields['Active'] && byTruck.has(t.id))
+      .map(t => ({ plate: t.fields['License Plate'], fields: byTruck.get(t.id) })), Date.now()));
+  } catch (e) {
+    if (shown()) {
+      // the truck records outlive the odometer read in the cache: a number of an earlier read must not stay under
+      // a message that says nothing loaded
+      for (const t of trucks) { delete t.fields['_odoKm']; t.fields['_odoText'] = 'δεν φόρτωσαν'; }
+      applyEntityFilters(entityKey);
+      note('⚠ Τα χιλιόμετρα δεν φόρτωσαν');
+    }
+    if (typeof logError === 'function') logError(e, 'trucks odometer');
   }
 }
 
@@ -2221,7 +2273,7 @@ function _renderEntityCardV2(entityKey, rec, panel) {
     <div class="detail-body ecard-body">
       ${cfg.cardKm ? `<div class="ecard-sec">
         <div class="ecard-sec-title">Χιλιόμετρα</div>
-        <div class="ecard-sec-body" id="ec_${recId}_km">Φόρτωση…</div>
+        <div class="ecard-sec-body"><div id="ec_${recId}_km">Φόρτωση…</div><div id="ec_${recId}_kmsvc"></div></div>
       </div>` : ''}
       ${(cfg.cardDocs || []).length ? `<div class="ecard-sec">
         <div class="ecard-sec-title">${cfg.cardDocsTitle || 'Έγγραφα'}
@@ -2280,6 +2332,7 @@ function _renderEntityCardV2(entityKey, rec, panel) {
       </div>` : ''}
     </div>`;
 
+  if (cfg.cardKm) _loadEntityCardOdometer(rec);
   if (cfg.cardMaint) _loadEntityCardMaint(entityKey, rec);
   if (cfg.cardRt) _loadEntityCardRT(entityKey, rec);
   if (cfg.cardLocalMoves) _loadEntityCardLocalMoves(rec);
@@ -2305,6 +2358,17 @@ async function _loadEntityCardLocalMoves(rec) {
   }
 }
 
+async function _loadEntityCardOdometer(rec) {
+  const put = (html) => { const el = document.getElementById(`ec_${rec.id}_km`); if (el) el.innerHTML = html; };
+  try {
+    const f = (await _truckOdometers()).get(rec.id);
+    put(f ? OdometerView.cardHtml(f, Date.now()) : `<div class="ecard-empty">Χωρίς ένδειξη από το Geotab.</div>`);
+  } catch (e) {
+    put(`<div class="ecard-fail">⚠ Δεν φόρτωσαν τα χιλιόμετρα.</div>`);
+    if (typeof logError === 'function') logError(e, 'entity card: odometer');
+  }
+}
+
 async function _loadEntityCardMaint(entityKey, rec) {
   const cfg = ENTITY_CONFIG[entityKey];
   const recId = rec.id;
@@ -2323,18 +2387,16 @@ async function _loadEntityCardMaint(entityKey, rec) {
       (!byWorkshop && !!plate && _ecPlate(r.fields['Vehicle Plate']) === _ecPlate(plate))
     ).sort((a, b) => String(b.fields['Date'] || '').localeCompare(String(a.fields['Date'] || '')));
 
-    const kmEl = document.getElementById(`ec_${recId}_km`);
+    const kmEl = document.getElementById(`ec_${recId}_kmsvc`);
     if (kmEl) {
-      // Latest recorded odometer reading. NOT a live odometer: 72/1091 history
-      // rows carry a reading (measured 29/8), so absence is the common case
-      // and must say so instead of showing a stale-looking zero (rule #3).
+      // The odometer ON THE DAY of the last service that wrote one: an event of the service, under the current
+      // number from Geotab, never a second «current» (principle 3). Most services carry none, so absence is silent.
       // The mock's «επόμενο σέρβις» progress bar is NOT built: next_service_km
       // is 0/1091 — unbacked design, recorded in OBSERVATIONS for the owner.
       const withOdo = mine.filter(r => r.fields['Odometer km'] != null && r.fields['Odometer km'] !== '');
       kmEl.innerHTML = withOdo.length
-        ? `<div class="ecard-km"><span class="ecard-km-num">${parseFloat(withOdo[0].fields['Odometer km']).toLocaleString('el-GR')}</span><span class="ecard-km-unit">χλμ</span></div>
-           <div class="ecard-km-sub">τελευταία ένδειξη σε σέρβις · ${_ecDate(withOdo[0].fields['Date'])}</div>`
-        : `<div class="ecard-empty">Δεν έχει καταχωρηθεί ένδειξη χιλιομέτρων.</div>`;
+        ? `<div class="ecard-km-sub">σε σέρβις ${_ecDate(withOdo[0].fields['Date'])} · ${parseFloat(withOdo[0].fields['Odometer km']).toLocaleString('el-GR')} χλμ</div>`
+        : '';
     }
 
     const mhEl = document.getElementById(`ec_${recId}_mh`);
@@ -2381,11 +2443,9 @@ async function _loadEntityCardMaint(entityKey, rec) {
     // ήταν πιο ειλικρινής, φαινόταν σπασμένη.
     //
     // Το μήνυμα μένει στο «mh» (ΖΗΜΙΕΣ & ΕΠΙΣΚΕΥΕΣ), που ΕΙΝΑΙ το ιστορικό
-    // συντήρησης. Τα ΧΙΛΙΟΜΕΤΡΑ είναι ΠΑΡΑΓΩΓΟ αυτού, οπότε παίρνουν «—»:
-    // κανόνας #3 (άγνωστο, όχι μηδέν) και κανόνας #1 τηρείται — η αποτυχία
-    // ακούγεται, μία φορά, στην ενότητα που της ανήκει.
-    const kmEl = document.getElementById(`ec_${recId}_km`);
-    if (kmEl) kmEl.innerHTML = `<div class="ecard-empty">—</div>`;
+    // συντήρησης. Τα ΧΙΛΙΟΜΕΤΡΑ έρχονται από το Geotab με δική τους ανάγνωση
+    // (122) και δεν τα αγγίζει αυτή η αποτυχία· η μικρή γραμμή «σε σέρβις»
+    // μένει κενή.
     const mhFail = document.getElementById(`ec_${recId}_mh`);
     if (mhFail) mhFail.innerHTML = `<div class="ecard-fail">⚠ Δεν φόρτωσε το ιστορικό συντήρησης.</div>`;
     if (typeof logError === 'function') logError(e, 'entity card: maint history');
