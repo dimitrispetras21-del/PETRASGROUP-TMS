@@ -126,7 +126,9 @@ test('F4α-T1: requestId only on REQUEST_ROUTES (else client_request_route, zero
       // T25: the three 072b routes (live 26/10); their drift to PLAN_ROUTES is held by tests/wn5-plan-api-worker.test.mjs
       'POST /plan/rt/:id/handover', 'PATCH /plan/segments/:id', 'POST /plan/segments/:id/remove',
       // 099 «Αλλαγή στον δρόμο» (owner 2/11): its preview; the same drift test holds it to PLAN_ROUTES
-      'POST /plan/transfer']);
+      'POST /plan/transfer',
+      // 131 (ops T232): the confirmed pallets an act of the load board would take back
+      'POST /plan/loads/apply']);
   // a draft route has no dry run (102: a draft is not a trip) - the client refuses one before any fetch
   const d = planSandbox(() => json(200, { ok: true }));
   const r = await outcome(d, "planFetch('POST', '/plan/drafts/7/delete', { body: { version: 1 }, dry: true })");

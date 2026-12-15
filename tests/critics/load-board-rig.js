@@ -29,14 +29,18 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
     + '<div id="weekly" style="padding:24px">Εβδομαδιαίο Εθνικών (υποκατάστατο)</div></body></html>');
   await page.addScriptTag({ content: "var FEATURES = { WN_LOADS: true }; function featureOn(n) { return FEATURES[n] === true; } var WN5L = { CAP: 33 }; var WN_LOADS_FROM = '';"
     // the base of wave 2a, faked at planFetch (core/plan-api.js): a 121 read, and the send it answers
-    + " window.__calls = []; window.__read = null; async function planFetch(m, p, o) { window.__calls.push([m, p, o && o.body, o && o.requestId]); if (m === 'GET') return JSON.parse(JSON.stringify(window.__read));"
+    + " window.__calls = []; window.__read = null; async function planFetch(m, p, o) { window.__calls.push([m, p, o && o.body, o && o.requestId, !!(o && o.dry)]); if (m === 'GET') return JSON.parse(JSON.stringify(window.__read));"
     // core/plan-api.js's own contract: request_id is never in the body, and only the request routes take one (a UUID)
-    + " if (o.body && 'request_id' in o.body) throw new Error('client_body_key'); if ((p === '/plan/loads/apply') !== (o.requestId !== undefined)"
+    + " if (o.body && 'request_id' in o.body) throw new Error('client_body_key'); if ((p === '/plan/loads/apply' && !o.dry) !== (o.requestId !== undefined)"
     + "   || (o.requestId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(o.requestId))) throw new Error('client_request_route');"
     + " if (o.body.order_id === 9) { const e = new Error('Η παραγγελία άλλαξε στον πίνακα από άλλον — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε'); e.kind = 'refusal'; throw e; }"
     + " if (window.__slow) await new Promise((r) => setTimeout(r, window.__slow));"
     // wave 2b: the 123 act, kept by the fake base in its read (a new load becomes rt 777), or refused as the base would
     + " if (p === '/plan/loads/apply') { if (window.__refuseApply) { const e = new Error('Δεν περιμένουν τόσες παλέτες για αυτό το σημείο — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε'); e.kind = 'refusal'; window.__refuseApply = false; throw e; }"
+    // 131: an act that takes back confirmed pallets: need_token, then the list and the token of its dry run, then the act
+    + "   const no = (kind, text) => Object.assign(new Error(text), { kind: kind }); if (o.dry) return { ok: true, dry_run: true, needs_confirm: window.__confirmed.length > 0, confirm_token: 'tok' + window.__confirmed.length, consequences: window.__confirmed };"
+    + "   if (o.body.confirm_token && o.body.confirm_token !== 'tok' + window.__confirmed.length) throw no('stale', 'Κάτι άλλαξε από τότε που είδες τη λίστα');"
+    + "   if (window.__confirmed.length && !o.body.confirm_token) { if (window.__unconfirm) window.__confirmed = []; throw no('need_token', 'Η πράξη θέλει επιβεβαίωση'); }"
     + "   const nw = {}; Object.keys(o.body.set).forEach((k) => { const m = /^load:(\\w+):(\\w+)$/.exec(k), v = o.body.set[k]; if (!m) return; const L = window.__read.loads;"
     + "     let rt = m[1]; if (/^new/.test(rt)) { rt = window.__nextRt++; nw[k] = rt; } else rt = +rt; const i = L.findIndex((l) => l.rt_id === rt && l.side === m[2]);"
     // wave 4 (126): a line {free: 'x<k>', location_id} becomes a point of its own (unordered), answered in ids.free
@@ -50,8 +54,8 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
     + "   const fr = Object.assign({}, window.__free); window.__free = {};"
     + "   return { ok: true, ids: { new: nw, free: fr, told_intl: window.__toldIntl || [] }, notice_ids: (window.__noticeIds || []).concat((window.__toldIntl || []).map((x) => x.id)) }; }"
     + " window.__calls.push(['END', p]); return { ok: true }; }"
-    + " var PlanApi = { isDesigned: (e) => !!e && e.kind === 'refusal', slot: () => ({ id: 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16)) }) };"
-    + " window.__nextRt = 777; window.__nextShip = 9001; window.__free = {};"
+    + " var PlanApi = { isDesigned: (e) => !!e && ['refusal', 'need_token', 'stale'].includes(e.kind), slot: () => ({ id: 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16)) }) };"
+    + " window.__nextRt = 777; window.__nextShip = 9001; window.__free = {}; window.__confirmed = []; window.__unconfirm = false;"
     // the catalogue (PlanIds) as the board reads it for a line typed without an order: synthetic places, the hub is 1
     + " window.__places = [{ id: 1, label: 'VEROIA TEST' }, { id: 7, label: 'TRIKALA TEST' }, { id: 8, label: 'KOZANI TEST' }];"
     + " var PlanIds = { load: async () => ({ ok: true }), hub: () => 1, list: () => window.__places.map((x) => Object.assign({ active: true }, x)), place: (id) => { const x = window.__places.find((q) => q.id === id); return x ? { id: x.id, name: x.label, legacy_id: 'rec' + x.id } : null; } };" });
@@ -199,6 +203,62 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
   const refusedA = await page.evaluate(async () => { const B = WN5Loads.board, f = B.S.frames.find((x) => x.db === '501:ANODOS'); window.__refuseApply = true;
     B.setQty(f.id, f.items[0].ship, 2); await new Promise((r) => setTimeout(r, 300)); return { n: B.S.frames.find((x) => x.db === '501:ANODOS').items[0].n, alert: B.ui.alerts.join(' ') }; });
   ok(refusedA.n === 4 && /Δεν περιμένουν τόσες παλέτες/.test(refusedA.alert), 'a change the base refuses goes back and says the base\'s words');
+  // 131 (ops T232): an act that takes back confirmed pallets asks first. need_token → the dry run's list in a modal over the sheet →
+  // «Επιβεβαίωση» sends the same act with the token, «Άκυρο» and Escape put the act back with nothing sent
+  {
+    await page.addScriptTag({ path: path.join(ROOT, 'core/wn5-labels.js') });
+    const ROW = { kind: 'pallets_confirmed', leg_id: 5, pl_movement_id: 7, event_type: 'LOADING', taken: 4, given: 0 };
+    const dlg = page.locator('#wn5-loads dialog.cf');
+    const start = (n, rows, gone) => page.evaluate(([n, rows, gone]) => { const B = WN5Loads.board, f = B.S.frames.find((x) => x.db === '501:ANODOS');
+      window.__confirmed = rows; window.__unconfirm = !!gone; window.__n0 = window.__calls.length; window.__a0 = B.ui.alerts.length; B.setQty(f.id, f.items[0].ship, n); }, [n, rows, gone]);
+    // until the write is answered and the question gone (never a fixed wait: a busy machine takes its time)
+    const settled = () => page.waitForFunction(() => { const B = WN5Loads.board; return !B.ui.pending.length && !document.getElementById('wn5-loads').shadowRoot.querySelector('dialog.cf') && window.__calls.slice(window.__n0).some((c) => c[0] === 'POST'); });
+    const after = async () => { await settled(); return page.evaluate(() => { const B = WN5Loads.board;
+      return { n: B.S.frames.find((x) => x.db === '501:ANODOS').items[0].n, alert: B.ui.alerts.slice(window.__a0).join(' '), dialogs: document.getElementById('wn5-loads').shadowRoot.querySelectorAll('dialog').length,
+        posts: window.__calls.slice(window.__n0).filter((c) => c[0] === 'POST').map((c) => [c[4] ? 'dry' : 'act', c[2].confirm_token || null, c[3] || null]), sets: window.__calls.slice(window.__n0).filter((c) => c[0] === 'POST').map((c) => JSON.stringify([c[2].expect, c[2].set])) }; }); };
+    await start(3, [ROW]); await dlg.waitFor();
+    const open = await page.evaluate(() => { const d = document.getElementById('wn5-loads').shadowRoot.querySelector('dialog.cf'), r = d.getBoundingClientRect();
+      return { modal: d.matches(':modal'), text: d.textContent, focus: document.getElementById('wn5-loads').shadowRoot.activeElement.textContent, inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, wide: d.scrollWidth <= d.clientWidth }; });
+    await page.screenshot({ path: path.join(OUT, 'built-6b-confirm.png') });
+    ok(open.modal && open.inView && open.wide && open.focus === 'Άκυρο' && /επιβεβαιωμένη γραμμή παλετών · φόρτωση · πήραμε 4 · δώσαμε 0/.test(open.text), '131: confirmed pallets are listed in a modal, the focus on «Άκυρο»: ' + JSON.stringify(open));
+    await page.keyboard.press('Escape'); let c = await after();
+    ok(c.n === 4 && c.dialogs === 0 && JSON.stringify(c.posts.map((x) => x[0])) === '["act","dry"]' && /Δεν γράφτηκε: .+ Γύρισε όπως ήταν\./.test(c.alert) && await page.evaluate(() => WN5Loads.board.S.open),
+      '131: Escape is «Άκυρο»: the act goes back, nothing more is sent, the sheet stays open: ' + JSON.stringify(c));
+    await start(3, [ROW]); await dlg.locator('button', { hasText: 'Άκυρο' }).click(); c = await after();
+    ok(c.n === 4 && c.posts.length === 2, '131: «Άκυρο» the same');
+    await start(3, [ROW]); await dlg.locator('button', { hasText: 'Επιβεβαίωση' }).click(); c = await after();
+    ok(c.n === 3 && !c.alert && c.dialogs === 0 && c.posts.length === 3 && c.posts[2][1] === 'tok1' && c.posts[2][2] && c.posts[2][2] !== c.posts[0][2] && new Set(c.sets).size === 1,
+      '131: «Επιβεβαίωση» sends the same act with the token, as a new request: ' + JSON.stringify(c.posts));
+    // one more row confirmed while the question is open: the base refuses, the act goes back, its words are said
+    await start(2, [ROW]); await dlg.waitFor(); await page.evaluate((r) => { window.__confirmed = [r, r]; }, ROW); await dlg.locator('button.go').click(); c = await after();
+    ok(c.n === 3 && /Κάτι άλλαξε/.test(c.alert), '131: a list that changed meanwhile is refused and said: ' + c.alert);
+    // not confirmed any more when the list is read: nothing to ask, the act goes
+    await start(4, [ROW], true); c = await after();
+    ok(c.n === 4 && c.dialogs === 0 && c.posts.length === 3 && !c.alert, '131: an empty list asks nothing: ' + JSON.stringify(c.posts));
+    // closed before the answer: a no, said by the app; the writes after it still go
+    await page.evaluate(() => { window.__toasts = []; window.toast = (t) => window.__toasts.push(t); });
+    await start(2, [ROW]); await dlg.waitFor(); await page.evaluate(async () => { WN5Loads.close(); for (let i = 0; i < 100 && !window.__toasts.length; i++) await new Promise((r) => setTimeout(r, 50)); window.__confirmed = []; await WN5Loads.open(); });
+    c = await after();
+    ok(c.n === 4 && c.dialogs === 0 && await page.evaluate(() => /Δεν γράφτηκε: .+-\d+.*έκλεισε πριν την επιβεβαιώσεις/.test(window.__toasts.join(' '))), '131: the sheet closed under the question: nothing is written, and it is said by name');
+    // closed and opened again while the dry run is on its way: still a no, never a question over the new opening
+    await page.evaluate(() => { window.__toasts = []; window.__slow = 400; }); await start(2, [ROW]);
+    await page.evaluate(async () => { WN5Loads.close(); await WN5Loads.open(); window.__slow = 0; }); await page.waitForFunction(() => window.__toasts.length > 0); c = await after();
+    ok(c.n === 4 && c.dialogs === 0 && JSON.stringify(c.posts.map((x) => x[0])) === '["act","dry"]', '131: opened again before the list came: a no, nothing asked over the new sheet: ' + JSON.stringify(c.posts));
+    // a number the base does not take (an order may hold 10,5 or 120): said with its cause, nothing sent
+    await page.evaluate(() => { window.__confirmed = []; window.__n0 = window.__calls.length; window.__a0 = WN5Loads.board.ui.alerts.length; });
+    const odd = await page.evaluate(() => { const B = WN5Loads.board, o = B.S.orders.find((x) => x.sent && !x.del && x.ships.some((y) => y.db != null)), sh = o.ships.find((y) => y.db != null), n = sh.n;
+      const out = []; for (const extra of [0.5, 120]) { sh.n = B.placed(sh.id) + extra; const a0 = B.ui.alerts.length; if (extra === 120) B.put([sh.id], { day: o.day }); else B.strike(sh.id); out.push(B.ui.alerts.slice(a0).join(' ')); } sh.n = n; B.ui.alerts.splice(window.__a0);
+      return { out: out, posts: window.__calls.slice(window.__n0).filter((c) => c[0] === 'POST').length, bad: B.check() }; });
+    ok(odd.posts === 0 && odd.out.length === 2 && odd.out.every((t) => /ακέραιες, από 1 έως 99/.test(t)), '131: 120 pallets dragged and 0,5 struck are refused with their cause, nothing sent: ' + JSON.stringify(odd));
+    await start(3, []); c = await after(); ok(c.n === 3 && c.posts.length === 1, '131: the next act goes as always, one request');
+    await start(4, []); await after();
+    // his hand is busy when the question comes: it waits for him to finish
+    await page.evaluate(() => { window.__slow = 1000; }); await start(3, [ROW]);
+    await page.locator('#wn5-loads #right .frame[data-frame] .row .n').first().dblclick().catch(() => {}); const typing = await page.evaluate(() => !!document.getElementById('wn5-loads').shadowRoot.querySelector('.nin'));
+    await page.waitForFunction(() => window.__calls.slice(window.__n0).some((c) => c[4])); await page.waitForTimeout(1500); const held = await dlg.count(); await page.keyboard.press('Escape'); await dlg.waitFor(); await dlg.locator('button', { hasText: 'Άκυρο' }).click();
+    await page.evaluate(() => { window.__slow = 0; window.__confirmed = []; delete window.toast; }); c = await after();
+    ok(typing && held === 0 && c.n === 4, '131: the question waits while he types: typing ' + typing + ', dialogs meanwhile ' + held);
+  }
   // wave 4 (126): a line without an order that names no place of the catalogue cannot be made: it goes back, said; nothing reaches the base
   const free = await page.evaluate(async () => { const B = WN5Loads.board, n0 = window.__calls.length, a0 = B.ui.alerts.length; B.addFreeDay('2026-12-10', 'Trikala', 3);
     await new Promise((r) => setTimeout(r, 200)); return { posts: window.__calls.slice(n0).filter((c) => c[0] === 'POST').length, frames: B.S.frames.filter((x) => x.day === '2026-12-10').length, alert: B.ui.alerts.slice(a0).join(' ') }; });

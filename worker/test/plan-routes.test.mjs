@@ -4,7 +4,7 @@
 //     or its typed args (reads) — the deferred 071 rules speak at that RPC's
 //     COMMIT, a second RPC would run after the first committed;
 //   - writes are closed until day L (409 writes_closed, zero DB calls), except
-//     {"dry_run": true} on the seven RPCs that support it (072's four, 072b's three; decision 22);
+//     {"dry_run": true} on the nine RPCs that support it (072's four, 072b's three, 099's, 131's; decision 22);
 //   - the reply is passed through as the DB wrote it (the DB cuts by role),
 //     but an `amount` never reaches a role outside owner/accountant;
 //   - refusals: plan:<code> → 422 Greek, need_token → 428, 23P01 → truck_busy,
@@ -202,9 +202,11 @@ const WRITES = [
   ['/plan/drafts/move', 'POST', { piece_ids: [4], from: { draft_id: 7, version: 4 }, to: { draft_id: 8, version: 1 } }, 'plan_draft_move', {}],
   ['/plan/drafts/7/delete', 'POST', { version: 5, reason: 'άλλο φορτηγό' }, 'plan_draft_delete', { draft_id: 7 }],
   ['/plan/drafts/7/realize', 'POST', { version: 6, legs: { pieces: [{ piece_id: 5 }], target: { new_rt: { trip_type: 'OWNED', later: true }, side: 'KATHODOS' }, stops: [] },
-    request_id: '6f1c2a3e-0000-4000-8000-0000000102aa' }, 'plan_draft_realize', { draft_id: 7 }]
+    request_id: '6f1c2a3e-0000-4000-8000-0000000102aa' }, 'plan_draft_realize', { draft_id: 7 }],
+  // 123 / 131 - an act of the load board; 131 gave it a dry run (the confirmed pallets it would take back)
+  ['/plan/loads/apply', 'POST', { expect: { 'gone:41': null }, set: { 'gone:41': 2 }, confirm_token: 'abc' }, 'plan_board_apply', {}]
 ];
-const DRY_CAPABLE = ['plan_move_pieces', 'plan_rt_update', 'plan_rt_clear', 'plan_delete', 'plan_seg_change', 'plan_seg_fix', 'plan_seg_remove', 'plan_transfer'];
+const DRY_CAPABLE = ['plan_move_pieces', 'plan_rt_update', 'plan_rt_clear', 'plan_delete', 'plan_seg_change', 'plan_seg_fix', 'plan_seg_remove', 'plan_transfer', 'plan_board_apply'];
 // decision 41 (b): the delete-type acts stay owner + dispatcher (the removal of a handover among them); every
 // other write is every role's
 const DELETE_TYPE = ['plan_rt_clear', 'plan_delete', 'plan_seg_remove'];
@@ -224,7 +226,7 @@ test('writes closed: every write route → 409 writes_closed with ZERO DB calls,
   }
 });
 
-test('writes closed: dry_run passes ONLY on the eight RPCs that support it; elsewhere it is still 409', async () => {
+test('writes closed: dry_run passes ONLY on the nine RPCs that support it; elsewhere it is still 409', async () => {
   for (const fn of DRY_CAPABLE) on('POST', `rpc/${fn}`, (u, b) => json({ ok: true, op: fn, dry_run: true, needs_confirm: false, confirm_token: 'tok', consequences: [], echo: b }));
   for (const [p, method, body, fn, merged] of WRITES) {
     calls.length = 0;
@@ -1298,6 +1300,24 @@ test('123: POST /plan/loads/apply → one plan_board_apply {p, p_actor, p_role} 
     assert.match(r.json.error.message, text);
     assert.doesNotMatch(r.json.error.message, /RT-\d|\(\d/, `${code}: no code in the text (owner 8/11)`);
   }
+});
+
+test('131: an act of the board that takes back confirmed pallets: 428 need_token, its dry run as the base wrote it, then the act with the token; a list that changed → 422', async () => {
+  const set = { 'load:9:ANODOS': null }, expect = { 'load:9:ANODOS': { day: '2026-12-17', lines: [{ shipment_id: 41, pallets: 6, hour: null }], local: false } };
+  const list = [{ kind: 'pallets_confirmed', leg_id: 5, pl_movement_id: 7, event_type: 'LOADING', taken: 6, given: 0 }];
+  on('POST', 'rpc/plan_board_apply', (u, b) => (b.p.dry_run
+    ? json({ ok: true, op: 'plan_board_apply', dry_run: true, needs_confirm: true, confirm_token: 'tok', consequences: list })
+    : !b.p.confirm_token ? planReject('need_token', 'plan_board_apply')
+      : b.p.confirm_token !== 'tok' ? planReject('stale_confirm', 'plan_board_apply') : json({ ok: true, op: 'plan_board_apply', dry_run: false, ids: {}, warnings: [], notice_ids: [] })));
+  const no = await callOpen('dispatcher', 'POST', '/plan/loads/apply', { request_id: 'r-1', expect, set });
+  assert.equal(no.status, 428, no.text);
+  assert.equal(no.json.error.code, 'need_token');
+  const dry = await callOpen('dispatcher', 'POST', '/plan/loads/apply', { expect, set, dry_run: true });
+  assert.equal(dry.status, 200, dry.text);
+  assert.deepEqual(dry.json.consequences, list);
+  assert.equal((await callOpen('dispatcher', 'POST', '/plan/loads/apply', { request_id: 'r-2', expect, set, confirm_token: 'old' })).json.error.code, 'stale_confirm');
+  const yes = await callOpen('dispatcher', 'POST', '/plan/loads/apply', { request_id: 'r-3', expect, set, confirm_token: 'tok' });
+  assert.equal(yes.status, 200, yes.text);
 });
 
 test('124: POST /plan/loads/unjoin → one plan_board_unjoin {p, p_actor, p_role} for owner / dispatcher; board_unjoin → 422 in Greek with the detail apart; 503 before 124', async () => {
