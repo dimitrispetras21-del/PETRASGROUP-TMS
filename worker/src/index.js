@@ -6484,8 +6484,8 @@ function legacyRowRefusal(table, role, rows, origin, env) {
 }
 __name(legacyRowRefusal, "legacyRowRefusal");
 // One row per route: method + path → resource (PLAN_PERMS) + RPC. `dryRun`
-// marks the eight RPCs that take {"dry_run": true} and write nothing then
-// (072's four, 072b's three, 099's plan_transfer);
+// marks the nine RPCs that take {"dry_run": true} and write nothing then
+// (072's four, 072b's three, 099's plan_transfer, 131's plan_board_apply);
 // ONLY those pass the closed switch with it — any other RPC would ignore the
 // flag and write (plan_orders_create has no dry run).
 // `migration`: the migration that brings the RPC, when it is not 072 (the 503
@@ -6551,8 +6551,9 @@ var PLAN_ROUTES = [
   { method: "POST", re: /^\/plan\/loads\/send$/, resource: "loads-send", rpc: "plan_board_send", migration: "121" },
   // 123 — one act of the board's sheet (owner 5/12, wave 2b): {request_id, expect, set} per load and per «δεν
   // υπάρχουν»; a stale screen is refused (board_changed) and nothing is written. Owner + dispatcher only (E1).
-  // Deploy guard marker (worker-guard --lapply).
-  { method: "POST", re: /^\/plan\/loads\/apply$/, resource: "loads-apply", rpc: "plan_board_apply", migration: "123" },
+  // Deploy guard marker (worker-guard --lapply). 131: an act that takes back confirmed pallets is refused (need_token,
+  // 428) until it carries the token of its own dry run; a dry run needs no request_id.
+  { method: "POST", re: /^\/plan\/loads\/apply$/, resource: "loads-apply", rpc: "plan_board_apply", dryRun: true, migration: "123" },
   // 124 — the undo of a join (owner 5/12, E2): when the Weekly gives a board load the truck of that day's other side,
   // PATCH /plan/rt puts it in that trip (answer.joined); this takes it out again, {rt_id, side}, to a trip of its own
   // with the same vehicle. Owner + dispatcher only (E1). Deploy guard marker (worker-guard --ljoin).

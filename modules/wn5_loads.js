@@ -151,6 +151,19 @@ h1,h2,h3{margin:0}
 .lkbtn:hover,.lkbtn:focus-visible{background:var(--accent-bg);outline:0}
 .lkrow:focus-visible,.lkbtn:focus-visible{box-shadow:0 0 0 3px var(--accent-bg)}
 .lkrow+.lkbtn{margin-top:6px;box-shadow:0 -7px 0 -6px #E6E8EC}
+/* 131: the one question of the board, before confirmed pallets are taken back. A native modal dialog: the sheet behind it is inert, the focus stays in
+   it, Escape is «Άκυρο» */
+.cf{width:440px;max-width:calc(100vw - 32px);margin:auto;padding:20px 22px 16px;border:0;border-radius:16px;background:#fff;color:var(--body);box-shadow:var(--shadow-float);overscroll-behavior:contain}
+.cf::backdrop{background:rgba(0,0,16,.36);overflow:hidden;overscroll-behavior:contain}
+.cf h1{font-size:17px;font-weight:600;line-height:1.3;color:var(--ink)}
+.cf p{margin:8px 0 0}
+.cf ul{margin:12px 0 0;padding:10px 14px 10px 30px;max-height:40vh;overflow-y:auto;border-radius:10px;background:var(--bg);color:var(--ink);font-variant-numeric:tabular-nums}
+.cf li+li{margin-top:6px}
+.cf form{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+.cf button{height:34px;padding:0 16px;border:1px solid #D9DBE0;border-radius:999px;background:#fff;color:var(--ink);font-weight:600}
+.cf button:hover{background:var(--bg)}
+.cf button.go{border-color:var(--accent);background:var(--accent);color:#fff}
+.cf button.go:hover{border-color:var(--link);background:var(--link)}
 /* the line whose order is being written in the form: it is the one the form will tie */
 .row.free.pending{box-shadow:inset 3px 0 0 var(--accent)}
 .row.lost .rf{color:var(--help);font-weight:500;text-decoration:line-through}      /* its order was deleted outside: the reference is still there to read (5.6:1), struck */
@@ -354,6 +367,9 @@ const SIDE_OF = { A: 'ANODOS', K: 'KATHODOS' };
 const NOT_FIRST = 'Το φορτίο δεν γράφτηκε πρώτο, άρα ούτε αυτή η αλλαγή του.';
 // 127: the words of a cancelled local loading when the labels (core/wn5-labels.js) are not loaded - never silent
 const LOCAL_OFF = 'Οι φορτώσεις με τοπικό αυτού του φορτίου ακυρώθηκαν.';
+// 131: the words of the list when the labels are not loaded, and what is said when the sheet was closed before he answered
+const PALLETS_BACK = 'Επιβεβαιωμένη γραμμή παλετών αντιλογίζεται.';
+const CLOSED_UNASKED = 'Μια κίνηση του πίνακα δεν γράφτηκε: αντιλογίζει επιβεβαιωμένες παλέτες και ο πίνακας έκλεισε πριν την επιβεβαιώσεις.';
 const INTL_TOLD = 'Ενημερώθηκε ο υπεύθυνος διεθνών για όσες δεν υπάρχουν. Την παραγγελία τη διορθώνει εκείνος.';
 const INTL_FOUND = 'Ενημερώθηκε ο υπεύθυνος διεθνών ότι βρέθηκαν τελικά.';
 // an act the sheet cannot send at all (a bug, not a rule): never the free-line words, which would name the wrong cause
@@ -454,7 +470,17 @@ function writeBase(p, done) {
     }
     try {
       // one id per act (PlanApi.slot: crypto.randomUUID, or a loud client_no_uuid), the same on a re-send after login (F36)
-      const ans = await planFetch('POST', '/plan/loads/apply', { body: body, requestId: PlanApi.slot().id });
+      let ans;
+      try { ans = await planFetch('POST', '/plan/loads/apply', { body: body, requestId: PlanApi.slot().id }); }
+      catch (err) {
+        if (!err || err.kind !== 'need_token') throw err;
+        // 131 (073, D-8): the act takes back pallets someone has confirmed, and the base wrote nothing. Its dry run gives the list and
+        // the token; with his yes the same act goes again, as a new request (the first one left no trace)
+        const dry = await planFetch('POST', '/plan/loads/apply', { body: body, dry: true });
+        // needs_confirm false: what was confirmed is not any more, so there is nothing to ask
+        if (dry.needs_confirm && !(await confirmed(p.l, dry.consequences))) { const e = new Error(''); e.lbQuiet = true; throw e; }
+        ans = await planFetch('POST', '/plan/loads/apply', { body: Object.assign({}, body, { confirm_token: dry.confirm_token }), requestId: PlanApi.slot().id });
+      }
       // E7 (owner 5/12): «δεν υπάρχουν» on a point of an international order went to its dispatcher as a notice; he corrects the order.
       // ids.told_intl (125, [{id, gone}]) holds only those: notice_ids also carries the act's other notices (a load's new day). gone false =
       // the notice that cancels («υπάρχουν τελικά», or a step back of a strike), said as what it is
@@ -487,6 +513,14 @@ function writeBase(p, done) {
       throw err;
     }
   });
+}
+// the question, put when his hands are free (like any change from outside, E11): the writes after this one wait for the answer.
+// true = yes. A sheet closed before the answer is a no, and it is said where he is now (principle 1)
+async function confirmed(label, list) {
+  while (ctl.E.S.open && ctl.busy()) await new Promise(function (r) { setTimeout(r, 120); });
+  const yes = ctl.E.S.open ? await ctl.ask(label, list) : null;
+  if (yes === null && typeof toast === 'function') toast(CLOSED_UNASKED, 'error');
+  return yes === true;
 }
 function queue(p, done, E, run) {
   writing = writing.then(async function () {
@@ -580,7 +614,19 @@ function mount() {
   });
   const { find, order, placed, goneOf, rest, frame, keyOf, item, total, check, overs, mine, nameOf, placeOf, hint, untouched, say, put, moveItem, setQty, setDay, setLocal, setHour, addFreeDay, addFree, loose, cands, linkFree, orderFromFree, locals, asks, showF, showO, showS, stays, inStock, awayAsks, gone, send, unsend, strike, unstrike, sheet, undo, redo, flushExt, extChange, extDelete, extTruck, extArrive, shown, inkIds, selIds, dayList, calDays, waits, byDay } = E;
   function status() { var el = $('#wr'); if (el) el.textContent = E.ui.pending.some(function (p) { return Date.now() - p.t0 >= cfg.sayAfter; }) ? 'Γράφεται…' : ''; }
-  function busy() { return !!(carry || down || edit || kb || lk || formFor); }
+  function busy() { return !!(carry || down || edit || kb || lk || formFor || cf); }
+  /* 131: the list of confirmed pallets an act takes back, and his yes. Resolves true, false («Άκυρο», Escape) or null (the sheet was closed) */
+  var cf = null;
+  function ask(label, list) { return new Promise(function (resolve) {
+    var el = document.createElement('dialog'); el.className = 'cf'; el.setAttribute('aria-labelledby', 'lbcf');
+    el.innerHTML = '<h1 id="lbcf">Επιβεβαιωμένες παλέτες</h1><p>' + (label ? esc(label) + '. ' : '') + 'Η κίνηση αντιλογίζει παλέτες που έχουν ήδη επιβεβαιωθεί:</p><ul>'
+      + (Array.isArray(list) ? list : []).map(function (c) { return '<li>' + esc(typeof WN5Lab !== 'undefined' ? WN5Lab.consequenceLine(c).text : PALLETS_BACK) + '</li>'; }).join('')
+      + '</ul><form method="dialog"><button value="no" autofocus>Άκυρο</button><button value="yes" class="go">Επιβεβαίωση</button></form>';
+    // its keys and presses are its own: the sheet under it must not move
+    ['keydown', 'pointerdown', 'click'].forEach(function (t) { el.addEventListener(t, function (e) { e.stopPropagation(); }); });
+    function end(v) { if (!cf) return; cf = null; el.remove(); flushExt(); resolve(v); }
+    el.addEventListener('close', function () { end(el.returnValue === 'yes'); });
+    tip(null); ROOT.appendChild(el); cf = { end: end }; el.showModal(); }); }
   /* ================= drawing ================= */
   function vars(o) { return '--c:' + PAL[o.col]; }
   function bang(t, ack) { return '<em class="nt"' + (ack ? ' data-ack="' + ack + '"' : '') + ' data-tip="' + esc(t) + '" title="" role="img" aria-label="' + esc(t) + '">!</em>'; }
@@ -950,14 +996,14 @@ function mount() {
       try { await planFetch('POST', '/plan/notices/' + Number(ids[i]) + '/read', { body: {} }); }
       catch (err) { var back = ids.slice(i); E.unread(back); E.external(function () { E.ui.alerts.push('Η ειδοποίηση δεν σημειώθηκε ως διαβασμένη' + (err && err.message ? ': ' + err.message : '.') + ' Ξαναφαίνεται.'); });
         reread(); return; } } })(); }
-  function close() { cancelCarry(); closeLk(); if (edit) { edit.cancel(); edit = null; } kb = null; E.S.open = false; render(); }
+  function close() { cancelCarry(); closeLk(); if (cf) cf.end(null); if (edit) { edit.cancel(); edit = null; } kb = null; E.S.open = false; render(); }
   /* owner 8/12 («να μπουν στον πίνακα κατευθείαν»): an order sent from the Weekly's row is shown at once, on its side's tab, its
      first point that still waits marked and in view. false = the board has no such order (said by the caller, never silent) */
   function show(ref) { var hit = E.S.orders.filter(function (x) { return x.db && !x.del && x.sent && (ref.order_id != null ? x.db.order_id === ref.order_id : x.db.nat_order_id === ref.nat_order_id); });
     var o = hit.filter(function (x) { return x.ships.some(function (s) { return rest(s.id) > 0; }); })[0] || hit[0]; if (!o) return false;
     var s = o.ships.filter(function (x) { return rest(x.id) > 0; })[0]; E.S.kind = o.kind; E.ui.cur = s ? s.id : null; render();
     var el = $('#left .row.cur') || $('#left [data-order="' + o.id + '"]'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' }); return true; }
-  return { E: E, render: render, close: close, show: show };
+  return { E: E, render: render, close: close, show: show, busy: busy, ask: ask };
 }
 
 // opts.focus = {order_id} | {nat_order_id}: the order just sent from the Weekly (WN5Act toBoard), shown when the board opens
