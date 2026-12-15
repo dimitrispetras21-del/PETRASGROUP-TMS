@@ -369,7 +369,11 @@ const NOT_FIRST = 'Το φορτίο δεν γράφτηκε πρώτο, άρα 
 const LOCAL_OFF = 'Οι φορτώσεις με τοπικό αυτού του φορτίου ακυρώθηκαν.';
 // 131: the words of the list when the labels are not loaded, and what is said when the sheet was closed before he answered
 const PALLETS_BACK = 'Επιβεβαιωμένη γραμμή παλετών αντιλογίζεται.';
-const CLOSED_UNASKED = 'Μια κίνηση του πίνακα δεν γράφτηκε: αντιλογίζει επιβεβαιωμένες παλέτες και ο πίνακας έκλεισε πριν την επιβεβαιώσεις.';
+const closedUnasked = function (label) { return 'Δεν γράφτηκε: ' + (label || 'μια κίνηση του πίνακα') + '. Αντιλογίζει επιβεβαιωμένες παλέτες και ο πίνακας έκλεισε πριν την επιβεβαιώσεις. Μαζί της γύρισαν και όσες έκανες μετά στο ίδιο φορτίο.'; };
+// 131: what the base writes is whole pallets, 1 to 99 a line. An order may hold another number (its form takes «10,5» or 120), so a drag
+// or «δεν υπάρχουν» can carry one here: said with its cause, never sent to come back as «refresh the page»
+const NOT_WHOLE = 'Στα «Φορτία» οι παλέτες είναι ακέραιες, από 1 έως 99 σε κάθε γραμμή. Διόρθωσε πρώτα τις παλέτες στην παραγγελία.';
+function notWhole(n) { return n !== Math.round(n); }
 const INTL_TOLD = 'Ενημερώθηκε ο υπεύθυνος διεθνών για όσες δεν υπάρχουν. Την παραγγελία τη διορθώνει εκείνος.';
 const INTL_FOUND = 'Ενημερώθηκε ο υπεύθυνος διεθνών ότι βρέθηκαν τελικά.';
 // an act the sheet cannot send at all (a bug, not a rule): never the free-line words, which would name the wrong cause
@@ -440,12 +444,14 @@ function writeBase(p, done) {
     if (k.charAt(0) === 'G') {
       const q = E.find(id);
       if (!q || q.s.db == null) { done(false, NOT_YET); return; }
+      if (p.a[k] != null && notWhole(+p.a[k])) { done(false, NOT_WHOLE); return; }
       gone.push(['gone:' + q.s.db, p.b[k] == null ? null : +p.b[k], p.a[k] == null ? null : +p.a[k]]);
       continue;
     }
     const b = loadState(E, p.b[k]), a = loadState(E, p.a[k]);
     if (b && b.why) { done(false, b.why); return; }
     if (a && a.why) { done(false, a.why); return; }
+    if (a && a.lines.some(function (l) { return notWhole(l.pallets) || l.pallets < 1 || l.pallets > 99; })) { done(false, NOT_WHOLE); return; }
     const kind = JSON.parse(p.a[k] || p.b[k])[0], f = E.frame(id);
     // a frame still on the screen speaks for itself: without a db it is a load being made (its id comes from that answer, at
     // this act's turn). Only a frame this act removed is named from memory: a remembered id of a frame recreated by a step
@@ -478,7 +484,7 @@ function writeBase(p, done) {
         // the token; with his yes the same act goes again, as a new request (the first one left no trace)
         const dry = await planFetch('POST', '/plan/loads/apply', { body: body, dry: true });
         // needs_confirm false: what was confirmed is not any more, so there is nothing to ask
-        if (dry.needs_confirm && !(await confirmed(p.l, dry.consequences))) { const e = new Error(''); e.lbQuiet = true; throw e; }
+        if (dry.needs_confirm && !(await confirmed(my, p.l, dry.consequences))) { const e = new Error(''); e.lbQuiet = true; throw e; }
         ans = await planFetch('POST', '/plan/loads/apply', { body: Object.assign({}, body, { confirm_token: dry.confirm_token }), requestId: PlanApi.slot().id });
       }
       // E7 (owner 5/12): «δεν υπάρχουν» on a point of an international order went to its dispatcher as a notice; he corrects the order.
@@ -515,12 +521,15 @@ function writeBase(p, done) {
   });
 }
 // the question, put when his hands are free (like any change from outside, E11): the writes after this one wait for the answer.
-// true = yes. A sheet closed before the answer is a no, and it is said where he is now (principle 1)
-async function confirmed(label, list) {
-  while (ctl.E.S.open && ctl.busy()) await new Promise(function (r) { setTimeout(r, 120); });
-  const yes = ctl.E.S.open ? await ctl.ask(label, list) : null;
-  if (yes === null && typeof toast === 'function') toast(CLOSED_UNASKED, 'error');
-  return yes === true;
+// true = yes. A sheet closed before the answer is a no, also when it was opened again since (`my`: the opening the act was made in; the
+// new one shows the base, without the act), and it is said where he is now (principle 1)
+async function confirmed(my, label, list) {
+  const here = function () { return ctl.E.S.open && ctl.E.ui === my; };
+  while (here() && ctl.busy()) await new Promise(function (r) { setTimeout(r, 120); });
+  const yes = here() ? await ctl.ask(label, list) : null;
+  if (yes !== null && here()) return yes;
+  if (typeof toast === 'function') toast(closedUnasked(label), 'error');
+  return false;
 }
 function queue(p, done, E, run) {
   writing = writing.then(async function () {

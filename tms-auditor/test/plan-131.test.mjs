@@ -202,6 +202,8 @@ test('131 on the production-shaped copy (15/12): dry run, the bugs, GO, the ques
     const e = { [key(rt)]: await seen(db, rt) }, set = { [key(rt)]: null };
     assert.match(await refused(db, act(e, set, { confirm_token: 'x' })), /stale_confirm/);
     const { confirm_token } = await dry(db, e, set);
+    // the same row would go, but he said yes to another act
+    assert.match(await refused(db, act(e, { [key(rt)]: L([[s, 4]]) }, { confirm_token })), /stale_confirm/);
     // the warehouse confirms the DELIVERY too while the question is open
     await confirm(db, (await ledger(db, s)).find((r) => r.ev === 'DELIVERY').id);
     assert.match(await refused(db, act(e, set, { confirm_token })), /stale_confirm/);

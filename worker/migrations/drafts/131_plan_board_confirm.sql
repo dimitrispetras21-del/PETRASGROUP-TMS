@@ -8,7 +8,7 @@
 --    it is sent with the token of its dry run. An act that reverses none runs as before: one request, no question.
 --    Only the pallets_confirmed lines ask; the other kinds of that list stay as they were on the board.
 -- 2. The screen takes whole pallets from 1 to 99 (wn5_loads.js, whole()); the base took 0.1 to 999. 131 gives what an act
---    WRITES the screen's rule ("set" lines, a line without an order, "do not exist" whole). "expect" keeps the old one:
+--    WRITES the screen's rule ("set" lines, a line without an order; "do not exist" whole, up to what waits). "expect" keeps the old one:
 --    it says what the user saw, so a load that ever held a fraction could still be corrected from the board.
 -- DRAFT. Run in the Supabase SQL editor AFTER 15:00, with an explicit yes, one step at a time:
 --   1. 131_plan_board_confirm_dryrun.sql   this block + its report, then a deliberate error: NOTHING kept
@@ -34,7 +34,7 @@ DECLARE
   -- ===== CONSTANTS (131) - the dry run, the rollback and verify read this block, never a copy =====
   -- production 15/12 (SELECT md5(prosrc)): the texts 131 patches. Any other text = stop.
   m_apply_live CONSTANT text := 'c16d116af58f98991c4e555f9d030655';
-  m_apply_new CONSTANT text := '2497b5262d7d43402363e15d8938b8e4';
+  m_apply_new CONSTANT text := '69ded9008ac2628b9515deb149eb5f7b';
   m_free_live CONSTANT text := 'bd1c0a12d72b69c08673464a612d270c';
   m_free_new CONSTANT text := 'c89735f4df7c7bdb1dcc85d091343a66';
   -- plan_board_apply
@@ -117,8 +117,8 @@ $h$;
     select coalesce(jsonb_agg(c.value order by c.value::text), '[]'::jsonb) into v_cons
       from jsonb_array_elements(plan_h_drop_consequences(v_drop, null)) c where c.value->>'kind' = 'pallets_confirmed';
   end if;
-  v_ans := plan_h_confirm('plan_board_apply', (select string_agg(k, ',' order by k) from jsonb_object_keys(p->'set') k),
-                          v_cons, p, p_role);
+  -- the token holds the whole act, not only its list: a yes to one act is never a yes to another
+  v_ans := plan_h_confirm('plan_board_apply', md5((p->'set')::text), v_cons, p, p_role);
   if v_ans is not null then return v_ans; end if;
   for v_i in 1 .. cardinality(v_drop) loop
     perform plan_h_leg_drop(v_drop[v_i], 'board', p_actor, p_role);

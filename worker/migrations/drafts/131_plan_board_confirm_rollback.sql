@@ -8,7 +8,7 @@ DECLARE
   -- ===== CONSTANTS (131) - the dry run, the rollback and verify read this block, never a copy =====
   -- production 15/12 (SELECT md5(prosrc)): the texts 131 patches. Any other text = stop.
   m_apply_live CONSTANT text := 'c16d116af58f98991c4e555f9d030655';
-  m_apply_new CONSTANT text := '2497b5262d7d43402363e15d8938b8e4';
+  m_apply_new CONSTANT text := '69ded9008ac2628b9515deb149eb5f7b';
   m_free_live CONSTANT text := 'bd1c0a12d72b69c08673464a612d270c';
   m_free_new CONSTANT text := 'c89735f4df7c7bdb1dcc85d091343a66';
   -- plan_board_apply
@@ -91,8 +91,8 @@ $h$;
     select coalesce(jsonb_agg(c.value order by c.value::text), '[]'::jsonb) into v_cons
       from jsonb_array_elements(plan_h_drop_consequences(v_drop, null)) c where c.value->>'kind' = 'pallets_confirmed';
   end if;
-  v_ans := plan_h_confirm('plan_board_apply', (select string_agg(k, ',' order by k) from jsonb_object_keys(p->'set') k),
-                          v_cons, p, p_role);
+  -- the token holds the whole act, not only its list: a yes to one act is never a yes to another
+  v_ans := plan_h_confirm('plan_board_apply', md5((p->'set')::text), v_cons, p, p_role);
   if v_ans is not null then return v_ans; end if;
   for v_i in 1 .. cardinality(v_drop) loop
     perform plan_h_leg_drop(v_drop[v_i], 'board', p_actor, p_role);

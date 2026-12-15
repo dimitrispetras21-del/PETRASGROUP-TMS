@@ -211,9 +211,11 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
     const dlg = page.locator('#wn5-loads dialog.cf');
     const start = (n, rows, gone) => page.evaluate(([n, rows, gone]) => { const B = WN5Loads.board, f = B.S.frames.find((x) => x.db === '501:ANODOS');
       window.__confirmed = rows; window.__unconfirm = !!gone; window.__n0 = window.__calls.length; window.__a0 = B.ui.alerts.length; B.setQty(f.id, f.items[0].ship, n); }, [n, rows, gone]);
-    const after = () => page.evaluate(async () => { await new Promise((r) => setTimeout(r, 300)); const B = WN5Loads.board;
+    // until the write is answered and the question gone (never a fixed wait: a busy machine takes its time)
+    const settled = () => page.waitForFunction(() => { const B = WN5Loads.board; return !B.ui.pending.length && !document.getElementById('wn5-loads').shadowRoot.querySelector('dialog.cf') && window.__calls.slice(window.__n0).some((c) => c[0] === 'POST'); });
+    const after = async () => { await settled(); return page.evaluate(() => { const B = WN5Loads.board;
       return { n: B.S.frames.find((x) => x.db === '501:ANODOS').items[0].n, alert: B.ui.alerts.slice(window.__a0).join(' '), dialogs: document.getElementById('wn5-loads').shadowRoot.querySelectorAll('dialog').length,
-        posts: window.__calls.slice(window.__n0).filter((c) => c[0] === 'POST').map((c) => [c[4] ? 'dry' : 'act', c[2].confirm_token || null, c[3] || null]), sets: window.__calls.slice(window.__n0).filter((c) => c[0] === 'POST').map((c) => JSON.stringify([c[2].expect, c[2].set])) }; });
+        posts: window.__calls.slice(window.__n0).filter((c) => c[0] === 'POST').map((c) => [c[4] ? 'dry' : 'act', c[2].confirm_token || null, c[3] || null]), sets: window.__calls.slice(window.__n0).filter((c) => c[0] === 'POST').map((c) => JSON.stringify([c[2].expect, c[2].set])) }; }); };
     await start(3, [ROW]); await dlg.waitFor();
     const open = await page.evaluate(() => { const d = document.getElementById('wn5-loads').shadowRoot.querySelector('dialog.cf'), r = d.getBoundingClientRect();
       return { modal: d.matches(':modal'), text: d.textContent, focus: document.getElementById('wn5-loads').shadowRoot.activeElement.textContent, inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, wide: d.scrollWidth <= d.clientWidth }; });
@@ -235,15 +237,25 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
     ok(c.n === 4 && c.dialogs === 0 && c.posts.length === 3 && !c.alert, '131: an empty list asks nothing: ' + JSON.stringify(c.posts));
     // closed before the answer: a no, said by the app; the writes after it still go
     await page.evaluate(() => { window.__toasts = []; window.toast = (t) => window.__toasts.push(t); });
-    await start(2, [ROW]); await dlg.waitFor(); await page.evaluate(async () => { WN5Loads.close(); await new Promise((r) => setTimeout(r, 200)); window.__confirmed = []; await WN5Loads.open(); });
+    await start(2, [ROW]); await dlg.waitFor(); await page.evaluate(async () => { WN5Loads.close(); for (let i = 0; i < 100 && !window.__toasts.length; i++) await new Promise((r) => setTimeout(r, 50)); window.__confirmed = []; await WN5Loads.open(); });
     c = await after();
-    ok(c.n === 4 && c.dialogs === 0 && await page.evaluate(() => /έκλεισε πριν την επιβεβαιώσεις/.test(window.__toasts.join(' '))), '131: the sheet closed under the question: nothing is written, and it is said');
+    ok(c.n === 4 && c.dialogs === 0 && await page.evaluate(() => /Δεν γράφτηκε: .+-\d+.*έκλεισε πριν την επιβεβαιώσεις/.test(window.__toasts.join(' '))), '131: the sheet closed under the question: nothing is written, and it is said by name');
+    // closed and opened again while the dry run is on its way: still a no, never a question over the new opening
+    await page.evaluate(() => { window.__toasts = []; window.__slow = 400; }); await start(2, [ROW]);
+    await page.evaluate(async () => { WN5Loads.close(); await WN5Loads.open(); window.__slow = 0; }); await page.waitForFunction(() => window.__toasts.length > 0); c = await after();
+    ok(c.n === 4 && c.dialogs === 0 && JSON.stringify(c.posts.map((x) => x[0])) === '["act","dry"]', '131: opened again before the list came: a no, nothing asked over the new sheet: ' + JSON.stringify(c.posts));
+    // a number the base does not take (an order may hold 10,5 or 120): said with its cause, nothing sent
+    await page.evaluate(() => { window.__confirmed = []; window.__n0 = window.__calls.length; window.__a0 = WN5Loads.board.ui.alerts.length; });
+    const odd = await page.evaluate(() => { const B = WN5Loads.board, o = B.S.orders.find((x) => x.sent && !x.del && x.ships.some((y) => y.db != null)), sh = o.ships.find((y) => y.db != null), n = sh.n;
+      const out = []; for (const extra of [0.5, 120]) { sh.n = B.placed(sh.id) + extra; const a0 = B.ui.alerts.length; if (extra === 120) B.put([sh.id], { day: o.day }); else B.strike(sh.id); out.push(B.ui.alerts.slice(a0).join(' ')); } sh.n = n; B.ui.alerts.splice(window.__a0);
+      return { out: out, posts: window.__calls.slice(window.__n0).filter((c) => c[0] === 'POST').length, bad: B.check() }; });
+    ok(odd.posts === 0 && odd.out.length === 2 && odd.out.every((t) => /ακέραιες, από 1 έως 99/.test(t)), '131: 120 pallets dragged and 0,5 struck are refused with their cause, nothing sent: ' + JSON.stringify(odd));
     await start(3, []); c = await after(); ok(c.n === 3 && c.posts.length === 1, '131: the next act goes as always, one request');
     await start(4, []); await after();
     // his hand is busy when the question comes: it waits for him to finish
-    await page.evaluate(() => { window.__slow = 200; }); await start(3, [ROW]);
+    await page.evaluate(() => { window.__slow = 1000; }); await start(3, [ROW]);
     await page.locator('#wn5-loads #right .frame[data-frame] .row .n').first().dblclick().catch(() => {}); const typing = await page.evaluate(() => !!document.getElementById('wn5-loads').shadowRoot.querySelector('.nin'));
-    await page.waitForTimeout(800); const held = await dlg.count(); await page.keyboard.press('Escape'); await dlg.waitFor(); await dlg.locator('button', { hasText: 'Άκυρο' }).click();
+    await page.waitForFunction(() => window.__calls.slice(window.__n0).some((c) => c[4])); await page.waitForTimeout(1500); const held = await dlg.count(); await page.keyboard.press('Escape'); await dlg.waitFor(); await dlg.locator('button', { hasText: 'Άκυρο' }).click();
     await page.evaluate(() => { window.__slow = 0; window.__confirmed = []; delete window.toast; }); c = await after();
     ok(typing && held === 0 && c.n === 4, '131: the question waits while he types: typing ' + typing + ', dialogs meanwhile ' + held);
   }
