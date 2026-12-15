@@ -94,6 +94,7 @@ const f121 = () => readOne(['drafts/121_plan_load_board.sql', '121_plan_load_boa
 const f123 = () => readOne(['drafts/123_plan_board_apply.sql', '123_plan_board_apply.sql'], 'it travels with this Worker change (owner 5/12)');
 const f124 = () => readOne(['drafts/124_plan_board_join.sql', '124_plan_board_join.sql'], 'it travels with this Worker change (owner 5/12)');
 const f127 = () => readOne(['drafts/127_plan_board_local.sql', '127_plan_board_local.sql'], 'it travels with this Worker change (owner 6/12)');
+const f132 = () => readOne(['drafts/132_plan_pallets_follow.sql', '132_plan_pallets_follow.sql'], 'it travels with this Worker change (ValueDriven 15/12)');
 const f111 = () => readOne(['111_intl_form_stops.sql', 'drafts/111_intl_form_stops.sql'], 'it ran 8/11 and is on main');
 const f113 = () => readOne(['drafts/113_stop_load_seq.sql', '113_stop_load_seq.sql'], 'it travels with this Worker change (owner 15/11)');
 // 074 may still be in review when deploy 1 goes (it runs on day L): null when no copy is on this branch
@@ -144,6 +145,8 @@ const CODES_123 = ['board_line', 'board_short'];
 const CODES_124 = ['board_unjoin'];
 // 127 («Τοπικό», owner 6/12): the local driver of a local board load; bad_input is 072's
 const CODES_127 = ['board_local_empty', 'board_local_gone', 'board_not_local'];
+// 132 (the pallet rows follow the load): a load counted at its delivery does not change truck; bad_input is 072's
+const CODES_132 = ['transfer_delivered'];
 // Retired by the spec §7 — must appear nowhere (plan Interfaces).
 const RETIRED = ['hub_endpoint', 'piece_planned', 'bridge_moved', 'bridge_split', 'legacy_nl', 'frozen',
   'restore_expired', 'restore_conflict', 'partner_rate_on_owned', 'window_order'];
@@ -300,7 +303,8 @@ test('every plan: code has its own Greek text, the DB detail apart (owner 8/11: 
   assert.deepEqual(codesLater(f123().sql, [...EARLIER(), ...CODES_121]), CODES_123, '123 codes');
   assert.deepEqual(codesLater(f124().sql, [...EARLIER(), ...CODES_121, ...CODES_123]), CODES_124, '124 codes');
   assert.deepEqual(codesLater(f127().sql, [...EARLIER(), ...CODES_121, ...CODES_123, ...CODES_124]), CODES_127, '127 codes');
-  const all = [...EARLIER(), 'seg_place_text', 'rt_changed', ...CODES_098, ...CODES_099, ...CODES_102, ...CODES_121, ...CODES_123, ...CODES_124, ...CODES_127];
+  assert.deepEqual(codesLater(f132().sql, EARLIER()), CODES_132, '132 codes');
+  const all = [...EARLIER(), 'seg_place_text', 'rt_changed', ...CODES_098, ...CODES_099, ...CODES_102, ...CODES_121, ...CODES_123, ...CODES_124, ...CODES_127, ...CODES_132];
   for (const code of all) {
     assert.ok(Object.prototype.hasOwnProperty.call(W.PLAN_RULE_TEXT, code), `«${code}» has no Greek text in PLAN_RULE_TEXT`);
     const r = W.stockRuleError({ pg: { code: '23514', hint: 'plan:' + code, message: `plan rule broken: ${code}:RT-1280` } });
@@ -318,7 +322,7 @@ test('every plan: code has its own Greek text, the DB detail apart (owner 8/11: 
 // owner 2/11: the menu is ONE entry, «Αλλαγή στον δρόμο» - the three texts whose rule 098 widens say so, and every
 // transfer code speaks of it; a draft code speaks of a draft (πρόχειρο)
 test('098 widens leg_place / split_not_at_hub / not_at_hub: their texts and the transfer codes name «Αλλαγή στον δρόμο»; draft codes name the draft', () => {
-  for (const code of ['leg_place', 'split_not_at_hub', 'not_at_hub', ...CODES_098, ...CODES_099]) {
+  for (const code of ['leg_place', 'split_not_at_hub', 'not_at_hub', ...CODES_098, ...CODES_099, ...CODES_132]) {
     assert.match(W.PLAN_RULE_TEXT[code], /«Αλλαγή στον δρόμο»|σημείο της αλλαγής/, code);
   }
   for (const code of CODES_102.filter((c) => c.startsWith('draft_') || c === 'piece_in_draft')) assert.match(W.PLAN_RULE_TEXT[code], /πρόχειρ/, code);
