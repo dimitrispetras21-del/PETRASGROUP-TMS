@@ -1417,7 +1417,7 @@ test('every new refusal code (098 / 099 / 102) and the three widened ones → 42
   const rt = readFileSync(SRC_PATH, 'utf8').match(/const PLAN_RULE_TEXT = \{[\s\S]*?\n\};\n/)[0];
   const TEXT = new Function(rt + 'return PLAN_RULE_TEXT;')();
   const CASES = [
-    ['/plan/transfer', 'plan_transfer', TRANSFER, ['transfer_at_hub', 'transfer_not_on_board', 'transfer_next_leg', 'transfer_chain', 'transfer_left',
+    ['/plan/transfer', 'plan_transfer', TRANSFER, ['transfer_at_hub', 'transfer_not_on_board', 'transfer_next_leg', 'transfer_delivered', 'transfer_chain', 'transfer_left',
       'leg_place', 'split_not_at_hub', 'not_at_hub']],
     ['/plan/drafts', 'plan_draft_create', { side: 'KATHODOS', point_location_id: 3, day: '2026-11-04', pieces: [{ piece_id: 4 }], request_id: 'r' },
       ['draft_side', 'piece_in_draft']],

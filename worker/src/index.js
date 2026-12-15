@@ -3680,6 +3680,8 @@ const PLAN_RULE_TEXT = {
   transfer_at_hub: "Στη Βέροια τα φορτία σπάνε και ανατίθενται από τον Πίνακα Βέροιας, όχι με «Αλλαγή στον δρόμο»",
   transfer_not_on_board: "Το φορτίο δεν είναι πάνω στο φορτηγό τις ώρες που δόθηκαν για «Αλλαγή στον δρόμο» — διάλεξε ώρα μέσα στη διαδρομή του",
   transfer_next_leg: "Το φορτίο έχει ήδη επόμενο φορτηγό από εκεί που ξεφορτώνει — άλλαξε πρώτα εκείνη την ανάθεση και μετά κάνε «Αλλαγή στον δρόμο»",
+  // 132: what was counted at the delivery would be lost if the load changed truck before it
+  transfer_delivered: "Οι παλέτες του φορτίου έχουν ήδη μετρηθεί στην παράδοση, άρα παραδόθηκε — «Αλλαγή στον δρόμο» γίνεται μόνο πριν μετρηθεί η παράδοση",
   // 102 — shared draft loads («Σύνθεση φορτίων», owner 2/11, design PR #236). draft_stale's detail = the draft and its
   // version now; piece_in_draft's = the piece and the draft that holds it, «:same» (this draft) or «:race» (another
   // person at the same moment): the screen words the draft from the detail («είναι ήδη στο Φορτίο 3»)
