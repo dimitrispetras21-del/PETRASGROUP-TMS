@@ -252,6 +252,15 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
     ok(odd.posts === 0 && odd.out.length === 2 && odd.out.every((t) => /ακέραιες, από 1 έως 99/.test(t)), '131: 120 pallets dragged and 0,5 struck are refused with their cause, nothing sent: ' + JSON.stringify(odd));
     await start(3, []); c = await after(); ok(c.n === 3 && c.posts.length === 1, '131: the next act goes as always, one request');
     await start(4, []); await after();
+    // ops T1018: the last line of a load without a truck, then «Άκυρο»: after the next read the load is on the screen once, as in the base
+    const last = await page.evaluate(() => { const B = WN5Loads.board, f = B.S.frames.find((x) => !x.truck && x.db && x.items.length === 1);
+      const was = { id: f.id, db: f.db, n: B.S.frames.length };
+      window.__confirmed = [{ kind: 'pallets_confirmed', event_type: 'LOADING', taken: 3, given: 0 }]; window.__n0 = window.__calls.length; B.moveItem(f.id, f.items[0].ship, { left: true, del: true }); return was; });
+    await dlg.waitFor(); await dlg.locator('button', { hasText: 'Άκυρο' }).click(); await settled();
+    await page.waitForFunction(() => window.__calls.slice(window.__n0).some((c) => c[0] === 'GET')); await page.waitForTimeout(200);
+    const once = await page.evaluate((l) => { const B = WN5Loads.board; window.__confirmed = []; return { frames: B.S.frames.length, same: B.S.frames.filter((x) => x.db === l.db).map((x) => x.id),
+      drawn: document.getElementById('wn5-loads').shadowRoot.querySelectorAll('#right .frame[data-frame]').length, over: Object.keys(B.overs()).length }; }, last);
+    ok(last.n === once.frames && once.drawn === once.frames && once.over === 0 && JSON.stringify(once.same) === JSON.stringify([last.id]), 'T1018: «Άκυρο» on the last line of a load leaves one load, not two: ' + JSON.stringify([last, once]));
     // his hand is busy when the question comes: it waits for him to finish
     await page.evaluate(() => { window.__slow = 1000; }); await start(3, [ROW]);
     await page.locator('#wn5-loads #right .frame[data-frame] .row .n').first().dblclick().catch(() => {}); const typing = await page.evaluate(() => !!document.getElementById('wn5-loads').shadowRoot.querySelector('.nin'));

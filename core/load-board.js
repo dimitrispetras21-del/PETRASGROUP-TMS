@@ -18,6 +18,7 @@
 //   busy()          true while he carries or types: changes from outside wait until he lets go
 //   write(p, done)  send act p; call done(true) when written, done(false) when the base refused it
 //   status()        the «Γράφεται…» line may need to change (a write finished)
+//   was(key)        the ids a load of the base had on this screen: one that comes back after a refused write is known again by them
 //   error(err)      an act threw: the act is undone like a refused move, and the error is said (principle 1)
 // ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 (function () {
@@ -70,7 +71,7 @@ function hourOf(v) { v = String(v == null ? '' : v).replace(/\s+/g, ''); if (!v)
 function caps(s) { return String(s).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
 
 function create(hooks) {
-  const H = Object.assign({ render() {}, redraw() {}, busy() { return false; }, write(p, done) { done(true); }, status() {}, error() {} }, hooks || {});
+  const H = Object.assign({ render() {}, redraw() {}, busy() { return false; }, write(p, done) { done(true); }, status() {}, was() { return []; }, error() {} }, hooks || {});
   const CAP = H.cap || 33;
   let S = { kind: 'A', orders: [], frames: [], open: true }, ui = null;
   // render flags the engine sets and the drawing reads: a line that has just come into a frame; what was all placed at the last drawing; no motion
@@ -390,8 +391,11 @@ function create(hooks) {
       o.ships.forEach((sh) => { delete ui.sel[sh.id]; if (ui.cur === sh.id) ui.cur = null; });
       if (!n) return false;
       o.del = true; ui.alerts.push('Η παραγγελία ' + ((o.db && o.db.name) || o.full) + ' δεν είναι πια στον πίνακα. ' + (n === 1 ? 'Μία παλέτα της μένει' : n + ' παλέτες της μένουν') + ' στα φορτία σου: οι γραμμές της έχουν το «!».'); return true; });
-    (data.frames || []).forEach((fr) => { seenF[fr.key] = 1; const f = S.frames.filter((x) => x.db === fr.key)[0];
-      if (!f) { S.frames.push(makeFrame(fr, lost)); return; }
+    (data.frames || []).forEach((fr) => { seenF[fr.key] = 1; let f = S.frames.filter((x) => x.db === fr.key)[0];
+      // a load that left the screen whole comes back (a refused write, a step back) without its id: the base's load is that one, never a second.
+      // While the act that took it off waits for its answer, the load stays off the screen
+      if (!f) { const was = H.was(fr.key); if (was.some((id) => pend['F:' + id])) return;
+        f = was.map(frame).filter(Boolean)[0]; if (!f) { S.frames.push(makeFrame(fr, lost)); return; } f.db = fr.key; }
       if (pend['F:' + f.id]) return;
       f.kind = fr.kind; f.day = fr.day; f.local = !!fr.local; f.truck = fr.truck || null; f.items = frameItems(fr, lost); });
     S.frames = S.frames.filter((f) => !f.db || seenF[f.db] || pend['F:' + f.id]);
