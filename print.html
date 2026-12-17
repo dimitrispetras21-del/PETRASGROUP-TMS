@@ -781,12 +781,17 @@ async function loadAll(){
     var htmlArr=[]; _waArr=[];
     var isGroup=items.length>1;
     if(isGroup) htmlArr.push(buildCoverDoc(items));
+    // Owner 17/12: a partner's group order is ONE sheet — carrier, agreed rate, every loading and delivery in
+    // order — not a cover plus one sheet per order. generatePDF still runs for each order: it fills the
+    // per-order WhatsApp texts that stand in if the group text fails (below).
+    var coverOnly=isGroup&&computeIsPartner(items[0].orderRec.fields);
     for(var ii=0;ii<items.length;ii++){
       orderStops=items[ii].stops; // generatePDF/buildLoadHTML/etc. read this module global
       // A group's per-order docs are all bare (no toolbar) — the cover carries
       // the ONE Print/WhatsApp toolbar for the whole packet. Single order: same
       // as before (toolbar on its one and only document).
-      htmlArr.push(generatePDF(items[ii].orderRec, isGroup));
+      var docH=generatePDF(items[ii].orderRec, isGroup);
+      if(!coverOnly) htmlArr.push(docH);
     }
     // Owner 7/10: a group is ONE WhatsApp text (waGroupBuild), not one per order.
     // If it fails, the per-order texts generatePDF built stay — never an empty
@@ -1423,7 +1428,16 @@ function buildCoverDoc(items){
   var truck=allTrucks.find(function(r){return f0['Truck']&&r.id===f0['Truck'][0];})||{};
   var trailer=allTrailers.find(function(r){return f0['Trailer']&&r.id===f0['Trailer'][0];})||{};
   var df=driver.fields||{}, tf=truck.fields||{}, trf=trailer.fields||{};
-  var vbHTML=isPartner?'':'<div class="vb">'+
+  // Owner 17/12: the partner's cover named no carrier at all (no company, no plates) and its signature box read
+  // «Οδηγός · —», so the first page of the packet a partner receives did not say the load is his. The cover now
+  // names the carrier as each order's sheet does (Company Name, plates), from the first member that has one.
+  var pRec=items.map(function(it){return it.orderRec.fields;}).find(function(f){return f['Partner']&&f['Partner'][0];})||{};
+  var pf=(allPartners.find(function(r){return pRec['Partner']&&r.id===pRec['Partner'][0];})||{}).fields||{};
+  var vbHTML=isPartner?'<div class="vb">'+
+    '<div class="c"><div class="k">Carrier</div><div class="v">'+escHtml(pf['Company Name']||'—')+'</div></div>'+
+    '<div class="c"><div class="k">Truck / Trailer</div><div class="v">'+escHtml(pRec['Partner Truck Plates']||'—')+'</div></div>'+
+    '<div class="c"><div class="k">VAT</div><div class="v">'+escHtml(pf['VAT Number']||'—')+'</div></div>'+
+  '</div>':'<div class="vb">'+
     '<div class="c"><div class="k">Οδηγός</div><div class="v">'+escHtml(df['Full Name']||'—')+'</div></div>'+
     '<div class="c"><div class="k">Φορτηγό</div><div class="v">'+escHtml(tf['License Plate']||'—')+'</div></div>'+
     '<div class="c"><div class="k">Τρέιλερ</div><div class="v">'+escHtml(trf['License Plate']||'—')+'</div></div>'+
@@ -1461,7 +1475,9 @@ function buildCoverDoc(items){
   // client) was the smallest text on the page the driver reads there.
   var tags=items.map(function(it,i){
     var stk=stockLotText(it.orderRec.fields,isPartner);
-    return 'ΠΑΡΑΓΓΕΛΙΑ '+String.fromCharCode(65+i)+' · '+escHtml(ordNoOf(it.orderRec))+' · '+escHtml(lastNameOf(it))+(stk?'<span class="stk">'+(isPartner?'From stock · ':'Απόθεμα · ')+escHtml(stk)+'</span>':'');
+    // the Reference too (owner 17/12): a partner's cover is now his only sheet, and he loads by it
+    var ref=it.orderRec.fields['Reference'];
+    return 'ΠΑΡΑΓΓΕΛΙΑ '+String.fromCharCode(65+i)+' · '+escHtml(ordNoOf(it.orderRec))+' · '+escHtml(lastNameOf(it))+(ref?' · Ref '+escHtml(ref):'')+(stk?'<span class="stk">'+(isPartner?'From stock · ':'Απόθεμα · ')+escHtml(stk)+'</span>':'');
   });
   // Timeline: groupRoute's loadings, then its deliveries, each under its own
   // heading and numbered from 1 (buildCard increments _stopSeq) — the same
@@ -1490,7 +1506,11 @@ function buildCoverDoc(items){
   if(OFFICE_EMAIL)contactBits.push('<span><b>Email:</b> '+escHtml(OFFICE_EMAIL)+'</span>');
   if(INVOICE_EMAIL)contactBits.push('<span><b>Invoicing:</b> '+escHtml(INVOICE_EMAIL)+'</span>');
   var contactHTML=contactBits.length?'<div class="contact2">'+contactBits.join('')+'</div>':'';
-  var sigsHTML='<div class="sigs2">'+
+  // a partner signs as the carrier, in English, as on its order sheets; a driver as before
+  var sigsHTML=isPartner?'<div class="sigs2">'+
+    '<div class="s"><div class="who">PETRAS GROUP / VERMION FRESH SA</div><div class="role">Authorized Signatory</div><div class="line">Signature &amp; Date</div></div>'+
+    '<div class="s"><div class="who">'+escHtml(pf['Company Name']||'CARRIER')+'</div><div class="role">Authorized Signatory</div><div class="line">Signature &amp; Date</div></div>'+
+  '</div>':'<div class="sigs2">'+
     '<div class="s"><div class="who">VERMION FRESH SA / PETRAS GROUP</div><div class="role">Dispatcher</div><div class="line">Υπογραφή &amp; Ημερομηνία</div></div>'+
     '<div class="s"><div class="who">'+escHtml(df['Full Name']||'—')+'</div><div class="role">Οδηγός · Παραλαβή εντολής</div><div class="line">Υπογραφή &amp; Ημερομηνία</div></div>'+
   '</div>';
@@ -1516,7 +1536,23 @@ function buildCoverDoc(items){
     '</div>'+
   '</div>';
 
-  return pbarHTML+hdHTML+vbHTML+routeHTML+chipsHTML+metaHTML+tlHTML+chkHTML+contactHTML+sigsHTML;
+  // The agreed rate of the whole truck (owner 17/12): the sum of the members' partner rates — the rate is
+  // usually typed on one member only. «—» when none has one, never 0.
+  var rateHTML='';
+  if(isPartner){
+    var rates=items.map(function(it){return parseFloat(it.orderRec.fields['Partner Rate']);}).filter(function(v){return !isNaN(v);});
+    rateHTML='<div class="rate2">'+
+      '<div><div class="k">Agreed Rate — '+legLabel+'</div><div class="amt">'+escHtml(rates.length?eur(rates.reduce(function(a,b){return a+b;},0)):'—')+'</div></div>'+
+      '<div class="terms"><div class="k">Payment</div>30 days after CMR<br><small>Original CMR + delivery note required</small></div>'+
+    '</div>';
+  }
+  // Each order's notes, as its own sheet printed them: a partner's cover is his only sheet (owner 17/12)
+  var notesHTML=isPartner?items.map(function(it,i){
+    var n=it.orderRec.fields['Notes']||''; if(!n) return '';
+    var urgent=/urgent|προσοχή|attention|critical|must|fragile|εύθραυστ|χειριστεί|χειρισμ|ασφαλ/i.test(n);
+    return '<div class="notes-box'+(urgent?' urgent':'')+'"><b>'+(urgent?'⚠ ':'')+'Notes '+String.fromCharCode(65+i)+':</b> '+escHtml(n)+'</div>';
+  }).join(''):'';
+  return pbarHTML+hdHTML+vbHTML+routeHTML+rateHTML+chipsHTML+metaHTML+tlHTML+notesHTML+chkHTML+contactHTML+sigsHTML;
 }
 
 // Wave 3 (Π1): assemble one or many documents. Group mode: page-break between
