@@ -258,6 +258,11 @@ test('owner 17/12: a groupage truck prints every order — client, destination a
   assert.ok(b.includes('5 π.') && b.includes('20 π.'), 'each order with its pallets');
   assert.ok(!/Auchan HU <span class="more">\+1/.test(b), 'no «+1» standing for the second order');
   assert.match(b, /class="p">25</, 'the truck total stays in the pallets column');
+  // the stock marks stay on the order they belong to
+  const marked = body(WP.intlHTML({ ...one, days: [{ head: 'X', rows: [{ no: 1, truck: own(1), ex: ex({ piece: true, lot: true,
+    parts: [{ client: 'Α', dest: 'D1', pallets: 1, piece: true }, { client: 'Β', dest: 'D2', pallets: 2, lot: true }] }) }] }] }));
+  assert.match(marked, /<div class="pt"><span class="more">ΑΠ<\/span>&nbsp;<span class="cl pc">Α</);
+  assert.match(marked, /D2 <span class="more">2 π\.<\/span> <span class="more">→ ΑΠΟΘΗΚΗ/);
   // one order with two drops keeps its «+N»
   assert.match(body(WP.intlHTML({ ...one, days: [{ head: 'X', rows: [{ no: 1, ex: ex({ more: 1 }), truck: own(1) }] }] })), /\+1/);
 });

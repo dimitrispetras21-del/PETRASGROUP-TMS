@@ -170,9 +170,10 @@ function sideHTML(x) {
   // sheet at all. One order with several drops keeps its «+N».
   if (x.parts && x.parts.length > 1) {
     // the client gives way (ellipsis), never the destination: the country is what the line is for
-    return x.parts.map((q) => `<div class="pt"><span class="cl pc">${_esc(q.client || '—')}</span><span class="ar">→</span><span class="pd">${_esc(q.dest || '—')}` +
-      (q.more ? ` <span class="more">+${q.more}</span>` : '') + ` <span class="more">${_unk(q) ? '—' : _esc(q.pallets)} π.</span></span></div>`).join('') +
-      (x.lot ? '<span class="more">→ ΑΠΟΘΗΚΗ</span>' : '');
+    // «ΑΠ» / «→ ΑΠΟΘΗΚΗ» stand on the order they belong to (the legend counts them from x.piece / x.lot)
+    return x.parts.map((q) => `<div class="pt">${q.piece ? '<span class="more">ΑΠ</span>&nbsp;' : ''}<span class="cl pc">${_esc(q.client || '—')}</span><span class="ar">→</span><span class="pd">${_esc(q.dest || '—')}` +
+      (q.more ? ` <span class="more">+${q.more}</span>` : '') + ` <span class="more">${_unk(q) ? '—' : _esc(q.pallets)} π.</span>` +
+      (q.lot ? ' <span class="more">→ ΑΠΟΘΗΚΗ</span>' : '') + '</span></div>').join('');
   }
   const m = x.more ? ` <span class="more">+${x.more}</span>` : '';
   return `${x.piece ? '<span class="more">ΑΠ</span> ' : ''}<span class="cl">${_esc(x.client || '—')}</span><span class="ar">→</span>${_esc(x.dest || '—')}${m}` +

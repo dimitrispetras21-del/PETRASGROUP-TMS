@@ -3161,7 +3161,7 @@ function _paperRow(e) {
     pre: !isGroup && _isPre(pf) }, _paperPal(exps), _paperStock(exps));   // a pre-order export is said, as the board's «PRE»
   // a groupage truck: every order with its own client, destination and pallets (WeekPaper.sideHTML draws a line each)
   if (isGroup) base.ex.parts = exps.map((m) => { const mf = m.fields || {}, md = _paperDest([m]);
-    return Object.assign({ client: I.clientName(mf) || _firstTitle(mf, 'load'), dest: md.dest, more: md.more }, _paperPal([m])); });
+    return Object.assign({ client: I.clientName(mf) || _firstTitle(mf, 'load'), dest: md.dest, more: md.more }, _paperPal([m]), _paperStock([m])); });
   if (leg) return base;   // a leg draws its own load only
   // The import cell in _expRowHTML's order, on the TABLE's match (mid): the load · a match this week's read
   // does not hold · an own truck with nothing to bring back (the empty return) · a partner or no truck: nothing.
