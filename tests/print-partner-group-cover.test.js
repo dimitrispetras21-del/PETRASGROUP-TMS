@@ -15,5 +15,6 @@ test('a partner group prints the cover only; a driver group keeps one sheet per 
 test('the partner cover names the carrier and its plates, and the agreed rate of the whole truck', () => {
   assert.ok(cover.includes("<div class=\"k\">Carrier</div>") && cover.includes("pRec['Partner Truck Plates']"));
   assert.ok(cover.includes("it.orderRec.fields['Partner Rate']") && cover.includes('Agreed Rate'));
-  assert.match(cover, /return pbarHTML\+hdHTML\+vbHTML\+routeHTML\+rateHTML\+chipsHTML\+metaHTML\+tlHTML/);
+  assert.match(cover, /return pbarHTML\+hdHTML\+vbHTML\+routeHTML\+rateHTML\+chipsHTML\+metaHTML\+tlHTML\+notesHTML/);
+  assert.ok(cover.includes("' · Ref '+escHtml(ref)"), 'each order with its Reference');
 });

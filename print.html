@@ -1475,7 +1475,9 @@ function buildCoverDoc(items){
   // client) was the smallest text on the page the driver reads there.
   var tags=items.map(function(it,i){
     var stk=stockLotText(it.orderRec.fields,isPartner);
-    return 'ΠΑΡΑΓΓΕΛΙΑ '+String.fromCharCode(65+i)+' · '+escHtml(ordNoOf(it.orderRec))+' · '+escHtml(lastNameOf(it))+(stk?'<span class="stk">'+(isPartner?'From stock · ':'Απόθεμα · ')+escHtml(stk)+'</span>':'');
+    // the Reference too (owner 17/12): a partner's cover is now his only sheet, and he loads by it
+    var ref=it.orderRec.fields['Reference'];
+    return 'ΠΑΡΑΓΓΕΛΙΑ '+String.fromCharCode(65+i)+' · '+escHtml(ordNoOf(it.orderRec))+' · '+escHtml(lastNameOf(it))+(ref?' · Ref '+escHtml(ref):'')+(stk?'<span class="stk">'+(isPartner?'From stock · ':'Απόθεμα · ')+escHtml(stk)+'</span>':'');
   });
   // Timeline: groupRoute's loadings, then its deliveries, each under its own
   // heading and numbered from 1 (buildCard increments _stopSeq) — the same
@@ -1544,7 +1546,13 @@ function buildCoverDoc(items){
       '<div class="terms"><div class="k">Payment</div>30 days after CMR<br><small>Original CMR + delivery note required</small></div>'+
     '</div>';
   }
-  return pbarHTML+hdHTML+vbHTML+routeHTML+rateHTML+chipsHTML+metaHTML+tlHTML+chkHTML+contactHTML+sigsHTML;
+  // Each order's notes, as its own sheet printed them: a partner's cover is his only sheet (owner 17/12)
+  var notesHTML=isPartner?items.map(function(it,i){
+    var n=it.orderRec.fields['Notes']||''; if(!n) return '';
+    var urgent=/urgent|προσοχή|attention|critical|must|fragile|εύθραυστ|χειριστεί|χειρισμ|ασφαλ/i.test(n);
+    return '<div class="notes-box'+(urgent?' urgent':'')+'"><b>'+(urgent?'⚠ ':'')+'Notes '+String.fromCharCode(65+i)+':</b> '+escHtml(n)+'</div>';
+  }).join(''):'';
+  return pbarHTML+hdHTML+vbHTML+routeHTML+rateHTML+chipsHTML+metaHTML+tlHTML+notesHTML+chkHTML+contactHTML+sigsHTML;
 }
 
 // Wave 3 (Π1): assemble one or many documents. Group mode: page-break between
