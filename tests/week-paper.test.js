@@ -247,3 +247,17 @@ test('national ledger: an overdue trip without a truck stays («Εκκρεμή»
   assert.strictEqual(p2.noDay, 1);
   assert.ok(WP.natlHTML(p2).includes('1 στάση Βέροιας χωρίς ημέρα δεν μετρήθηκε'));
 });
+
+test('owner 17/12: a groupage truck prints every order — client, destination and pallets — on its own line', () => {
+  const grp = ex({ client: 'ΠΕΛΑΤΗΣ Α', dest: 'Auchan HU', more: 1, pallets: 25,
+    parts: [{ client: 'ΠΕΛΑΤΗΣ Α', dest: 'Auchan HU', more: 0, pallets: 5 }, { client: 'ΠΕΛΑΤΗΣ Γ', dest: 'Bakker CZ', more: 0, pallets: 20 }] });
+  const one = { week: 52, range: '', stamp: '', days: [{ head: 'ΣΑΒΒΑΤΟ 19/12', today: false, rows: [{ no: 1, ex: grp, truck: { kind: 'par', name: 'VIK' } }] }] };
+  const body = (h) => h.slice(h.indexOf('<tbody>'), h.indexOf('</tbody>'));
+  const b = body(WP.intlHTML(one));
+  assert.ok(b.includes('Bakker CZ') && b.includes('ΠΕΛΑΤΗΣ Γ'), 'the second order is on the sheet');
+  assert.ok(b.includes('5 π.') && b.includes('20 π.'), 'each order with its pallets');
+  assert.ok(!/Auchan HU <span class="more">\+1/.test(b), 'no «+1» standing for the second order');
+  assert.match(b, /class="p">25</, 'the truck total stays in the pallets column');
+  // one order with two drops keeps its «+N»
+  assert.match(body(WP.intlHTML({ ...one, days: [{ head: 'X', rows: [{ no: 1, ex: ex({ more: 1 }), truck: own(1) }] }] })), /\+1/);
+});

@@ -164,6 +164,14 @@ function vsHTML(v, side) {
 // is drawn by rowHTML (client + tag); an export pre-order keeps its route and gets the tag after it. «ΑΠ» = a piece taken from stock; a lot goes
 // to the warehouse, not to the client (the marks of the old week sheet, impact map 4/10 PR-10).
 function sideHTML(x) {
+  // A groupage export (several orders on one truck) names every order on its own line, in delivery order (owner
+  // 17/12): «Auchan Üllő +1» hid the second client and country, so the Czech leg of a shared truck was not on the
+  // sheet at all. One order with several drops keeps its «+N».
+  if (x.parts && x.parts.length > 1) {
+    return x.parts.map((q) => `<span class="cl">${_esc(q.client || '—')}</span><span class="ar">→</span>${_esc(q.dest || '—')}` +
+      (q.more ? ` <span class="more">+${q.more}</span>` : '') + ` <span class="more">${_unk(q) ? '—' : _esc(q.pallets)} π.</span>`).join('<br>') +
+      (x.lot ? ' <span class="more">→ ΑΠΟΘΗΚΗ</span>' : '');
+  }
   const m = x.more ? ` <span class="more">+${x.more}</span>` : '';
   return `${x.piece ? '<span class="more">ΑΠ</span> ' : ''}<span class="cl">${_esc(x.client || '—')}</span><span class="ar">→</span>${_esc(x.dest || '—')}${m}` +
     (x.lot ? ' <span class="more">→ ΑΠΟΘΗΚΗ</span>' : '') + (x.pre ? ' <span class="gap am">Pre-order</span>' : '');
@@ -240,7 +248,9 @@ function intlHTML(p) {
   const all = days.reduce((a, d) => a.concat(d.rows), []);
   // a national end with more than two points takes a second line (two boxes a line): the page arithmetic counts it
   const lines = (v) => (v && v.points ? Math.max(1, Math.ceil(v.points.length / 2)) : 1);
-  const extra = all.reduce((n, r) => n + Math.max(lines(r.up), lines(r.dn)) - 1, 0);
+  // a groupage export takes one line per order (sideHTML): counted the same way
+  const parts = (x) => (x && x.parts && x.parts.length > 1 ? x.parts.length : 1);
+  const extra = all.reduce((n, r) => n + Math.max(lines(r.up), lines(r.dn), parts(r.ex)) - 1, 0);
   const sz = size(all.length + extra * 0.9, days.length), T = tally(all);
   const body = [];
   for (const d of days) {
