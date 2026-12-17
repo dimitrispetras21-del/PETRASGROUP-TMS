@@ -616,6 +616,8 @@ function mount() {
   const E = LoadBoard.create({
     cap: typeof WN5L !== 'undefined' && WN5L.CAP ? WN5L.CAP : 33,
     render: function () { seeDb(E); render(); }, redraw: function () { redraw(); }, busy: function () { return busy(); }, status: function () { status(); },
+    // the ids a load of the base had on this screen: one that came back after a refused write is known again by them
+    was: function (key) { return seen.ui === E.ui ? Object.keys(seen.db).filter(function (id) { return seen.db[id] === key; }) : []; },
     write: function (p, done) { setTimeout(status, cfg.sayAfter + 10);
       try { adapter().write(p, done); } catch (err) { console.error('[WN5Loads] write', err); done(false); } },
     // an act that threw is a bug: it went back, and it is said, never swallowed (principle 1)

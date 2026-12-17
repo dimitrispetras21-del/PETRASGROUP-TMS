@@ -409,3 +409,28 @@ assert.ok(lb.moveItem(f.id, it.key, { frame: lb.S.frames[0].id }));
   assert.deepEqual(lb.check(), []);
   lb.S.frames.forEach((g) => g.items.filter((x) => x.free).forEach((x) => assert.equal(x.loc, 7)));
 });
+
+// ops T1018: a load that left the screen whole comes back without its id of the base; the next read must know it, never draw it twice.
+// `was` is the sheet's memory (modules/wn5_loads.js, seen): the ids a load of the base had on this screen
+function emptied() { const q = [], d = BASE(); d.frames[0].truck = null; let was = [];
+  const lb = based(d, { write(p, done) { q.push(done); }, was: () => was });
+  const f = lb.S.frames[0]; was = [f.id];
+  assert.ok(lb.moveItem(f.id, f.items[0].ship, { left: true, del: true })); assert.equal(lb.S.frames.length, 0);
+  return { lb, q, d, id: f.id, took() { was = []; } }; }
+const one = (lb, id) => { assert.deepEqual(lb.S.frames.map((f) => [f.id, f.db, lb.total(f)]), [[id, '501:ANODOS', 4]]); assert.deepEqual(lb.overs(), {}); assert.deepEqual(lb.check(), []); };
+test('T1018: the base refused to empty a load: the next read finds it again, it is not drawn twice', () => {
+  const { lb, q, d, id } = emptied(); q.shift()(false); assert.equal(lb.S.frames.length, 1);
+  lb.sync(d); one(lb, id); lb.sync(d); one(lb, id);
+});
+test('T1018: a read that lands while the act waits for its answer does not bring the load back', () => {
+  const { lb, q, d, id } = emptied(); lb.sync(d); assert.equal(lb.S.frames.length, 0, 'that write\'s answer decides it');
+  q.shift()(false); lb.sync(d); one(lb, id);
+});
+test('T1018: taken back before the answer, and the act refused: still one load', () => {
+  const { lb, q, d, id } = emptied(); lb.undo(); lb.sync(d); assert.equal(lb.S.frames.length, 1);
+  q.shift()(false); q.shift()(false); lb.sync(d); one(lb, id);
+});
+test('T1018: the base took the load apart: a step back is a new load, never the old id', () => {
+  const { lb, q, took } = emptied(); took(); q.shift()(true); lb.undo();
+  const d2 = BASE(); d2.frames = []; lb.sync(d2); assert.equal(lb.S.frames.length, 1); assert.equal(lb.S.frames[0].db, undefined);
+});
