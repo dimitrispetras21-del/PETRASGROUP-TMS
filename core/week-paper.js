@@ -88,6 +88,7 @@ body { padding: 0 !important; margin: 0; }
 .wp .b td.p { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .wp .cl { font-weight: 700; }
 .wp .ar { color: var(--mut); margin: 0 .25em; }
+.wp .pt { display: flex; min-width: 0; } .wp .pt .pc { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .wp .pt .pd { flex: 0 0 auto; }
 .wp .more { color: var(--body); font-size: .88em; font-weight: 500; }
 /* delivered: readable grey with a tick, never faint */
 .wp .b td.dn, .wp .b td.dn .cl, .wp .b td.dn .ar, .wp .b td.dn .more { color: var(--done); font-weight: 400; }
@@ -168,9 +169,10 @@ function sideHTML(x) {
   // 17/12): «Auchan Üllő +1» hid the second client and country, so the Czech leg of a shared truck was not on the
   // sheet at all. One order with several drops keeps its «+N».
   if (x.parts && x.parts.length > 1) {
-    return x.parts.map((q) => `<span class="cl">${_esc(q.client || '—')}</span><span class="ar">→</span>${_esc(q.dest || '—')}` +
-      (q.more ? ` <span class="more">+${q.more}</span>` : '') + ` <span class="more">${_unk(q) ? '—' : _esc(q.pallets)} π.</span>`).join('<br>') +
-      (x.lot ? ' <span class="more">→ ΑΠΟΘΗΚΗ</span>' : '');
+    // the client gives way (ellipsis), never the destination: the country is what the line is for
+    return x.parts.map((q) => `<div class="pt"><span class="cl pc">${_esc(q.client || '—')}</span><span class="ar">→</span><span class="pd">${_esc(q.dest || '—')}` +
+      (q.more ? ` <span class="more">+${q.more}</span>` : '') + ` <span class="more">${_unk(q) ? '—' : _esc(q.pallets)} π.</span></span></div>`).join('') +
+      (x.lot ? '<span class="more">→ ΑΠΟΘΗΚΗ</span>' : '');
   }
   const m = x.more ? ` <span class="more">+${x.more}</span>` : '';
   return `${x.piece ? '<span class="more">ΑΠ</span> ' : ''}<span class="cl">${_esc(x.client || '—')}</span><span class="ar">→</span>${_esc(x.dest || '—')}${m}` +
