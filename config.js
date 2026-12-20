@@ -341,6 +341,7 @@ const USERS = [
   { username: 'eirini',     role: 'accountant', name: 'Eirini Papazoi' },
   { username: 'alexia',     role: 'accountant', name: 'Alexia' },
   { username: 'kelesmitos', role: 'dispatcher', name: 'Dimitris Kelesmitos' },
+  { username: 'petros',     role: 'dispatcher', name: 'Petros' },
   // Valuedriven account for reproducing issues on production (approved 12/10/2026).
   // owner since 16/10 (Nick, to test every page incl. the owner-only ones). Since
   // 4/12/2026 only owner, dispatcher and accountant delete an order (T162,
