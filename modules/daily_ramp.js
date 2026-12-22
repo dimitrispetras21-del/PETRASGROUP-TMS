@@ -598,7 +598,7 @@ function _rampDraw() {
         <button class="btn btn-primary btn-sm" onclick="_rampAddNew('Παραλαβή')">${_i('plus')} Άφιξη</button>
         <button class="btn btn-primary btn-sm" onclick="_rampAddNew('Φόρτωση')">${_i('plus')} Αναχώρηση</button>
         <button class="btn btn-ghost btn-sm" onclick="_rampExportCSV()">${_i('download')} Εξαγωγή CSV</button>
-        <button class="btn btn-ghost btn-sm" onclick="_rampPrint()">${_i('file_text')} Εκτύπωση</button>
+        <button class="btn btn-ghost btn-sm" onclick="_rampPrint()">${_i('printer')} Εκτύπωση</button>
         <button class="btn btn-secondary btn-sm" onclick="renderDailyRamp()">${_i('refresh')} Ανανέωση</button>
       </div>
     </div>

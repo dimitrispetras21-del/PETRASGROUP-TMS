@@ -248,8 +248,8 @@ const OrdersNoPrice = (() => {
     // Print is the accountant's primary action (she carries the sheet to the
     // owner) → navy there; for the owner the primary action is the price box.
     const printCls = owner ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm';
-    ctx.setActions(`<button type="button" class="${printCls}" onclick="OrdersNoPrice.print()">Εκτύπωση</button>`
-      + '<button type="button" class="btn btn-secondary btn-sm" onclick="OrdersNoPrice.csv()">CSV</button>');
+    ctx.setActions('<button type="button" class="btn btn-secondary btn-sm" onclick="OrdersNoPrice.csv()">CSV</button>'
+      + `<button type="button" class="${printCls}" onclick="OrdersNoPrice.print()">${icon('printer', 14)} Εκτύπωση</button>`);
     _paint();
     // The index can land while a price is being typed: repaint with what is
     // typed, and give the box its focus back.

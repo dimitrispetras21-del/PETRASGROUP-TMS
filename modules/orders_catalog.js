@@ -333,7 +333,7 @@ const OrdersCatalog = (() => {
       : scope === 'natl' ? scanBtn('openNatlScan', 'Σάρωση')
       : scanBtn('openIntlScan', 'Σάρωση διεθνούς') + scanBtn('openNatlScan', 'Σάρωση εθνικής');
     return `<button type="button" class="btn btn-ghost btn-sm" onclick="OrdersCatalog.csv()">${_i('download')} CSV</button>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="OrdersCatalog.print()">${_i('file_text')} Εκτύπωση</button>${scans}${menu}`;
+      <button type="button" class="btn btn-ghost btn-sm" onclick="OrdersCatalog.print()">${_i('printer')} Εκτύπωση</button>${scans}${menu}`;
   }
 
   // Esc closes the open card (both cards' × say «Κλείσιμο (Esc)»). One

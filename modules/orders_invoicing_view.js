@@ -348,7 +348,7 @@ const OrdersInvoicingView = (() => {
     ctx.setSub('Ανά πελάτη, από την καταχώρηση · εβδομάδα όπως στο Weekly (εξαγωγή κατά παράδοση, εισαγωγή κατά φόρτωση)');
     ctx.setActions(
       '<button type="button" class="btn btn-secondary btn-sm" onclick="OrdersInvoicingView.exportCsv()">Φύλλο ERP (CSV)</button>'
-      + '<button type="button" class="btn btn-secondary btn-sm" onclick="OrdersInvoicingView.print()">Εκτύπωση</button>');
+      + `<button type="button" class="btn btn-ghost btn-sm" onclick="OrdersInvoicingView.print()">${icon('printer', 14)} Εκτύπωση</button>`);
     const set = await OrdersData.loadInvoicingSet();
     if (!ctx.isCurrent()) return;
     S.pieces.clear(); S.alloc.clear();

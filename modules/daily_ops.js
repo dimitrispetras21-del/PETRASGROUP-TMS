@@ -820,7 +820,7 @@ function _opsDraw() {
       <input type="text" class="do-q" placeholder="Αναζήτηση…" value="${escapeHtml(OPS.filters?.q||'')}" oninput="_opsSetFilter('q', this.value)">
       ${(OPS.filters?.q||OPS.filters?.direction||OPS.filters?.status) ? `<button class="do-link" onclick="OPS.filters={q:'',direction:'',status:''};renderDailyOps()">Καθαρισμός</button>` : ''}
       <div class="do-right">
-        <button class="btn btn-secondary btn-sm" onclick="_opsPrint()">Εκτύπωση</button>
+        <button class="btn btn-ghost btn-sm" onclick="_opsPrint()">${typeof icon==='function'?icon('printer',14)+' ':''}Εκτύπωση</button>
         <button class="do-link" onclick="renderDailyOps()">Ανανέωση</button>
       </div>
     </div>
