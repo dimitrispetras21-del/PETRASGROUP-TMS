@@ -757,6 +757,15 @@ test('weekBoard: an import group whose stop-order lead loads later sits on its e
   assert.ok(no.get('rec1') < no.get('rec3') && no.get('rec2') < no.get('rec3'), 'the group (Sunday) is numbered before Monday\'s import');
 });
 
+test('weekBoard: an import moved here by «Plan Week Start» has a number whatever its loading day (Εβδομάδα = board, 22/12)', () => {
+  const dayOf = (v) => (v instanceof Date ? `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}` : String(v || '').slice(0, 10));
+  const rec = (id, f) => ({ id, fields: Object.assign({ Type: 'International', Direction: 'Import', 'Order ID': id.slice(3) }, f) });
+  const recs = [rec('rec1', { 'Loading DateTime': '2027-01-04', 'Plan Week Start': '2026-12-19' }), rec('rec2', { 'Loading DateTime': '2026-12-21' })];
+  const b = WI4.weekBoard({ recs, wsDate: new Date(2026, 11, 19), dayOf });
+  const no = WI4.numberOf(b.built, b.no);
+  assert.strictEqual(no.get('rec2'), 1); assert.strictEqual(no.get('rec1'), 2);
+});
+
 test('boardNumbers: a «μεταφέρθηκε» group (outOfWindow) keeps its lead\'s real day, never an in-week member\'s', () => {
   const dayOf = (v) => String(v || '').slice(0, 10);
   const F = { a: { Direction: 'Export', 'Delivery DateTime': '2026-11-23' }, b: { Direction: 'Export', 'Delivery DateTime': '2026-11-15' } };

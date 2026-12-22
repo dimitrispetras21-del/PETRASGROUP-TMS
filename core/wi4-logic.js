@@ -372,7 +372,8 @@ function weekBoard(o) {
   const pg = (r) => { const v = f(r)['Order ID'] != null && f(r)['Order ID'] !== '' ? f(r)['Order ID'] : f(r)['Order No']; const n = Number(v); return v != null && v !== '' && Number.isFinite(n) ? n : Infinity; };
   const recs = (o.recs || []).filter((r) => f(r).Type === 'International').sort((a, b) => pg(a) - pg(b));
   const exps = weekExports(recs.filter((r) => f(r).Direction === 'Export' && (inWin(f(r)['Delivery DateTime']) || inWin(f(r)['Loading DateTime']))), ws, we, dayOf);
-  const imps = recs.filter((r) => f(r).Direction === 'Import' && inWin(f(r)['Loading DateTime']));
+  // an import moved here by «Plan Week Start» counts whatever its loading day, as the board reads it (C6, 15/11)
+  const imps = recs.filter((r) => f(r).Direction === 'Import' && (inWin(f(r)['Loading DateTime']) || inWin(f(r)['Plan Week Start'])));
   const built = boardRows(exps, imps, { ws, we, dayOf, split: !!o.split });
   const byId = new Map([...exps, ...imps].map((r) => [r.id, r]));
   const fOf = (row) => f(byId.get((row.orderIds && row.orderIds[0]) || row.orderId) || {});

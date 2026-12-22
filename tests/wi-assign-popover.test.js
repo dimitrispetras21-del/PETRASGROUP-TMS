@@ -129,3 +129,14 @@ test('Β2: a save whose every write failed leaves the row as the table holds it'
   await w.ctx._wiSaveFromPopover(8);
   assert.strictEqual(w.ctx.WINTL.rows[0].truckId, 'recTA');
 });
+
+test('a window closed with ✕ leaves no boxes behind: a vehicle dragged onto the row later is what gets saved (22/12)', async () => {
+  const w = world({ ...ownRow(), saved: false, truckId: null, truckLabel: '', trailerId: null, trailerLabel: '', driverId: null, driverLabel: '' });
+  // in the browser, emptying the window removes its inputs from the document
+  Object.defineProperty(w.els['wi-popover'], 'innerHTML', { set() { Object.keys(w.els).forEach(k => { if (/^wsd-|^wi-pop-/.test(k)) delete w.els[k]; }); } });
+  w.ctx._wiClosePopover();
+  Object.assign(w.ctx.WINTL.rows[0], { truckId: 'recTB', truckLabel: 'ΚΗΙ 1234', driverId: 'recD2', driverLabel: 'Οδηγός Β' });   // _wiAsgSet
+  await w.ctx._wiSaveFromPopover(8);
+  assert.strictEqual(w.log.patches.length, 1);
+  assert.deepStrictEqual([...w.log.patches[0].f.Truck], ['recTB']);
+});

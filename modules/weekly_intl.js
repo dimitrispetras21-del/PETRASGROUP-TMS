@@ -3982,7 +3982,9 @@ function _wiPopoverOutside(e){
 }
 function _wiClosePopover(){
   const pop=document.getElementById('wi-popover');
-  if(pop) pop.style.display='none';
+  // Emptied, not only hidden (review 22/12): the save reads the boxes of its row wherever they are, and an empty box is
+  // a choice (C1.1), so a closed window would wipe the vehicle a drag (_wiAsgDrop) has just put on the same row.
+  if(pop){ pop.style.display='none'; pop.innerHTML=''; }
   document.removeEventListener('click',_wiPopoverOutside,{capture:true});
 }
 
