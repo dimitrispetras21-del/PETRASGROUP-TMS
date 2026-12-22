@@ -1,0 +1,7 @@
+# Measurement 1b only (spec, execution order step 1): can a Worker reach the Supabase pooler as a custom
+# least-privilege role? Run with `npx wrangler dev --remote` (Cloudflare's network, localhost URL); never deployed.
+name = "petras-geotab-probe"
+main = "index.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
