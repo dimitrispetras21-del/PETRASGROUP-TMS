@@ -264,7 +264,9 @@ test('T195 the grip moves the import from another row: that row is the board\'s 
 test('own truck inherited on a match: the old partner fee is cleared and said; no fee, nothing said', async () => {
   const w = world();
   w.ctx.WINTL.data.imports[0].fields['Partner Rate'] = 700;
+  w.ctx.WINTL.rows[0].partnerRateImp = '700';
   await w.ctx._wiSaveImportMatch(1, 'I');
+  assert.strictEqual(w.ctx.WINTL.rows[0].partnerRateImp, '', 'the popover would offer the old fee');
   assert.strictEqual(w.log.find(x => x.patch === 'I' && x.f.includes('Truck')).rate, null);
   assert.ok(w.log.some(x => /το κόμιστρο του συνεργάτη σβήστηκε/.test(x.toast || '')));
   const n = world();
