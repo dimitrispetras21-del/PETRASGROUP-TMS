@@ -105,31 +105,16 @@ Worker repo≠παραγωγής· πέντε πίνακες δικαιωμάτ�
 **Αν λείπει έστω ένα: ΣΤΑΜΑΤΑ.** Μη συνεχίσεις «να το φτιάξουμε μετά».
 
 ### ⚠️ Ο έλεγχος γίνεται σε ΠΕΡΙΕΧΟΜΕΝΟ, ΠΟΤΕ σε ισότητα byte
-Το `wrangler deploy` **ξανα-πακετάρει** το ήδη πακεταρισμένο `src/index.js` και
-προσθέτει δικό του στρώμα (`__name2`, `__defProp2`). Μετρημένο 24/8: repo 2.536
-γραμμές → παραγωγή 2.538. **Καμία αλλαγή λογικής.**
-
-Συνέπεια: **το repo και η παραγωγή δεν είναι ποτέ ταυτόσημα byte-προς-byte, και
-δεν πρέπει να είναι.** Το repo κρατά την *πηγή από την οποία γίνεται deploy*· η
-παραγωγή κρατά την *έξοδο του wrangler*. Η παλιά σύμβαση του `worker/README.md`
-(«το src/index.js είναι το ΑΚΡΙΒΕΣ deployed script») ίσχυε στην εποχή των
-dashboard edits, όπου δεν υπήρχε βήμα build — **δεν ισχύει πλέον**. Ένα `diff`
-θα βγάζει ψευδή συναγερμό split-brain σε κάθε deploy.
+Το wrangler ξανα-πακετάρει τον κώδικα, άρα ένα `diff` repo ↔ παραγωγής βγάζει πάντα ψευδή συναγερμό split-brain.
 
 ### Διαδικασία deploy
+**Πριν από κάθε deploy ή rollback διάβασε ολόκληρο το `worker/CLAUDE.md`** (βήματα, bindings, σημάδια, επαναφορές).
 ```bash
 cd worker && CLOUDFLARE_API_TOKEN=$CF_API_TOKEN npx wrangler deploy
 ```
 - **Μόνο μετά τις 15:00** (ομάδα 05:30–14:30) — αρχή 7.
-- **Πριν:** φρουρός των τριών· κράτα αντίγραφο του τρέχοντος bundle για επαναφορά.
-- **Μετά:** ξανακατέβασε από το CF API, **ξετύλιξε το multipart** (το CF
-  επιστρέφει multipart, όχι σκέτο JS — το ωμό έχει ~5 γραμμές παραπάνω και το
-  boundary είναι **τυχαίο ανά αίτημα**, άρα δύο downloads της ίδιας έκδοσης
-  «διαφέρουν»), ξανατρέξε τον φρουρό, και κάνε smoke (login, μία αποθήκευση).
-- **Έλεγξε τα bindings πριν και μετά.** Το wrangler εμφανίζει μόνο τα plain vars
-  στην έξοδό του· τα secrets (`JWT_SECRET`, `SUPABASE_SERVICE_KEY`,
-  `ANTHROPIC_API_KEY`) επιβιώνουν αλλά **επιβεβαίωσέ το** μέσω CF API.
-- Ό,τι plain var λείπει από το `wrangler.toml` **σβήνεται** στο deploy.
+- **Μόνο από φρέσκο worktree** (το branch του PR ή το `origin/main`), ποτέ από τον κύριο φάκελο (8/11: ανέβηκε παλιός Worker από παλιό branch).
+- **Πριν:** κράτα αντίγραφο του τρέχοντος bundle. **Πριν και μετά:** φρουρός και bindings· μετά και smoke.
 
 ### Τρεις κανόνες μίας πηγής (owner 4/10/2026)
 Γιατί: το split-brain συνέβη δύο φορές, και στις 4/10 δύο Worker (απόθεμα,
@@ -149,83 +134,8 @@ cd worker && CLOUDFLARE_API_TOKEN=$CF_API_TOKEN npx wrangler deploy
    `main`, όχι με τον ζωντανό Worker: από ένα deploy «πρώτα Worker» μέχρι το merge του, ο ζωντανός είναι μπροστά από
    το `main` και αυτό το διάστημα μένει στον κανόνα 1 (sync στο `main` αμέσως μετά το deploy).
 3. **Ο φρουρός ελέγχει και ένα σημάδι ανά λειτουργία**, πριν και μετά, μαζί με
-   τα τρία. Μόλις μια λειτουργία ανέβει, το σημάδι της μπαίνει εδώ και δεν
-   αφαιρείται:
-   - απόθεμα παρτίδων: `tblStockLots: {`
-   - τοπικές παραδόσεις: `"Move Kind": "move_kind"`
-   - θερμοκρασία ανά CMR (065, Worker 2f2851c0, ζωντανό 7/10): `Temp Per CMR`
-   - οι 24 γραμμές της VD 19/10 (`/costs/rt`, Worker 3439b1e3, ζωντανό 23/10): `{0,49}$/`
-   - λόγος καθυστέρησης στάσης (067, Worker c652e758, ζωντανό 24/10): `"Delay Reason": "delay_reason"`
-   - παρουσία (068, Worker b00d59f3, ζωντανό 24/10): `var PRESENCE_ROLES`
-   - εθνικά v5, `/plan/*` (Φ2, 072 + Worker 39842d18, ζωντανό 26/10): `var PLAN_PERMS = {`. Ως την
-     ημέρα L και `var PLAN_WRITES_OPEN = false;`: το μόνο σημάδι που **αλλάζει** σκόπιμα. Την ημέρα L το
-     αντικαθιστά ο έλεγχος «ανοιχτό» του εργαλείου (`--plan 2`, Φ5), στο ίδιο deploy· ως τότε, αν λείπει: ΣΤΑΜΑΤΑ.
-   - αλλαγή οχήματος σε σημείο (072b + Worker 2ca70af1, ζωντανό 26/10): `rpc: "plan_seg_change"`
-   - εθνικά v5 Φ3 (073 + Worker ffd5531f, ζωντανό 26/10), ένα ανά λειτουργία: `"v_rt_cycle"` (Ε21, το τέλος
-     κύκλου v5 στο `/costs/rt`), `review_cycles` (Ε10, DKV κατά ώρα), `pl_mov_stop_once` (Ε11, παλέτες),
-     `ctPartnerLineCheck` (Q6-1, γραμμή τιμολογίου συνεργάτη)
-   - τιμολογημένη εθνική: πελάτης κλειδωμένος, τιμή μόνο owner / λογιστήριο (085 + Worker b88e6150, ζωντανό 1/11):
-     `invoiced_client:` (`--invoiced 1`)
-   - κόμιστρο ΑΝΟΔΟΥ (Π-7, 089 + Worker b88e6150, ζωντανό 1/11): `seg_partner_rate_anodos: "` (`--rate2 1`)
-   - αυτοπαράδοση στην τιμολόγηση (101 + Worker 7bb5003a, ζωντανό 2/11): `"Self Delivery": "self_delivery"`, **ακριβώς
-     δύο φορές** (ORDERS + NATIONAL ORDERS) (`--self 1`)
-   - «Αλλαγή στον δρόμο» (098 + 099, `POST /plan/transfer`) και «Σύνθεση φορτίων» (102, `/plan/drafts`), Worker
-     b329ff91, ζωντανό 2/11: `rpc: "plan_transfer"` και `rpc: "plan_draft_realize"` (`--road 1`)
-   - «Ελέγχθηκε» της εβδομάδας παλετών (104 `pl_week_checks` + `/pallets/week-checks`, Worker 0563b45a, ζωντανό 3/11):
-     `var PLW_RPC = {`, ακριβώς μία φορά (`--wchk 1`)
-   - εισαγωγή DKV: parser 1.3.0 (μονάδες L/UN, γαλλικό TIS, έκπτωση προκαταβολής, αριθμός διορθωτικού) και η πύλη
-     E-SUMMARY που κόβει γραμμή χωρίς γραμμές, και η «Καταχώρηση» που ξαναδουλεύει (Worker 24d38435 πάνω στον 0563b45a, ζωντανό
-     8/11 13:06· ο 12d9914b της 12:44 είχε ακόμη το σφάλμα του commit): `no_lines: true`
-     και `SHORT_UNIT_TOKENS.has(`, το καθένα ακριβώς μία φορά (`--dkv 1`). Υπάρχουν **μόνο στο bundle / στη λήψη CF**
-     (ο wrangler πακετάρει `worker/src/import-rules.mjs` και `core/dkv-parser.js`)· στο `src/index.js` μόνο του = STOP.
-     ⚠ 8/11 12:39 ανέβηκε κατά λάθος ο 9608bb1c από τον κύριο φάκελο, που ήταν σε παλιό branch (19 σημάδια STOP: χωρίς F5,
-     085/089/101/099/102/104, `PLAN_WRITES_OPEN = false`)· αντικαταστάθηκε σε 5 λεπτά, 0 εγγραφές στο audit. **Deploy μόνο από
-     worktree / branch του PR, και ο φρουρός στο bundle ΠΡΙΝ** (`wrangler deploy --dry-run --outdir`).
-   - σειρά σημείων στο groupage, ανά σημείο (113 `order_stops.load_seq` + Worker 67dbb31e-9dce-4154-998f-d8492d3eb837, ζωντανό 15/11 ~19:40, από
-     3771f035): `"Load Seq": "load_seq"`, ακριβώς μία φορά **και** μέσα στο ORDER STOPS (`--seq 1`). **Σήμερα** οι
-     σημαίες είναι η μία γραμμή του `worker/guard-flags.txt` (με το `--chg 1` του #346: `GUARD OK (49 markers, …, seq=1,
-     chg=1)`)· όποιο PR προσθέτει σημαία τη γράφει και εκεί, και το CI ελέγχει ότι το αρχείο έχει όλες τις σημαίες του
-     φρουρού και ότι το `main` περνά με αυτές. Με το χέρι, από το root του repo (π.χ. στη λήψη CF μετά το deploy):
-     `node worker/tools/worker-guard.mjs <bundle ή λήψη CF> $(grep -v '^[[:space:]]*#' worker/guard-flags.txt)`. Επείγουσα επαναφορά: **πρώτα** η φόρμα κλείνει (`FEATURES.INTL_GROUP_FORM = false`, με
-     bump ?v= / SW_VERSION), γιατί με τον παλιό Worker το «Load Seq» πετιέται με 200 (η φόρμα το διαβάζει πίσω και λέει ότι η
-     σειρά δεν κρατήθηκε, αλλά κάθε groupage θα έμενε χωρίς σειρά)· **μετά** `wrangler rollback 3423cec5-b7c6-460d-bcc6-67d4f7b8f166` (ο Worker του κύματος 2 των μηνυμάτων) → φρουρός με `--seq 0` →
-     `GUARD OK (47 markers, … seq=0)`. Η 113 στη βάση μένει (ο 3423cec5 δεν τη διαβάζει)· το `113_stop_load_seq_rollback.sql`
-     μόνο αν χρειαστεί, και αρνείται όσο υπάρχει γραμμένη θέση.
-   Οι εντολές που ακολουθούν είναι **παλαιότερες μορφές** (για επαναφορά σε εκείνες τις εκδόσεις)· η σημερινή είναι η
-   γραμμή της 113 παραπάνω (47 σημάδια). Μία εντολή για όλα, πριν και μετά (από το deploy του DKV 1.3.0): `node worker/tools/worker-guard.mjs <bundle ή λήψη CF>
-   --plan 2 --handover 1 --f3 1 --f5 1 --edit 1 --invoiced 1 --rate2 1 --self 1 --road 1 --wchk 1 --dkv 1` → `GUARD OK (37
-   markers, … wchk=1, dkv=1)`. Επείγουσα επαναφορά στον προηγούμενο (`wrangler rollback
-   0563b45a-0eb0-4331-9658-671372e17f0f`, 3/11, ο parser 1.2.0): `--dkv 0` → `GUARD OK (37 markers … dkv=0)`· τίποτα στη
-   βάση ή στο front end δεν χρειάζεται revert (ένα ZIP με γραμμές L/UN απλώς ξαναβγαίνει «Δεν συμφωνεί» και η
-   «Καταχώρηση» κλειδώνει). Ως εκείνο το deploy (από 3/11 βράδυ): `… --road 1 --wchk 1` → `GUARD OK (35 markers, plan=2,
-   handover=1, f3=1, f5=1, edit=1, invoiced=1, rate2=1, self=1, road=1, wchk=1)`. Επείγουσα επαναφορά στον προηγούμενο
-   (`wrangler rollback b329ff91-5453-4262-a521-3e9ecd6eb09c`, 2/11, χωρίς `/pallets/week-checks`): `--wchk 0` → `GUARD OK (35
-   markers … wchk=0)`. Η 104 στη βάση μένει (ο b329ff91 δεν την καλεί)· η διαδρομή απαντά 404 και η καρτέλα «Εβδομάδα» κρύβει
-   μόνη της το «Ελέγχθηκε» (κανένα revert του front end). Πριν από τον b329ff91 (2/11, `--road 1`, 34 markers):
-   οι γραμμές που ακολουθούν. Επείγουσα επαναφορά ακόμη πιο πίσω (`wrangler rollback
-   7bb5003a-9657-45ff-a128-85787ed35c34`, 2/11, η αυτοπαράδοση χωρίς τις δύο διαδρομές): `--road 0` → `GUARD OK (34 markers …
-   road=0)`· χωρίς `--road` δεν ελέγχεται ότι οι διαδρομές έφυγαν. Οι 098 / 099 / 102 στη βάση μένουν (ο 7bb5003a δεν τις
-   καλεί)· οι νέες διαδρομές απαντούν 404 `no_route`, και πρώτα κλείνουν οι σημαίες `WN_ROAD` / σύνθεσης στο front end.
-   Μετά από μια «Αλλαγή στον δρόμο», μια επόμενη κίνηση εκείνου του φορτίου μπορεί να απαντήσει `transfer_chain` /
-   `transfer_left` ως **κωδικό** χωρίς ελληνικό κείμενο. Η προ-προηγούμενη (`wrangler rollback
-   b88e6150-661e-4241-b49d-838862269063`, 1/11, χωρίς την 101): `--self 0` (χωρίς `--road`) → `GUARD OK (32 markers … self=0)`.
-   Η 101 στη βάση μένει, **αλλά πρώτα revert του front end**: με εκείνον τον Worker το κουτάκι αυτοπαράδοσης παίρνει 422 και
-   η αναίρεσή της 500. Ακόμη παλαιότερα (`wrangler rollback 6b7a04f4-3006-44c8-88df-04875a4260ee`, 28/10, χωρίς τα κείμενα
-   085/089· οι 085/089 στη βάση μένουν, οι αρνήσεις τους φαίνονται ως κωδικός): `--invoiced 0 --rate2 0` (χωρίς `--self`).
-   Οι παλαιότερες γραμμές παρακάτω ισχύουν για επαναφορά σε εκείνες τις εκδόσεις.
-   Η παλιά μορφή: `node worker/tools/worker-guard.mjs <bundle ή λήψη CF> --plan 1 --handover 1 --f3 1`
-   (ξετυλίγει το multipart· `GUARD OK (20 markers, plan=1, handover=1, f3=1)`). Χωρίς `--handover`, ή με όρισμα που
-   δεν ξέρει, το εργαλείο σταματά με exit 2, ποτέ «OK». Το `--f3` είναι **προαιρετικό** στο εργαλείο: χωρίς αυτό
-   ελέγχει 16 σημάδια και **δεν** κοιτά τα τέσσερα της Φ3, άρα το `--f3 1` γράφεται πάντα.
-   Με `--plan 1` ΣΤΑΜΑΤΑ και αν βρει `PLAN_WRITES_OPEN = true` οπουδήποτε στο bundle (ως την ημέρα L).
-   Μετά από επείγουσα επαναφορά `wrangler rollback 2ca70af1-f723-4928-a6e3-8b3add8bf0a5` (αλλαγή οχήματος, χωρίς
-   τη Φ3· η 073 μένει, ο Worker αυτός δεν διαβάζει τίποτα από αυτήν): `--plan 1 --handover 1 --f3 0`,
-   `GUARD OK (20 markers, plan=1, handover=1, f3=0)`· με `wrangler rollback 39842d18-b662-4fec-aa76-4ba12cccab5c`
-   (Φ2, χωρίς την αλλαγή οχήματος): `--plan 1 --handover 0 --f3 0`, `GUARD OK (20 markers, plan=1, handover=0, f3=0)`·
-   με `wrangler rollback b00d59f3-332d-4e7c-9590-2de97cc235f6` (χωρίς `/plan/*`): `--plan 0 --handover 0 --f3 0`,
-   `GUARD OK (18 markers, plan=0, handover=0, f3=0)`.
-   Αν λείπει έστω ένα σημάδι λειτουργίας που ήταν ζωντανή: **ΣΤΑΜΑΤΑ**, όπως
-   με τα τρία.
+   τα τρία. Μόλις μια λειτουργία ανέβει, η σημαία της μπαίνει στο `worker/guard-flags.txt` και δεν
+   αφαιρείται. Αν λείπει έστω ένα σημάδι λειτουργίας που ήταν ζωντανή: **ΣΤΑΜΑΤΑ**, όπως με τα τρία.
 
 Μελλοντικά: deploy **μόνο από CI**, με αυτόματο φρουρό (Μέτωπο Θ).
 
@@ -271,19 +181,6 @@ FROM <πίνακας> WHERE deleted_at IS NULL;
 προστίθεται μπροστά χωρίς να μπει στον χάρτη, **και** ο Worker το κρύβει
 απαντώντας «επιτυχία».
 
-Κατάσταση 24/8/2026, **ενημερωμένη 30/8/2026**:
-
-| Πεδίο φόρμας | Στήλη | Γραμμένα |
-|---|---|---|
-| Ράμπα: παραγγελία / φορτηγό / οδηγός | `order_id`, `truck_id`, `driver_id` | **0 / 30** |
-| Πελάτες: υπεύθυνος επικοινωνίας | `contact_person` | ✅ **ΛΥΘΗΚΕ 30/8** — 1 / 1.920. Η στήλη ΥΠΗΡΧΕ· έλειπε η αντιστοίχιση στον Worker. Μπήκε + deploy + **αποδεδειγμένη εγγραφή** (πελάτης 1094). Το spec έλεγε «εκκρεμεί στήλη στη βάση» — ήταν λάθος. |
-| Πελάτες: ημέρες πίστωσης | `payment_terms_days` | **0 / 1.920** — ο χάρτης ΜΠΗΚΕ και έγινε deploy 30/8, αλλά **καμία εγγραφή δεν έχει δοκιμαστεί ακόμη**. Διαφορετικός τύπος (`integer`) από το διπλανό — μη θεωρηθεί λυμένο επειδή εκείνο πέρασε. |
-| Συνεργάτες: υπεύθυνος επικοινωνίας | `contact_person` | **0 / 214** — ίδια περίπτωση, χάρτης deployed 30/8, αδοκίμαστο. |
-| Συντήρηση: εκτιμώμενο κόστος | `estimated_cost` | **0** |
-| Παραγγελίες: τιμολογήθηκε | `invoiced` | **0 / 89** — ⚠ ΟΧΙ σιωπηλή απόρριψη: το `Invoiced: "invoiced"` ΕΙΝΑΙ στον χάρτη (γρ. 1074, μονολεκτικό χωρίς εισαγωγικά). Αιτία = δικαίωμα: ο accountant έχει `"*": ["GET"]` χωρίς γραμμή `orders` → PATCH 403 (επαλήθευση Cursor+Claude 25/8). Μη «φτιάξεις» χάρτη που είναι ήδη σωστός. |
-| Οδηγοί: βασικός μισθός | — | **δεν υπάρχει στήλη** |
-| Μισθοδοσία: αξία / έλαβε / έξοδα | `dl_entries.trip_value/advance/expenses` | 5/9: 17 γραμμές auto από RT, **0 / 17** με αξία — αναμενόμενο (καμία καταχώρηση ακόμη)· μέτρησέ το ξανά όταν αρχίσουν οι καταχωρήσεις |
-
 ---
 
 ## ΟΙ ΤΡΕΙΣ ΜΗΧΑΝΙΣΜΟΙ-ΠΑΓΙΔΕΣ ΤΟΥ FACADE
@@ -294,21 +191,21 @@ FROM <πίνακας> WHERE deleted_at IS NULL;
 
 ### 1. Άγνωστο όνομα πεδίου = σιωπηλή απόρριψη, με ένδειξη επιτυχίας
 ```js
-// deployed γρ. 1553-1560 — ΕΓΓΡΑΦΗ
+// fieldsToColumns — ΕΓΓΡΑΦΗ
 for (const [label, value] of Object.entries(fields)) {
   const column = cfg.fields[label] || (cfg.aliases || {})[label];
-  if (column) row[column] = value;     // ← κανένα else, καμία καταγραφή
+  if (column) row[column] = value;     // ← κανένα else
 }
 ```
-Το ίδιο στην **ανάγνωση** (γρ. 1897-1904): ό,τι όνομα δεν αναγνωρίζεται απλώς δεν
-μπαίνει στο `select`. Το αίτημα γυρίζει **200 OK**.
+Το ίδιο στην **ανάγνωση**: ό,τι όνομα δεν αναγνωρίζεται απλώς δεν
+μπαίνει στο `select`. Το αίτημα γυρίζει **200 OK**. Από 24/8 το όνομα που χάθηκε
+γράφεται στον πίνακα `facade_unknown_fields`: κοίταξέ τον μετά από κάθε νέο πεδίο.
 
-Εξαίρεση: άγνωστο όνομα σε **φίλτρο** πετάει `422` (`resolveColumn`, γρ. 1649) —
+Εξαίρεση: άγνωστο όνομα σε **φίλτρο** πετάει `422` (`resolveColumn`) —
 η μόνη διαδρομή που κάνει θόρυβο.
 
 ### 2. Στήλη με NULL δεν εμφανίζεται καθόλου
 ```js
-// deployed γρ. 1873-1880
 if (row[col] !== void 0 && row[col] !== null) fields[label] = row[col];
 ```
 Άρα `'X' in rec.fields` είναι **false** και για το κενό και για το ανύπαρκτο. Οι
@@ -317,7 +214,6 @@ if (row[col] !== void 0 && row[col] !== null) fields[label] = row[col];
 
 ### 3. RBAC: το wildcard αντικαθιστά, δεν συγχωνεύεται
 ```js
-// deployed γρ. 501-506
 const tableRule = roleMap[table] || roleMap["*"];
 ```
 Αν ο πίνακας **δεν** έχει ρητή γραμμή για τον ρόλο, ισχύει το `*`. Συνέπεια: κάθε
@@ -381,19 +277,21 @@ Folder: `/ (root)` → Save, και 1-3 λεπτά rebuild.
   ύπαρξη, χωρίς ποσά.
 - **Τιμολόγηση: το TMS ΔΕΝ εκδίδει τιμολόγια** — το ERP τα εκδίδει. Το TMS δείχνει
   τα στοιχεία και προσφέρει checkbox «Invoiced», ώστε να μη μείνει τίποτα
-  ατιμολόγητο. Ισχύει και για εθνικές: τα VS φορτία ζουν στο `national_loads`
-  (θα προστεθεί εκεί στήλη invoiced όταν χρειαστεί).
+  ατιμολόγητο. Ισχύει και για εθνικές (`national_orders.invoiced`)· το VS τιμολογείται
+  μόνο από τη διεθνή παραγγελία.
 - **`Net Price` / επιμερισμός τιμής VS**: σκόπιμα ανυλοποίητο μέχρι τη φάση P&L.
   **Δεν είναι bug.** Δεν υπάρχει ούτε στον χάρτη ούτε ως στήλη.
-- **`national_orders` άδειο = ΣΩΣΤΟ.** Το Veroia Switch γράφει **κατευθείαν** στο
-  `national_loads`. Δεν δημιουργούνται εγγραφές NATIONAL ORDERS.
+- **Το Veroia Switch ΔΕΝ δημιουργεί NATIONAL ORDERS.** Ισχύει όπως αποφασίστηκε: 0 εγγραφές
+  από VS στις 22/12/2026. Ο πίνακας `national_orders` δεν είναι πια άδειος, γιατί κρατά τις
+  κανονικές εθνικές παραγγελίες (170, από 10/2026). Το εθνικό σκέλος του VS ζει από τα Εθνικά v5
+  στα `shipments` / `rt_vehicle_segments` (`/plan/*`)· στο `national_loads` η τελευταία εγγραφή είναι της 28/10.
 - **Cross-dock: ΜΙΑ στήλη**, η `cross_dock_date`. Κανόνας εκτίμησης όταν είναι
   κενή: **export = Loading Date + 1 ημέρα**, **import = Delivery Date − 1 ημέρα**
   (επαληθεύτηκε σε 7/8 δείγματα παραγωγής· η 8η ήταν χειροκίνητη παρέκκλιση). Το
   label `VS CD Date` **είναι** συνώνυμο της ίδιας στήλης στον χάρτη του Worker από
   9/9/2026 (πηγή· deploy από owner). Ως τότε Weekly/Ημερήσιο διάβαζαν `vs_cd_date`
   (κενή) και εκτιμούσαν Delivery−1. Οι ημερομηνίες ακολουθούν η μία την άλλη με
-  trigger (028, εκκρεμεί).
+  trigger (028).
 - **Δικαιώματα**: προσωρινά όλοι οι ρόλοι επεξεργάζονται ευρέως (αρχικό στάδιο —
   ένα 403 σε λάθος στιγμή σταματά δουλειά). Το `DELETE` μένει στενό όπως σήμερα.
   Θα σφίξουν σε πλήρη λειτουργία.
@@ -513,7 +411,7 @@ IDs διαδρομών του facade, που ο Worker αντιστοιχίζε�
 
 Special: Veroia Cross-Dock location = `recJucKOhC1zh4IP3`
 
-### Sync chain
+### Sync chain (παλιό μοντέλο· τα Εθνικά v5 γράφουν μόνο μέσω `/plan/*`, `core/plan-api.js`)
 ```
 ORDERS (Veroia Switch = ON) ──► NATIONAL LOADS   (απευθείας, Source Type)
                                  ΔΕΝ περνά από NATIONAL ORDERS
@@ -530,17 +428,14 @@ Groupage: `Status = 'Unassigned'` και τίποτα άλλο. Μόνο τα CO
 
 ### Auth
 Το login γίνεται μέσω Worker `/auth/login` → Postgres `verify_login` (bcrypt),
-και επιστρέφει JWT 8 ωρών. Οι πίνακες `USERS` σε `config.js` και `index.html`
-είναι **μόνο roster** για τον tamper guard του `core/auth.js:24-30` — τα SHA-256
-hashes εκεί είναι **νεκρό legacy σχήμα**, δεν χρησιμοποιούνται για είσοδο.
-Στη βάση υπάρχουν **6 πραγματικοί λογαριασμοί**.
+και επιστρέφει JWT 8 ωρών. Ο πίνακας `USERS` του `config.js` είναι **μόνο roster** για τον
+tamper guard του `core/auth.js`, χωρίς κωδικούς.
 
-⚠️ Χρήστης που λείπει από τη λίστα του `index.html` πετιέται έξω από τον tamper
-guard· χρήστης που λείπει από τη **βάση** δεν μπορεί να μπει καθόλου. Νέος
-λογαριασμός θέλει **και τα δύο**.
+⚠️ Χρήστης που λείπει από το `config.js` πετιέται έξω σε κάθε login· χρήστης που λείπει
+από τη **βάση** (`public.users`) δεν μπορεί να μπει καθόλου. Νέος λογαριασμός θέλει **και τα δύο**.
 
 **Ρόλοι**: `owner`, `management`, `accountant`, `dispatcher`, `warehouse`
-(`PERMISSIONS`, deployed γρ. 368).
+(`PERMISSIONS`).
 
 ### Σύνταξη προς το facade
 Η σύνταξη παραμένει Airtable-style — **αλλά ο παραλήπτης είναι ο Worker, όχι το
@@ -577,48 +472,26 @@ filterByFormula = `{National Groupage}=1`   // 1, όχι TRUE()
 # 2. Edit, then bump ?v= στο app.html:  modules/orders_natl.js?v=TIMESTAMP
 #    ΚΑΙ το SW_VERSION στο sw.js με το ίδιο TIMESTAMP — αλλιώς ο service worker
 #    σερβίρει το παλιό app.html και το νέο module «δεν υπάρχει» (5/9/2026)
-# 3. git add <files> && git commit -m "..." && git push -u origin HEAD
-# 4. gh pr create --fill
-# 5. Ο Δημήτρης κάνει merge· το GitHub Pages δημοσιεύει το main σε 1 έως 3 λεπτά
+# 3. Μία φορά πριν από το PR, όλη η σουίτα με 0 αποτυχίες (και του Worker, αν άλλαξε το worker/):
+#    node --test tests/*.test.js tests/*.test.mjs
+#    node --test worker/test/*.test.mjs
+# 4. git add <files> && git commit -m "..." && git push -u origin HEAD
+# 5. gh pr create --fill
+# 6. Ο Δημήτρης κάνει merge· το GitHub Pages δημοσιεύει το main σε 1 έως 3 λεπτά
 ```
 Το `CLAUDE.md` και τα `docs/` **δεν** φορτώνονται από το app.html — δεν θέλουν
 bump.
 
 ---
 
-## Δομή αρχείων
-
-```
-PETRASGROUP-TMS/
-├── app.html · index.html · print.html · sw.js · config.js
-├── assets/style.css
-├── core/
-│   ├── api.js           ← atGet/atGetAll/atPatch/atCreate/atDelete + cache
-│   ├── auth.js          ← ρόλοι + tamper guard· can()
-│   ├── router.js · ui.js · utils.js · icons.js · constants.js
-│   ├── entity.js        ← generic CRUD για master data
-│   ├── order-sync.js    ← cascade ORDERS → NL/GL/CL/RAMP/PA
-│   ├── pa-helpers.js    ← partner assignments
-│   ├── stops-helpers.js · form-helpers.js · data-helpers.js
-│   ├── scan-helpers.js · pallet-feed.js · metrics.js
-│   ├── ai-chat.js · command-center.js · command-palette.js
-├── modules/
-│   ├── orders_intl.js · orders_natl.js
-│   ├── weekly_intl.js · weekly_natl.js
-│   ├── daily_ops.js · daily_ramp.js
-│   ├── dashboard.js · ceo_dashboard.js · performance.js
-│   ├── invoicing.js · costs.js · pallet_ledger.js · pallet_upload.js
-│   ├── maintenance.js · locations.js · locations_map.js
-│   └── audit_trail.js · metrics_audit.js
-├── worker/
-│   ├── src/index.js     ⚠️ ΔΕΝ είναι ο κώδικας της παραγωγής — βλ. ΠΑΓΙΔΑ DEPLOY
-│   ├── migrations/ · wrangler.toml · archive/
-├── db/migrations/
-└── docs/
-    ├── DECISION_LOG.md · ARCHITECTURE.md · SCHEMA.md · SECURITY.md
-    ├── data-audit/2026-08/   ← audit ακεραιότητας + session log
-    └── audit-findings/ · design/ · premortems/ · worker/
-```
+## Πού βρίσκεται τι
+Η λίστα αρχείων διαβάζεται από το repo (`ls core modules`), δεν κρατιέται εδώ. Όσα δεν φαίνονται από το όνομα:
+- `core/api.js`: atGet / atPatch / atCreate + cache · `core/entity.js`: generic CRUD για master data
+- `core/order-sync.js`: cascade ORDERS → NL/GL/CL/RAMP/PA · `core/plan-api.js`: ο μόνος δρόμος προς `/plan/*`
+- `core/plain-ref.js`: η μόνη πηγή για το πώς ονομάζεται μια εγγραφή σε μήνυμα
+- `config.js` → `FEATURES`: ποιες οθόνες και λειτουργίες είναι ανοιχτές
+- `worker/src/index.js`: η πηγή του deploy (βλ. «Ο WORKER») · `worker/migrations/`: εκτελεσμένες, στο `drafts/` όσες περιμένουν
+- `ARCHITECTURE.md`, `DESIGN.md`, `METRICS.md` στη ρίζα · `docs/SCHEMA.md`, `docs/SECURITY.md`, `docs/DECISION_LOG.md`
 
 ---
 
@@ -635,45 +508,13 @@ PETRASGROUP-TMS/
 
 ## Βασικές επιχειρησιακές έννοιες
 - **Veroia Switch** — εσωτερικό cross-docking στο Βέρμιο/Βέροια. **Ποτέ δεν
-  λέγεται στους πελάτες.** Γράφει απευθείας στο `national_loads`· τιμολογείται
-  μόνο η διεθνής παραγγελία.
+  λέγεται στους πελάτες.** Τιμολογείται μόνο η διεθνής παραγγελία.
 - **Wednesday Cutoff** — παραγγελίες εξαγωγής γίνονται δεκτές ως Τετάρτη για
   παράδοση το Σαββατοκύριακο.
 - **ΑΝΟΔΟΣ** = South→North (προμηθευτές → Βέροια) · **ΚΑΘΟΔΟΣ** = North→South
 - **National Groupage** — πολλοί μικροί προμηθευτές σε ένα φορτηγό.
 - **Proactive Pulse** — επικοινωνία πελάτη σε 3 στάδια (Mission Start /
   Pre-Alert / Fresh-Check Close).
-
----
-
-## Κατάσταση modules (Αύγουστος 2026)
-
-**Σε παραγωγική χρήση** — από 12/8/2026 με πραγματικά δεδομένα:
-Weekly International · Weekly National · Daily Ops · Daily Ramp Board ·
-International Orders CRUD · National Orders CRUD · Locations (+ χάρτης) ·
-Clients / Partners / Drivers / Trucks / Trailers · Maintenance (συνεργεία,
-ιστορικό, αιτήματα) · Dashboard · Audit Trail
-
-**Χτισμένα, με ανοιχτά ζητήματα:** Invoicing (το checkbox «Invoiced» δεν έχει
-γραφτεί ποτέ — ο `accountant` δεν έχει δικαίωμα εγγραφής στα `orders`) ·
-Pallet Ledger · CEO Dashboard / Performance (αρκετοί δείκτες δείχνουν δομικά 0) ·
-Μισθοδοσία Οδηγών (καρτέλα οδηγού, migration 011 + Worker af9a264f, 5/9/2026 —
-ιστορικό Excel ΔΕΝ εισήχθη, απόφαση owner· καταχώρηση αξίας ανά δρομολόγιο
-εκκρεμεί)
-
-**Deployed** — μετρήθηκε 29/8/2026 χωρίς token (401 = «υπάρχει», 404 = «δεν έχει
-γίνει deploy»): `/costs/rt` → **401**, `/costs/settings` → **401**. Οι διαδρομές
-`/costs/*` είναι **ζωντανές**. Η προηγούμενη γραμμή εδώ έλεγε ότι γυρίζουν 404·
-είχε μείνει πίσω και θα έκανε κάποιον να χτίσει παράκαμψη που δεν χρειάζεται.
-Worker `af9a264f` (5/9/2026 15:36) πρόσθεσε `/costs/ledger` — **401** χωρίς
-token, ζωντανό από 5/9.
-
-**Αμφίβολα, χρήζουν ίδιας μέτρησης πριν χρησιμοποιηθούν:** `/pallets/*` ·
-`local_moves`. Μην τα «ενεργοποιήσεις» με deploy από τον φάκελο — βλ. ΠΑΓΙΔΑ
-DEPLOY.
-
-**Επόμενα:** Trip Costs / P&L · Fuel Receipts UI ·
-MyGeotab GPS μέσω Make.com · Settings
 
 ---
 
