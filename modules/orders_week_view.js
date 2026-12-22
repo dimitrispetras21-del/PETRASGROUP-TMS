@@ -927,7 +927,7 @@ const OrdersWeekView = (() => {
     OC().ensureStyles();
     if (!S.week) S.week = defaultWeek();
     ctx.setSub(weekTitle(S.week));
-    ctx.setActions(`<button type="button" class="btn btn-ghost btn-sm" data-owv="print">Εκτύπωση</button><button type="button" class="btn btn-ghost btn-sm" data-owv="csv">CSV</button>`);
+    ctx.setActions(`<button type="button" class="btn btn-ghost btn-sm" data-owv="csv">CSV</button><button type="button" class="btn btn-ghost btn-sm" data-owv="print">${icon('printer', 14)} Εκτύπωση</button>`);
     // Nationals have no RT: the grouping toggle means nothing on their own.
     if (ctx.scope !== 'natl') _paintModeToggle(ctx);
     const actions = document.getElementById('ohActions');

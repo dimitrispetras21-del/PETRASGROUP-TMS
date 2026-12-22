@@ -734,7 +734,7 @@ function _expiryPaint() {
       <span class="mnt-spacer"></span>
       <input class="mnt-search" id="exp-q" placeholder="Αναζήτηση πινακίδας ή μάρκας…" value="${escapeHtml(_expirySearch)}" oninput="_expirySearchFn(this.value)">
       <button type="button" class="btn btn-ghost btn-sm" onclick="_expiryExportCSV()">Εξαγωγή CSV</button>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="_expiryPrint()">Εκτύπωση</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_expiryPrint()">${icon('printer', 14)} Εκτύπωση</button>
       ${_mntRefreshBtn("MAINT._loaded=false;MREQ._loaded=false;renderExpiryAlerts()")}
     </div>
 
