@@ -22,7 +22,7 @@ const code = [
   L(/function _wiHadFee\(recs\)\{[^\n]*\n/, '_wiHadFee'),
   L(/function _wiRecOf\(id\)\{[^\n]*\n/, '_wiRecOf'),
   F('_wiStatusLive'), F('_wiExecutingLive'), F('_wiPlanPatch'), F('_wiLiveOrders'), F('_wiRateMemberId'),
-  F('_wiSaveFromPopover'), F('_wiClear'), F('_wiRejoinLegs'),
+  F('_wiSaveFromPopover'), F('_wiSaveFromPopoverRun'), F('_wiClear'), F('_wiRejoinLegs'),
 ].join('\n');
 
 const rec = (id, f) => ({ id, fields: f });

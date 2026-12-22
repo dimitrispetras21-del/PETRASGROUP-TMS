@@ -73,7 +73,8 @@ const S = {
   busy: false,
 };
 
-const _weekStart = (w) => (typeof TmsWeek !== 'undefined' ? TmsWeek.startOfDate(TmsWeek.start(w)) : null);
+// Counted in the board's week-year: in January, W53 is still the week of 26/12 (C26).
+const _weekStart = (w) => (typeof TmsWeek !== 'undefined' ? TmsWeek.startOfDate(TmsWeek.start(w, ((window.WI_INTERNAL || {}).WINTL || {}).year)) : null);
 const _weekNo = (iso) => (typeof TmsWeek !== 'undefined' ? TmsWeek.numOf(iso) : '');
 const _byPg = (arr, id) => (arr || []).find((x) => x && x.id === id) || null;
 const _byRec = (arr, rec) => (arr || []).find((x) => x && x.legacy_id === rec) || null;
