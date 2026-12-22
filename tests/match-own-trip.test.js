@@ -26,6 +26,7 @@ const wiSrc = [
   grab(/async function _wiOwnRtFree\(recs\)\{[\s\S]*?\n\}\n/, '_wiOwnRtFree'),
   grab(/const WI_FEE_GONE=[^\n]*\n/, 'WI_FEE_GONE'), grab(/function _wiHadFee\(recs\)\{[^\n]*\n/, '_wiHadFee'),
   grab(/function _wiInhOf\(row\)\{[\s\S]*?\n\}\n/, '_wiInhOf'),
+  grab(/async function _wiLiveOrders\(ids\)\{[\s\S]*?\n\}\n/, '_wiLiveOrders'),
   grab(/function _wiRecOf\(id\)\{[^\n]*\n/, '_wiRecOf'),
   grab(/function _wiOrdTxt\(r,fb\)\{[^\n]*\n/, '_wiOrdTxt'),
   grab(/async function _wiRtTxt\(rt\)\{[^\n]*\n/, '_wiRtTxt'),
@@ -281,4 +282,15 @@ test('partner inherited on a match: the row offers the import\'s own fee, as aft
   await w.ctx._wiSaveImportMatch(1, 'I');
   assert.strictEqual(w.ctx.WINTL.rows[0].partnerRateImp, '700');
   assert.ok(!w.log.some(x => /κόμιστρο/.test(x.toast || '')));
+});
+
+test('own truck on a match: a fee held only by a member of another week (not on this board) is said too', async () => {
+  const w = world();
+  w.orders.I2 = { no: 3, truck: null, driver: null, matched: null };
+  w.ctx._wiGiGroup = async () => ({ lead: 'I', members: ['I', 'I2'] });
+  const get = w.ctx.atGetOne;
+  w.ctx.atGetOne = async (t, id) => { const r = await get(t, id); if (id === 'I2') r.fields['Partner Rate'] = 50; return r; };
+  await w.ctx._wiSaveImportMatch(1, 'I');
+  assert.strictEqual(w.log.find(x => x.patch === 'I2').rate, null);
+  assert.ok(w.log.some(x => /το κόμιστρο του συνεργάτη σβήστηκε/.test(x.toast || '')));
 });

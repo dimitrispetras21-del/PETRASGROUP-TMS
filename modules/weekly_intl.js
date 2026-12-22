@@ -3549,7 +3549,8 @@ async function _wiSaveImportMatch(rowId,impId){
         // execution beats planning); the vehicle correction still lands.
         const pp=await _wiPlanPatch(memberId,inh);
         // a member of another week is not on this board: read for the message only
-        const hadFee=!row.partnerId&&_wiHadFee([_wiRecOf(memberId)||await atGetOne(TABLES.ORDERS,memberId).catch(()=>null)]);
+        const own=_wiRecOf(memberId);
+        const hadFee=!row.partnerId&&_wiHadFee(own?[own]:(await _wiLiveOrders([memberId])).map(x=>({fields:x.f})));
         const ri=await atSafePatch(TABLES.ORDERS,memberId,pp,_wiQuietOpt());
         if(ri?.error) throw new Error(ri.error.message||ri.error.type);
         const fresh=await atGetOne(TABLES.ORDERS,memberId);
