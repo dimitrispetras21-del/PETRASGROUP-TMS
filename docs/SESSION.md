@@ -12,6 +12,7 @@ What is live (commit, versions, flags) is not kept here: it goes stale within ho
 ## Now (each owner edits only their own lines)
 
 **In flight** (who · branch · topic)
+- dimitris · `docs/claude-md-opus56` · `CLAUDE.md` μικρότερο και με σημερινά στοιχεία, νέο `worker/CLAUDE.md` με τη διαδικασία deploy· μόνο docs, χωρίς ?v= / SW_VERSION (`docs/sessions/2026-12-22-dimitris-claude-md-opus56.md`)
 - dimitris · `feat/user-petros` · Νέος λογαριασμός `petros`, ρόλος dispatcher (owner 20/12): roster στο `config.js`· η γραμμή στο `public.users` γίνεται από τον owner μετά το merge· ?v= / SW_VERSION 1797540000 (`docs/sessions/2026-12-20-dimitris-user-petros.md`)
 - dimitris · `fix/wn5-locals-panel` · Εβδομαδιαίο Εθνικών: οι τοπικές παραλαβές (VS εξαγωγή ≤80 km από τη Βέροια) φεύγουν από τις ημέρες του πίνακα φορτηγών και μπαίνουν στο ΤΟΠΙΚΑ, στην ημέρα τους, ως «Παραλαβή» με Ανάθεση / στον πίνακα φορτίων / ⋯ (owner 9/12)· έλεγχος του ΤΟΠΙΚΑ μέχρι τον πίνακα (μόνο SELECT)· το βέλος «Στον πίνακα φορτίων» μόνο από `WN_LOADS_FROM` και μετά· μόνο front end, ?v= / SW_VERSION 1796950000 (`docs/sessions/2026-12-09-dimitris-wn5-locals-panel.md`)
 - dimitris · `fix/weekly-hide-board-sent` · Εβδομαδιαίο Εθνικών: ό,τι στάλθηκε στον πίνακα φορτίων φεύγει από τις γραμμές ΠΡΟΣ ΑΝΑΘΕΣΗ / ΕΠΟΜΕΝΑ / παλιά αιτήματα, με «στον πίνακα · N» στη λωρίδα (owner 8/12)· **128 ΠΡΟΣΧΕΔΙΟ** (`board_sent` στο `hub[]`, εκτέλεση owner μετά τις 15:00)· το front end ασφαλές πριν από την 128
