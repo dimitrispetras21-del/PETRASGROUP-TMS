@@ -3694,8 +3694,9 @@ async function _wiRemoveImport(rowId,opts){
     // (executing, unread, or its leg could not leave) the fee stays where it is.
     let feeStays=liveImp.some(x=>x.st===null||WI_EXECUTING.includes(x.st));
     for(const m of liveImp){
-      if(WI_EXECUTING.includes(m.st)){ keptExecuting.push(m.id); continue; }
       try{
+        // asked again right before its own leg: a member set to In Transit while the ones before it left keeps both
+        if(WI_EXECUTING.includes(m.st)||await _wiExecutingLive(m.id)){ feeStays=true; keptExecuting.push(m.id); continue; }
         // Leg OFF its round trip (the export's, or the import's own) FIRST, vehicle second — whatever
         // decides above that this member is cleared (see _wiRtLeave: the other
         // order wiped the export's truck and the driver's payroll line, 30/9).

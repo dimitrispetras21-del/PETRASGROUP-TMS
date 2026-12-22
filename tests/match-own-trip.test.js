@@ -273,3 +273,12 @@ test('own truck inherited on a match: the old partner fee is cleared and said; n
   await n.ctx._wiSaveImportMatch(1, 'I');
   assert.ok(!n.log.some(x => /κόμιστρο/.test(x.toast || '')));
 });
+
+test('partner inherited on a match: the row offers the import\'s own fee, as after a reload; nothing is cleared', async () => {
+  const w = world();
+  w.ctx.WINTL.data.imports[0].fields['Partner Rate'] = 700;
+  Object.assign(w.ctx.WINTL.rows[0], { truckId: '', driverId: '', partnerId: 'P1' });
+  await w.ctx._wiSaveImportMatch(1, 'I');
+  assert.strictEqual(w.ctx.WINTL.rows[0].partnerRateImp, '700');
+  assert.ok(!w.log.some(x => /κόμιστρο/.test(x.toast || '')));
+});

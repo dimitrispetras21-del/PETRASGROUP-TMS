@@ -377,3 +377,12 @@ test('«×» unmatch: an import whose status cannot be read keeps its fee', asyn
   await w.ctx._wiRemoveImport(1);
   assert.ok(!w.log.some(x => x.f && x.f.includes('Partner Rate')));
 });
+
+test('«×» unmatch: a member set to In Transit while the one before it was leaving keeps vehicle, leg and the fee', async () => {
+  const w = world({ imports: ['I', 'I2'] });
+  w.ctx._wiExecutingLive = async id => id === 'I2';   // planned in the first read, on the road at its own turn
+  await w.ctx._wiRemoveImport(1);
+  assert.strictEqual(w.orders.I2.truck, 'T1'); assert.ok(w.legs.has('I2'));
+  assert.strictEqual(w.orders.I.truck, null);
+  assert.ok(!w.log.some(x => x.f && x.f.includes('Partner Rate')));
+});
