@@ -2,7 +2,8 @@
 // The partner's fee leaves with the partner (owner 11/12 and 22/12/2026, orders 159, 926, 929): Weekly International
 // wrote «Partner Rate» only for a partner, so a load switched to our own truck, or cleared, kept the old fee.
 // UNIT ONLY: _wiSaveFromPopover and _wiClear run verbatim from the module source against stubbed facade calls.
-// WI_SRC=<path> runs it against another copy of weekly_intl.js (on main 61c45a64 it fails).
+// WI_SRC=<path> runs it against another copy of weekly_intl.js. A copy from before this change needs WI_FEE_GONE and
+// _wiHadFee added first: then every case that expects the fee gone fails.
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -20,7 +21,7 @@ const code = [
   L(/function _wiHadFee\(recs\)\{[^\n]*\n/, '_wiHadFee'),
   L(/function _wiRecOf\(id\)\{[^\n]*\n/, '_wiRecOf'),
   F('_wiStatusLive'), F('_wiExecutingLive'), F('_wiPlanPatch'), F('_wiLiveOrders'), F('_wiRateMemberId'),
-  F('_wiSaveFromPopover'), F('_wiClear'),
+  F('_wiSaveFromPopover'), F('_wiClear'), F('_wiRejoinLegs'),
 ].join('\n');
 
 const rec = (id, f) => ({ id, fields: f });
@@ -45,9 +46,12 @@ function board({ exports: ex = [], imports: im = [], others = [], row }) {
     _wiExecConfirmText: () => '', _wiSync: () => {}, _wiV2Active: () => false, _wiExpectOpt: () => ({}), _wiQuietOpt: () => ({}),
     _wiExpectNote: () => '', _wiClosePopover: () => {}, _wiErrList: String, _wiBlockReadOnly: () => false,
     _wiCreatePartnerAssignments: async () => {}, _wiDeletePartnerAssignments: async () => {}, renderWeeklyIntl: async () => {},
+    // «Ένωση ξανά»
+    ROLE: 'owner', _wiOrdTxt: () => '', rtFindForOrder: async () => ({ pg: null, rt: null }), invalidateCache: () => {},
+    atWithDeleteConfirm: async (f) => f(''), atDelete: async () => {}, atPatch: async (_t, id, f) => { patches[id] = f; return { id, fields: f }; },
     _wiRtOf: async () => ({ ok: true, pg: 1, rt: null }), _wiRtLeave: async () => ({ ok: true }),
   };
-  vm.runInNewContext(code + '\nthis.save=_wiSaveFromPopover;this.clear=_wiClear;', ctx);
+  vm.runInNewContext(code + '\nthis.save=_wiSaveFromPopover;this.clear=_wiClear;this.rejoin=_wiRejoinLegs;', ctx);
   return { ctx, patches, toasts, errors };
 }
 const GONE = /το κόμιστρο του συνεργάτη σβήστηκε/;
@@ -105,4 +109,28 @@ test('clear: a planned order loses its fee; an executing or unreadable one keeps
   const e = board({ exports: [rec('T', { Status: 'In Transit', 'Partner Rate': 900 })], row: ownRow({ orderIds: ['T'] }) });
   await e.ctx.clear(1);
   assert.doesNotMatch(e.toasts.join(), GONE, 'nothing removed, nothing said');
+});
+
+test('own truck: a fee held only by a GI member of another week is said too', async () => {
+  const b = board({
+    exports: [rec('E1', { Status: 'Assigned' })], imports: [rec('I1', { Status: 'Assigned', 'Group ID': 'GI-1' })],
+    others: [rec('I2', { Status: 'Assigned', 'Group ID': 'GI-1', 'Partner Rate': 50 })], row: ownRow({ orderIds: ['E1'], importId: 'I1' }),
+  });
+  assert.strictEqual(await b.ctx.save(1), true);
+  assert.match(b.toasts.join(), GONE);
+});
+
+test('«Ένωση ξανά»: the parent keeps its fee only while leg 1 is on a partner', async () => {
+  const run = async (leg1) => {
+    const b = board({ exports: [rec('PA', { 'Partner Rate': 1500 }), rec('L1', leg1), rec('L2', { Status: 'Pending' })], row: ownRow({ orderIds: ['PA'] }) });
+    b.ctx.WINTL._splitLegs = { PA: [{ orderIds: ['L1'], splitLegNo: 1 }, { orderIds: ['L2'], splitLegNo: 2 }] };
+    await b.ctx.rejoin(1);
+    assert.deepStrictEqual(b.errors, []);
+    return b.patches.PA;
+  };
+  const own = await run({ Status: 'Assigned', Truck: ['recT'] });
+  assert.strictEqual(own['Partner Rate'], null); assert.strictEqual(own.Truck[0], 'recT');
+  assert.strictEqual((await run({ Status: 'Pending' }))['Partner Rate'], null);
+  const partner = await run({ Status: 'Assigned', Partner: ['recP'], 'Is Partner Trip': true });
+  assert.ok(!('Partner Rate' in partner), 'still on the partner: the fee on the parent stays');
 });

@@ -35,6 +35,7 @@ const wiSrc = [
   // _wiRemoveImport clears the import GROUP's row through it (review 8/11/2026)
   grab(/function _wiImpGroupRowOf\(oid\)\{[\s\S]*?\n\}\n/, '_wiImpGroupRowOf', true),
   // the whole-group move keeps the import's own vehicle through it (owner 24/11)
+  grab(/const WI_FEE_GONE=[^\n]*\n/, 'WI_FEE_GONE', true), grab(/function _wiHadFee\(recs\)\{[^\n]*\n/, '_wiHadFee', true),
   grab(/function _wiRecOf\(id\)\{[^\n]*\n/, '_wiRecOf', true),
   grab(/async function _wiExpPassedOn\(expIds,impIds\)\{[\s\S]*?\n\}\n/, '_wiExpPassedOn', true),
   grab(/async function _wiRemoveImport\(rowId(?:,opts)?\)\{[\s\S]*?\n\}\n/, '_wiRemoveImport'),
@@ -74,7 +75,7 @@ function world({ imports = ['I'], exportsOnRt = ['E'], failLeg = null, lookupThr
     TABLES: { ORDERS: 'O' },
     WINTL: { rows: [], data: { exports: exportsOnRt.map(id => ({ id, fields: {} })), imports: imports.map(id => ({ id, fields: { 'Group ID': orders[id].group, 'Order No': pgOf(id) } })) }, _seq: 100, ui: {} },
     atSafePatch: async (_t, id, f) => {
-      log.push({ id, f: Object.keys(f) });
+      log.push({ id, f: Object.keys(f), rate: f['Partner Rate'] });
       const o = orders[id];
       if ('Truck' in f) o.truck = (f.Truck || [])[0] || null;
       if ('Driver' in f) o.driver = (f.Driver || [])[0] || null;
@@ -344,4 +345,20 @@ test('T195 a second «×» while the first reads the server: refused, one unmatc
   const [a, b] = await Promise.all([w.ctx._wiRemoveImport(1), w.ctx._wiRemoveImport(1)]);
   assert.ok(a === null || b === null, 'one of the two calls must stop');
   assert.strictEqual(w.log.filter(x => x.id === 'E').length, 1, 'the export was written once: ' + JSON.stringify(w.log));
+});
+
+// 22/12/2026: the partner's fee leaves with the partner (own-truck-fee.test.js), here too: kept, the import carried it
+// to the next export's partner, whose own fee the board then took as already given.
+test('«×» unmatch: a planned import loses the old partner fee and the toast says it; an executing one is not touched', async () => {
+  const w = world();
+  w.ctx.WINTL.data.imports[0].fields['Partner Rate'] = 700;
+  await w.ctx._wiRemoveImport(1);
+  assert.strictEqual(w.log.find(x => x.id === 'I').rate, null);
+  assert.ok(w.log.some(x => /το κόμιστρο του συνεργάτη σβήστηκε/.test(x.toast || '')));
+  const e = world();
+  e.ctx.WINTL.data.imports[0].fields['Partner Rate'] = 700;
+  e.ctx._wiExecutingLive = async () => true;
+  await e.ctx._wiRemoveImport(1);
+  assert.ok(!e.log.some(x => x.id === 'I'), 'an executing import was written');
+  assert.ok(!e.log.some(x => /κόμιστρο/.test(x.toast || '')));
 });

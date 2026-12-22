@@ -3540,22 +3540,25 @@ async function _wiSaveImportMatch(rowId,impId){
   // — the same defense _wiSaveFromPopover's GI- propagation already uses.
   if(!matchFailed && (row.truckId||row.partnerId)){
     const inh=_wiInhOf(row);   // one builder with the join (_wiImpJoin)
-    const giErrors=[];
+    const giErrors=[]; let feeGone=false;
     for(const memberId of giGroup.members){
       try{
         // Through _wiPlanPatch (13/9 audit): a sibling already In Transit keeps
         // its Status — this raw patch regressed it to Assigned (design 8/9:
         // execution beats planning); the vehicle correction still lands.
         const pp=await _wiPlanPatch(memberId,inh);
+        const hadFee=!row.partnerId&&_wiHadFee([_wiRecOf(memberId)]);
         const ri=await atSafePatch(TABLES.ORDERS,memberId,pp,_wiQuietOpt());
         if(ri?.error) throw new Error(ri.error.message||ri.error.type);
         const fresh=await atGetOne(TABLES.ORDERS,memberId);
         const wrote=row.partnerId?getLinkedId(fresh?.fields?.['Partner'])===row.partnerId
           :getLinkedId(fresh?.fields?.['Truck'])===row.truckId;
         if(!wrote) throw new Error('η ανάγνωση πίσω δεν έδειξε την ανάθεση');
+        if(hadFee) feeGone=true;
         _wiDataSet(memberId,pp,fresh);
       }catch(err){ giErrors.push(memberId+': '+(err&&err.message||err)); }
     }
+    if(feeGone) toast('Η εισαγωγή πήρε το φορτηγό της εξαγωγής'+WI_FEE_GONE);
     if(giErrors.length){
       const msg='Το ταίριασμα γράφτηκε αλλά η ανάθεση ΔΕΝ έφτασε σε όλα τα μέλη του groupage εισαγωγών — έλεγξε χειροκίνητα: '+_wiErrList(giErrors);
       reportError(msg,giErrors);
@@ -3680,7 +3683,7 @@ async function _wiRemoveImport(rowId,opts){
     const giAll = await _wiGiGroup(impId);
     const ownImp = !!(opts&&opts.keepOwn) && !(row.truckId||row.partnerId) && !(await _wiExpPassedOn(row.orderIds, giAll.members));
     const giGroup = ownImp ? { members: [] } : giAll;
-    const clearErrors=[], keptExecuting=[];
+    const clearErrors=[], keptExecuting=[]; let feeGone=false;
     for(const memberId of giGroup.members){
       try{
         if(await _wiExecutingLive(memberId)){ keptExecuting.push(memberId); continue; }
@@ -3693,9 +3696,12 @@ async function _wiRemoveImport(rowId,opts){
         const clr={
           'Truck':[],'Trailer':[],'Driver':[],'Partner':[],
           'Is Partner Trip':false,'Partner Truck Plates':'','Status':'Pending',
+          'Partner Rate':null,   // planned only (an executing member left the loop above): else the next partner inherits it
         };
+        const hadFee=_wiHadFee([_wiRecOf(memberId)]);
         const rc=await atSafePatch(TABLES.ORDERS,memberId,clr);
         if(rc?.error) throw new Error(rc.error.message||rc.error.type);
+        if(hadFee) feeGone=true;
         _wiDataSet(memberId,clr,rc);
       }catch(err){ clearErrors.push(memberId+': '+(err&&err.message||err)); }
     }
@@ -3703,7 +3709,7 @@ async function _wiRemoveImport(rowId,opts){
     if(keptExecuting.length) toast(keptExecuting.length+(keptExecuting.length===1?' παραγγελία είναι ήδη σε μεταφορά/παραδόθηκε — κρατά':' παραγγελίες είναι ήδη σε μεταφορά/παραδόθηκαν — κρατούν')+' όχημα και κατάσταση','warn');
     // Invalidate cache so next load is fresh
     if(typeof atClearCache==='function') atClearCache(TABLES.ORDERS);
-    toast('Το ταίριασμα αφαιρέθηκε ✓');
+    toast('Το ταίριασμα αφαιρέθηκε ✓'+(feeGone?WI_FEE_GONE:''));
     // P&L feed (5/9, N2): each cleared member's leg already left the export's
     // round trip in the loop above (_wiRtLeave), before its vehicle — the
     // former trailing rtOnImportUnmatched pass ran AFTER the clear, which is
@@ -4017,7 +4023,7 @@ async function _wiSaveFromPopover(rowId){
   // the ✓ may claim about the conflict check (§g.3) — sent, and answered.
   let asgOffline=false, expSent=false, expChecked;
   const asgIds=[...row.orderIds].concat(row.importId&&!row.orderIds.includes(row.importId)?[row.importId]:[]);
-  const feeGone=!isPartner&&_wiHadFee(asgIds.map(_wiRecOf));   // read before the writes, for the toast
+  let feeGone=!isPartner&&_wiHadFee(asgIds.map(_wiRecOf));   // read before the writes, for the toast
   const rateId=_wiRateMemberId(row);
   for(const orderId of row.orderIds){
     try{
@@ -4122,6 +4128,7 @@ async function _wiSaveFromPopover(rowId){
             const wrote=isPartner?getLinkedId(fresh?.fields?.['Partner'])===row.partnerId
               :getLinkedId(fresh?.fields?.['Truck'])===row.truckId;
             if(!wrote) throw new Error('η ανάγνωση πίσω δεν έδειξε την ανάθεση');
+            if(!isPartner&&_wiHadFee([sib])) feeGone=true;
           }catch(e){ sibErrors.push(sib.id+': '+(e&&e.message||e)); }
         }
         if(sibErrors.length) reportError('Η ανάθεση γράφτηκε αλλά ΔΕΝ έφτασε σε όλα τα μέλη του groupage εισαγωγών — έλεγξε χειροκίνητα: '+_wiErrList(sibErrors,siblings),sibErrors);
@@ -5293,6 +5300,8 @@ async function _wiRejoinLegs(rowId){
     'Truck':leg1o?.fields?.['Truck']||[], 'Trailer':leg1o?.fields?.['Trailer']||[], 'Driver':leg1o?.fields?.['Driver']||[],
     'Partner':leg1o?.fields?.['Partner']||[], 'Is Partner Trip':!!leg1o?.fields?.['Is Partner Trip'],
     'Partner Truck Plates':leg1o?.fields?.['Partner Truck Plates']||'',
+    // The split left the parent's fee on it; it stays only while leg 1 is still on a partner. Leg 1 not read = kept.
+    ...(leg1o&&!getLinkedId(leg1o.fields?.['Partner'])?{'Partner Rate':null}:{}),
     'Status':(getLinkedId(leg1o?.fields?.['Truck'])||getLinkedId(leg1o?.fields?.['Partner']))?'Assigned':'Pending',
   };
 
