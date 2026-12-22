@@ -25,6 +25,8 @@ const wiSrc = [
   fn(WI, /const WI_EXECUTING=\[[^\]]*\];/, 'WI_EXECUTING'),
   fn(WI, /async function _wiStatusLive\(oid\)\{[\s\S]*?\n\}\n/, '_wiStatusLive'),
   fn(WI, /async function _wiExecutingLive\(oid\)\{[\s\S]*?\n\}\n/, '_wiExecutingLive'),
+  // 22/12: the clear says when a partner fee went with the partner (own-truck-fee.test.js).
+  fn(WI, /const WI_FEE_GONE=[^\n]*\nfunction _wiHadFee\(recs\)\{[^\n]*\n/, '_wiHadFee'),
   fn(WI, /async function _wiLiveOrders\(ids\)\{[\s\S]*?\n\}\n/, '_wiLiveOrders'),
   fn(WI, /function _wiExecConfirmText\(execs,what,closedOk\)\{[\s\S]*?\n\}\n/, '_wiExecConfirmText'),
   // owner 8/11 (core/plain-ref.js): the confirm and the toasts name orders/trips in words.

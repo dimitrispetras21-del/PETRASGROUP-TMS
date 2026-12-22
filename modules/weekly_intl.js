@@ -3176,6 +3176,9 @@ async function _wiLiveOrders(ids){
   }
   return out;
 }
+// A partner fee on any of these records: the save or the clear is about to remove it, and says so.
+const WI_FEE_GONE=' · το κόμιστρο του συνεργάτη σβήστηκε';
+function _wiHadFee(recs){ return recs.some(r=>Number(r?.fields?.['Partner Rate'])>0); }
 // One message for the three actions, so the warning cannot drift between them
 // (αρχή 3). `what` = the action in one line; the list names every executing
 // order the action touches (ONE confirm per user action, not per order).
@@ -3994,11 +3997,13 @@ async function _wiSaveFromPopover(rowId){
   // Stamp Assigned At only on first assignment (preserve for accurate assignment-speed metric)
   const isFirstAssignment = !row.saved;
   const assignedAtStamp = isFirstAssignment ? { 'Assigned At': new Date().toISOString() } : {};
+  // Own truck = no partner fee, on every order this save writes (owner 11/12 + 22/12, orders 159, 926, 929: the old
+  // fee stayed behind the switch).
   const fields=isPartner
     ?{'Partner':[row.partnerId],'Is Partner Trip':true,
       'Partner Truck Plates':row.partnerPlates||'','Status':'Assigned',
       'Truck':[],'Trailer':[],'Driver':[], ...assignedAtStamp}
-    :{'Truck':[row.truckId],'Trailer':row.trailerId?[row.trailerId]:[],'Driver':row.driverId?[row.driverId]:[],'Is Partner Trip':false,'Status':'Assigned','Partner':[],'Partner Truck Plates':'', ...assignedAtStamp};
+    :{'Truck':[row.truckId],'Trailer':row.trailerId?[row.trailerId]:[],'Driver':row.driverId?[row.driverId]:[],'Is Partner Trip':false,'Status':'Assigned','Partner':[],'Partner Truck Plates':'','Partner Rate':null, ...assignedAtStamp};
   // Save to export orders (with export rate)
   const expFields={...fields};
   if(isPartner) expFields['Partner Rate']=row.partnerRate?parseFloat(row.partnerRate):null;
@@ -4012,6 +4017,7 @@ async function _wiSaveFromPopover(rowId){
   // the ✓ may claim about the conflict check (§g.3) — sent, and answered.
   let asgOffline=false, expSent=false, expChecked;
   const asgIds=[...row.orderIds].concat(row.importId&&!row.orderIds.includes(row.importId)?[row.importId]:[]);
+  const feeGone=!isPartner&&_wiHadFee(asgIds.map(_wiRecOf));   // read before the writes, for the toast
   const rateId=_wiRateMemberId(row);
   for(const orderId of row.orderIds){
     try{
@@ -4102,6 +4108,7 @@ async function _wiSaveFromPopover(rowId){
         'Truck':fields['Truck'],'Trailer':fields['Trailer'],'Driver':fields['Driver'],
         'Partner':fields['Partner'],'Is Partner Trip':fields['Is Partner Trip'],
         'Partner Truck Plates':fields['Partner Truck Plates'],'Status':fields['Status'],
+        ...(isPartner?{}:{'Partner Rate':null}),   // a partner's fee stays on the load's one member (decision 4, 16/11)
       };
       try{
         const siblings=await LoadGroup.readMembers(gid,true);   // by base (16/11)
@@ -4152,7 +4159,7 @@ async function _wiSaveFromPopover(rowId){
   // v4 sent _expect: a Worker that did not confirm the check (or one not yet
   // asked) is said with the ✓, never assumed (§g.3, principle 5 — unknown =
   // closed). v1 sends no _expect and keeps today's words.
-  toast((row.saved?'Ενημερώθηκε ✓':'Αποθηκεύτηκε ✓')+_wiExpectNote(expSent,expChecked));
+  toast((row.saved?'Ενημερώθηκε ✓':'Αποθηκεύτηκε ✓')+(feeGone?WI_FEE_GONE:'')+_wiExpectNote(expSent,expChecked));
 
   // Sync Veroia Switch → NAT_LOADS. The sync reads the order itself (WP-A):
   // this list used to ask for the order WITHOUT the cross-dock, so every truck
@@ -4450,6 +4457,9 @@ async function _wiClear(rowId,opt){
         'Is Partner Trip':false,'Partner Truck Plates':'',
       };
       if(st==='Assigned') clearPatch['Status']='Pending';
+      // The fee goes with the partner on a planned order only. An executing one keeps it, as it keeps its PARTNER
+      // ASSIGNMENT row (below): that trip may still be owed. An unknown status keeps it too.
+      if(st!==null&&!WI_EXECUTING.includes(st)) clearPatch['Partner Rate']=null;
       const res=await atSafePatch(TABLES.ORDERS,orderId,clearPatch);
       if(res?.error) throw new Error(res.error.message||res.error.type);
       // Χωρίς ανάθεση δεν υπάρχει ανταλλαγή: ο feeder σβήνει την εκκρεμή κίνηση
@@ -4468,7 +4478,8 @@ async function _wiClear(rowId,opt){
   catch(e){ console.warn('PA delete error:',e.message); }
 
   _wiSync('wi-sync-'+rowId,'ok','Η ανάθεση καθαρίστηκε',oid0);
-  toast(allOrderIds.length>1?'Η ανάθεση καθαρίστηκε σε '+allOrderIds.length+' παραγγελίες ✓':'Η ανάθεση καθαρίστηκε ✓');
+  const feeGone=_wiHadFee(live.filter(x=>x.st!==null&&!WI_EXECUTING.includes(x.st)).map(x=>({fields:x.f})));
+  toast((allOrderIds.length>1?'Η ανάθεση καθαρίστηκε σε '+allOrderIds.length+' παραγγελίες ✓':'Η ανάθεση καθαρίστηκε ✓')+(feeGone?WI_FEE_GONE:''));
   WINTL.ui.openRow=null;
   await renderWeeklyIntl();
   return true;
@@ -6284,7 +6295,7 @@ function _wiInhOf(row){
     'Status':'Assigned','Truck':[],'Trailer':[],'Driver':[] };
   if(row.truckId) return { 'Truck':[row.truckId],'Trailer':row.trailerId?[row.trailerId]:[],
     'Driver':row.driverId?[row.driverId]:[],
-    'Is Partner Trip':false,'Status':'Assigned','Partner':[],'Partner Truck Plates':'' };
+    'Is Partner Trip':false,'Status':'Assigned','Partner':[],'Partner Truck Plates':'','Partner Rate':null };
   return {};
 }
 function _wiVehOfF(f){ return {truck:getLinkedId(f&&f['Truck'])||'',partner:getLinkedId(f&&f['Partner'])||''}; }
