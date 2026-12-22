@@ -143,3 +143,17 @@ test('driver queue: W53 opened in January is the week of 26/12/2026', () => {
   ctx.window = { WI_INTERNAL: { WINTL: { week: 53, year: 2026 } } };
   assert.strictEqual(vm.runInContext(src + '\n_weekStart(53)', ctx), '2026-12-26');
 });
+
+test('national v5: the tab keeps its week by Saturday across New Year; nothing or an old number stored = today’s week', () => {
+  const open = (y, m, d, cur, stored) => {
+    const ctx = ctxAt(y, m, d);
+    ctx.window = { WNATL: { week: cur } };
+    ctx.sessionStorage = { getItem: () => stored };
+    vm.runInContext("let _restored = false; const WEEK_KEY = 'k';" + fnIn(WN5, '_restoreWeek') + '\n_restoreWeek();', ctx);
+    return ctx.TmsWeek._ymd(ctx.TmsWeek.start(ctx.window.WNATL.week));
+  };
+  for (const none of [null, '', '53']) assert.strictEqual(open(2026, 12, 22, 52, none), '2026-12-19', String(none));
+  assert.strictEqual(open(2026, 12, 22, 52, '2027-01-02'), '2027-01-02');
+  assert.strictEqual(open(2027, 1, 4, 2, '2026-12-26'), '2026-12-26');
+  assert.strictEqual(open(2027, 1, 4, 2, '2026-12-19'), '2026-12-19');
+});

@@ -262,7 +262,11 @@ function _restoreWeek() {
   if (_restored) return;
   _restored = true;
   try {
-    const n = Number(sessionStorage.getItem(WEEK_KEY));
+    // The week's Saturday, never its bare number (C26, 22/12): «53» kept in December read as December of the NEW year
+    // after New Year. Nothing (or an old number) stored = today's week.
+    const kept = sessionStorage.getItem(WEEK_KEY);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(kept || '') || typeof TmsWeek === 'undefined') return;
+    const n = TmsWeek.indexIn(kept, TmsWeek.yearOf(new Date()));
     const cur = typeof TmsWeek !== 'undefined' ? TmsWeek.current() : null;
     if (Number.isInteger(n) && window.WNATL && window.WNATL.week === cur && n !== cur) window.WNATL.week = n;
   } catch (_) { /* no storage: today's week, as before */ }
@@ -275,7 +279,7 @@ async function render() {
   let week;
   _restoreWeek();
   try { week = weekParam(window.WNATL.week); } catch (e) { _fail(e); return _fallback(); }
-  try { sessionStorage.setItem(WEEK_KEY, String(window.WNATL.week)); } catch (_) {}
+  try { sessionStorage.setItem(WEEK_KEY, week); } catch (_) {}
   if (week !== _sat) { _board = null; _m = null; _okAt = null; _onWeekChange(); }
   _sat = week; _state = 'loading'; _lastErr = null;
   if (!_board && !paint()) return _fallback();
