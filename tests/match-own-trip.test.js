@@ -24,7 +24,9 @@ const wiSrc = [
   grab(/async function _wiRtOf\(orderId\)\{[\s\S]*?\n\}\n/, '_wiRtOf'),
   grab(/async function _wiRtLeave\(orderId(?:,opts)?\)\{[\s\S]*?\n\}\n/, '_wiRtLeave'),
   grab(/async function _wiOwnRtFree\(recs\)\{[\s\S]*?\n\}\n/, '_wiOwnRtFree'),
+  grab(/const WI_FEE_GONE=[^\n]*\n/, 'WI_FEE_GONE'), grab(/function _wiHadFee\(recs\)\{[^\n]*\n/, '_wiHadFee'),
   grab(/function _wiInhOf\(row\)\{[\s\S]*?\n\}\n/, '_wiInhOf'),
+  grab(/async function _wiLiveOrders\(ids\)\{[\s\S]*?\n\}\n/, '_wiLiveOrders'),
   grab(/function _wiRecOf\(id\)\{[^\n]*\n/, '_wiRecOf'),
   grab(/function _wiOrdTxt\(r,fb\)\{[^\n]*\n/, '_wiOrdTxt'),
   grab(/async function _wiRtTxt\(rt\)\{[^\n]*\n/, '_wiRtTxt'),
@@ -72,7 +74,7 @@ function world({ ownLedger = null, costs = 'none', exportTruck = 'T1', role = 'o
     atGetAll: async (_t, o) => { const ids = (String(o.filterByFormula).match(/'([^']+)'/g) || []).map(x => x.slice(1, -1));
       return Object.keys(orders).filter(k => ids.includes(orders[k].matched)).map(recOf); },
     atSafePatch: async (_t, id, f) => {
-      log.push({ patch: id, f: Object.keys(f) });
+      log.push({ patch: id, f: Object.keys(f), rate: f['Partner Rate'] });
       if (failExport && id === 'E') return { error: { message: 'rig: export write failed' } };
       const o = orders[id];
       if ('Matched Import ID' in f) o.matched = f['Matched Import ID'] || null;
@@ -257,4 +259,38 @@ test('T195 the grip moves the import from another row: that row is the board\'s 
   assert.ok(!w.log.some(x => x.refuse && /ήδη ταιριασμένη/.test(x.refuse)), 'the source row is not «another export»: ' + JSON.stringify(w.log));
   assert.strictEqual(removed, 1, 'the old match was asked to come off');
   assert.ok(!w.log.some(x => x.patch), 'null = nothing written, the move stops');
+});
+
+// 22/12/2026: an import that takes the export's own truck loses its old partner fee, and the board says so.
+test('own truck inherited on a match: the old partner fee is cleared and said; no fee, nothing said', async () => {
+  const w = world();
+  w.ctx.WINTL.data.imports[0].fields['Partner Rate'] = 700;
+  w.ctx.WINTL.rows[0].partnerRateImp = '700';
+  await w.ctx._wiSaveImportMatch(1, 'I');
+  assert.strictEqual(w.ctx.WINTL.rows[0].partnerRateImp, '', 'the popover would offer the old fee');
+  assert.strictEqual(w.log.find(x => x.patch === 'I' && x.f.includes('Truck')).rate, null);
+  assert.ok(w.log.some(x => /το κόμιστρο του συνεργάτη σβήστηκε/.test(x.toast || '')));
+  const n = world();
+  await n.ctx._wiSaveImportMatch(1, 'I');
+  assert.ok(!n.log.some(x => /κόμιστρο/.test(x.toast || '')));
+});
+
+test('partner inherited on a match: the row offers the import\'s own fee, as after a reload; nothing is cleared', async () => {
+  const w = world();
+  w.ctx.WINTL.data.imports[0].fields['Partner Rate'] = 700;
+  Object.assign(w.ctx.WINTL.rows[0], { truckId: '', driverId: '', partnerId: 'P1' });
+  await w.ctx._wiSaveImportMatch(1, 'I');
+  assert.strictEqual(w.ctx.WINTL.rows[0].partnerRateImp, '700');
+  assert.ok(!w.log.some(x => /κόμιστρο/.test(x.toast || '')));
+});
+
+test('own truck on a match: a fee held only by a member of another week (not on this board) is said too', async () => {
+  const w = world();
+  w.orders.I2 = { no: 3, truck: null, driver: null, matched: null };
+  w.ctx._wiGiGroup = async () => ({ lead: 'I', members: ['I', 'I2'] });
+  const get = w.ctx.atGetOne;
+  w.ctx.atGetOne = async (t, id) => { const r = await get(t, id); if (id === 'I2') r.fields['Partner Rate'] = 50; return r; };
+  await w.ctx._wiSaveImportMatch(1, 'I');
+  assert.strictEqual(w.log.find(x => x.patch === 'I2').rate, null);
+  assert.ok(w.log.some(x => /το κόμιστρο του συνεργάτη σβήστηκε/.test(x.toast || '')));
 });
