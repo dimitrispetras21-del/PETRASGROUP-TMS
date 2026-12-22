@@ -132,7 +132,12 @@ function pnlpMoney(t, ix) {
   const pcSum = (ix.pc[id] || []).reduce((a, r) => a + Number(r.cost || 0), 0);
   const invoiced = Number(costs.partner_invoiced || 0), planned = Number(costs.partner_planned || 0);
   const partner = rt.model === 2 ? pcSum : (invoiced !== 0 ? invoiced : planned);
-  const driverValue = costs.dl_trip_value, driverExp = costs.dl_expenses;
+  // 118 (T10, 4/12/2026): a cash expense is both a CASH cost line and part of «Έξοδα Μ»; lines_net counts it once by
+  // subtracting dl_cash_overlap, so the driver's expenses here are «Έξοδα Μ» minus what the cash lines already hold.
+  // Before 118 the column is missing and reads 0: the old sum.
+  const overlap = Number(costs.dl_cash_overlap || 0);
+  const driverValue = costs.dl_trip_value;
+  const driverExp = pnlpNum(costs.dl_expenses) ? Number(costs.dl_expenses) - overlap : costs.dl_expenses;
   const wear = Number(costs.wear || 0);
   const catNet = Object.values(byCat).reduce((a, k) => a + k.net, 0);
   const catVat = Object.values(byCat).reduce((a, k) => a + k.vat, 0);
@@ -141,7 +146,7 @@ function pnlpMoney(t, ix) {
   let error = null;
   if (pnlpCents(net) !== pnlpCents(t.cost_net)) error = `τα κόστη του αθροίζουν ${pnlpAmt(net)} αντί για ${pnlpAmt(t.cost_net)}`;
   else if (pnlpCents(vat) !== pnlpCents(t.cost_vat)) error = `ο ΦΠΑ του αθροίζει ${pnlpAmt(vat)} αντί για ${pnlpAmt(t.cost_vat)}`;
-  return { byCat, partner, partnerLines, partnerLineVat, partnerInvoiced: rt.model !== 2 && invoiced !== 0, driverValue, driverExp, wear, error };
+  return { byCat, partner, partnerLines, partnerLineVat, partnerInvoiced: rt.model !== 2 && invoiced !== 0, driverValue, driverExp, overlap, wear, error };
 }
 
 function pnlpPlace(ix, id) {
@@ -258,7 +263,7 @@ function pnlTripModel(data, lookups) {
     }
     if (owned) {
       costs.push({ label: 'Οδηγός · αξία δρομολογίου', source: 'Μισθοδοσία', lines: undefined, vat: undefined, net: pnlpNum(money.driverValue) ? Number(money.driverValue) : null, miss: missing.has('driver') });
-      costs.push({ label: 'Οδηγός · έξοδα', source: 'Μισθοδοσία', lines: undefined, vat: undefined, net: pnlpNum(money.driverExp) && Number(money.driverExp) !== 0 ? Number(money.driverExp) : null });
+      costs.push({ label: 'Οδηγός · έξοδα', source: money.overlap > 0 ? 'Μισθοδοσία, χωρίς τα μετρητά των γραμμών' : 'Μισθοδοσία', lines: undefined, vat: undefined, net: pnlpNum(money.driverExp) && Number(money.driverExp) !== 0 ? Number(money.driverExp) : null });
       costs.push({ label: 'Φθορά οχήματος', source: 'χιλιόμετρα', lines: undefined, vat: undefined, net: money.wear !== 0 ? money.wear : null });
     }
   }

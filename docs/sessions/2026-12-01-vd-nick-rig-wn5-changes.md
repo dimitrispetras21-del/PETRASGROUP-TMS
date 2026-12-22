@@ -1,0 +1,9 @@
+# 2026-12-01 · vd-nick · Rigs του Εθνικού v5: απάντηση στο `POST /changes`
+
+- **Τι έφταιγε:** από τις 26/11/2026 (#346, T188) η εφαρμογή ρωτά `POST /changes` στο φόρτωμα και κάθε 30 δευτερόλεπτα. Ο ψεύτικος Worker των rigs απαντούσε σε κάθε άγνωστο αίτημα `{ok:true}` ή `{}`. Χωρίς `latest`, η εφαρμογή το διαβάζει ως άγνωστη απάντηση και γράφει `changes read failed: Error: changes: answer 200` στην κονσόλα, οπότε έπεφταν τα checks «no console errors».
+- **Η αλλαγή (μόνο τα rigs):** `tests/critics/wn5-rig-kit.js` (κοινό σε 12 rigs), `wn5-board-rig.js`, `wn5-pilot-rig.js`, `f5-metrics-rig.js` και `daily-ramp-v5-rig.js` απαντούν στο `POST /changes` όπως ο Worker όταν δεν άλλαξε τίποτα (`{latest:0, tables:{}, n:0, more:false}`). Το kit και το board rig το μετρούν στο `S.changes`, έξω από το `S.facade`.
+- **Δεν άλλαξε:** κανένα αρχείο που φορτώνει η εφαρμογή· γι' αυτό χωρίς `?v=` και χωρίς `SW_VERSION`.
+- **Έλεγχος:** 16 rigs, `main` και branch. Στο `main` αποτυγχάνουν 98 checks, τα 95 από αυτό το σφάλμα (ένα ακόμη, «pre-Ε14 tip readable», βγαίνει μόνο επειδή το `main` έτρεξε από αντίγραφο χωρίς git). Στο branch: 1.930 περνούν, 2 αποτυγχάνουν, και τα δύο υπήρχαν και πριν (παρακάτω). Unit tests 1.379/1.380, 0 αποτυχίες (ένα todo). Login smoke στο τοπικό: 0 σφάλματα κονσόλας.
+- **Μένουν ανοιχτά, χωριστά θέματα:**
+  - «rota-locals A @1440» (`wn5-board-rig.js`): αποτυγχάνει από την ημέρα που γράφτηκε (8a347e89, 8/11/2026). Το rig κόβει τα Google Fonts και μετρά με τη γραμματοσειρά του μηχανήματος αντί για DM Sans. Στο Linux (Noto Sans) το κενό ανάμεσα στο chip της ημέρας και στη φόρτωση βγαίνει 7px, με όριο 8px. Με DM Sans, που βλέπουν οι χρήστες, βγαίνει 10px και το check περνά. Η εφαρμογή δεν έχει θέμα.
+  - «space typed with one plain space, the place stored with a no-break space is found» (`locations-dup-rig.js`): αποτυγχάνει και στο `main`· δεν το ψάξαμε.

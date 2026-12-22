@@ -97,7 +97,8 @@ const _actLabel = (it) => { const a = A(); return a && typeof a._actLabel === 'f
 // said in its marker, so marker = queue = rails (§d.3 invariant). No national
 // code is a reason here any more (owner 11/10 21:20, WI4.TEXT).
 const EXTRA_WORDS = Object.freeze({
-  OVER_33: 'πάνω από 33π', SAME_DAY: 'ίδια μέρα',
+  // a day's loads may differ in capacity (pallet types, core/load-plan.js): the marker says the fact, each row its number
+  OVER_33: 'πάνω από τη χωρητικότητα', SAME_DAY: 'ίδια μέρα',
   LATE: 'καθυστέρηση', PREORDER: 'pre-order χωρίς μετατροπή', SAVE_FAILED: 'δεν αποθηκεύτηκε',
   RELAY_NO_DRIVER: 'τοπική χωρίς οδηγό', MATCH_UNREAD: 'εισαγωγή εκτός προβολής',
   PALLETS_UNKNOWN: 'παλέτες χωρίς καταγραφή',
@@ -106,7 +107,8 @@ const EXTRA_WORDS = Object.freeze({
 const EXTRA_PLURAL = Object.freeze({ RELAY_NO_DRIVER: 'relayNoDriver' });
 // Words of a failed match's GHOST line (_ghostHTML): a reason in the short
 // form the rows use; any other reason says its WI4.flags text.
-const GHOST_WORDS = Object.freeze({ NO_TRUCK: 'χωρίς φορτηγό', OVER_33: 'πάνω από 33π', LATE: 'καθυστέρηση' });
+// OVER_33 says its WI4.flags text: the number is that load's capacity («πάνω από 26π»).
+const GHOST_WORDS = Object.freeze({ NO_TRUCK: 'χωρίς φορτηγό', LATE: 'καθυστέρηση' });
 // Words of the stock strip's flags: the queue's STOCK_LOT items AND this
 // board's chips (SHELF_OPT.flagText → _wiShelfInner), so the queue and the
 // strip say one thing. «να κλείσει;» (Figma 1115:2763 / 1117:2799) names the
@@ -179,12 +181,18 @@ function _relayState() { return _vw.relay; }
 function _root() { return document.querySelector('#content .wi4'); }
 function _live() { return WIV2.active() && !!_root(); }
 function _gtOn() { return typeof FEATURES !== 'undefined' && !!FEATURES.GROUP_TILES; }
+// cap: the truck's capacity for the members' pallet types (core/load-plan.js, owner 17/11), over the members that
+// have a figure — the same members as n, so the cell, the flag and its title read one number.
 function _pals(fieldsList) {
   let n = 0, known = 0;
+  const items = [];
   for (const f of fieldsList) {
-    if (f && 'Total Pallets' in f && f['Total Pallets'] !== '' && f['Total Pallets'] != null) { n += +f['Total Pallets'] || 0; known++; }
+    if (f && 'Total Pallets' in f && f['Total Pallets'] !== '' && f['Total Pallets'] != null) {
+      n += +f['Total Pallets'] || 0; known++;
+      items.push({ n: f['Total Pallets'], type: f['Pallet Type'] });
+    }
   }
-  return { n, known, miss: fieldsList.length - known };
+  return { n, known, miss: fieldsList.length - known, cap: LoadPlan.tally(items).cap };
 }
 // One end of an order as points: [{n, dt}] from the stops the board injected
 // (_wiInjectStopSummaries), else the summary/first location — the old board's
@@ -385,8 +393,9 @@ function factsOf(row) {
     returnDate: delDate, returnPlace: ret.placeC || ret.title || '', hasReturn,
     stockState: (D.data.stock && D.data.stock.status) || null,
     pallets: p.known ? p.n : null,
-    // Members without a pallet figure: the cell says «N+?» and, near 33, the
-    // flag says so (WI4.flags PALLETS_UNKNOWN) — never «fine» on a gap.
+    palCap: p.cap,
+    // Members without a pallet figure: the cell says «N+?» and, near the
+    // capacity, the flag says so (WI4.flags PALLETS_UNKNOWN) — never «fine» on a gap.
     palletsUnknown: p.known ? p.miss : 0,
     sameDayClash: (row.truckId || row.driverId) ? I.sameDayConflict(row) : null,
     late: !!st.late,
@@ -660,13 +669,14 @@ function _compute() {
 }
 function _xwItems(today) {
   if (!_xw || _xw.state !== 'ok') return [];
-  const D = _D(), wk = D.week + 1, lim = _addDays(today, 1);
+  // wk is what the click sets (54 after W53, the render turns it into W2); no is the number people read (C26).
+  const D = _D(), wk = D.week + 1, no = W().weekLabel(wk), lim = _addDays(today, 1);
   return (_xw.recs || []).filter((r) => { const d = _day(r.fields && r.fields['Loading DateTime']); return d && d <= lim; }).map((r) => {
     const d = _day(r.fields['Loading DateTime']);
     let name = '';
     try { name = (typeof _fhLocationsMap !== 'undefined' && typeof getLinkedId === 'function') ? (_fhLocationsMap[getLinkedId(r.fields['Loading Location 1'])] || '') : ''; } catch (_) {}
     return { code: 'XWEEK', level: 'amber', group: 'stop', date: d, key: r.id, rowKey: null, act: 'week', week: wk,
-      text: (_splitName(name).title || 'Φορτίο') + ' · πλάνο W' + wk, sub: _rel(d, today, { past: 'φόρτωση ήταν', now: 'φορτώνει', none: '' }) + ' · η ανάθεση είναι στη W' + wk };
+      text: (_splitName(name).title || 'Φορτίο') + ' · πλάνο W' + no, sub: _rel(d, today, { past: 'φόρτωση ήταν', now: 'φορτώνει', none: '' }) + ' · η ανάθεση είναι στη W' + no };
   });
 }
 
@@ -677,10 +687,16 @@ function _ell(cls, text, extra) { return `<span class="${cls}" title="${_esc(tex
 // The reference under the date (Pantelis 21/10): one order's Reference can hold
 // several of the client's numbers («2087, 1839, 2103, 2104, …» — 3 of 184 orders
 // in 30 days, measured 21/10), which the 70px column cut into an unreadable
-// run. The first number, then «+N»; all of them in the title. Only commas and
-// semicolons split: a space or a dash is part of one number («TA 1138630»).
+// run. The first number, then «+N»; all of them in the title. A space is part
+// of one number («TA 1138630»). Owner 8/12: Vermion's imports list their numbers
+// with dashes and slashes too («2299 – 2076 – 2218 – 2192REST, 2298-2287-…»), and
+// the long first part still ran over the city: an en/em dash, «·», a spaced
+// « - » and a spaced « / » split as well (an unspaced «/» stays: «A/B»), and so
+// does a hyphen between two groups of 4+ digits. A hyphen next to letters or a
+// short group («REF-1», «PO-2026-7») stays inside one number.
 function _refHTML(ref) {
-  const all = String(ref).split(/\s*[,;]\s*/).filter(Boolean);
+  const all = String(ref).replace(/(\d{4,}[A-Za-z]*)\s*-\s*(?=\d{4,})/g, '$1,')
+    .split(/\s*(?:[,;·–—]|\s[-\/]\s)\s*/).filter(Boolean);
   if (all.length < 2) return _ell('wi4-ref wi4-ell', ref);
   return `<span class="wi4-ref wi4-ell" title="${_esc(all.join(', '))}">${_esc(all[0])} +${all.length - 1}</span>`;
 }
@@ -752,9 +768,9 @@ function _chipHTML(c, today) {
 // the points nodes once the column width is measured (never per stop reflow).
 function _ptsHTML(side) {
   const k = 'p' + (++_pk);
-  // A groupage side (its points are member tiles, drag sources and targets)
-  // draws its own «+N» fold with the SAME tiles: a member hidden behind «+N»
-  // must stay draggable, so its rows reuse the points' _ptEvents.
+  // A groupage side (its points are member tiles, drop targets) draws its
+  // own «+N» fold with the SAME tiles: a member hidden behind «+N» must stay
+  // a target, so its rows reuse the points' _ptEvents.
   const group = (side.stops || []).some((s) => s && s.drag);
   // pre/late: the leg's PREORDER / LATE reason. They ride on the first /
   // last SHOWN point, so a point folded behind «+N» never hides the word.
@@ -795,19 +811,21 @@ function _rowDayOf(f, kind, fs) {
 // WHOLE route of that end, numbered as on the row, with each point's place and
 // (groupage) pallets, so one click shows the route at once (no hover: one
 // trigger, one result). A single order opens the same table.
-// A point's click (open its order) and, for a groupage member, its drag tile:
-// one source, so a row of the «+N» table behaves exactly like the point on the row.
+// A point's click (open its order) and, for a groupage member, its drop target (an import
+// dropped on it joins the load, _wiSegDrop): one source, so a row of the «+N» table behaves
+// exactly like the point on the row. Points are not dragged to reorder (owner 15/11: the order
+// of a groupage is set in the form, which also writes the place of each point, 113).
 function _ptEvents(s) {
   const oid = _q(s.oid);
   const click = oid ? ` onclick="event.stopPropagation();WI_INTERNAL.edit('${oid}')"` : '';
   const rid = s.drag && Number.isInteger(s.drag.rowId) ? s.drag.rowId : null;
-  const drag = rid != null && oid ? ` data-order-id="${oid}" draggable="true" ondragstart="event.stopPropagation();_wiSegDragStart(event,${rid},'${oid}')" ondragover="event.preventDefault();event.stopPropagation();_wiSegDragOver(event,${rid},'${oid}')" ondragleave="event.stopPropagation();this.classList.remove('dragover')" ondrop="event.stopPropagation();_wiSegDrop(event,${rid},'${oid}')" ondragend="event.stopPropagation();_wiSegDragEnd(event)"` : '';
+  const drag = rid != null && oid ? ` data-order-id="${oid}" ondragover="event.preventDefault();event.stopPropagation()" ondrop="event.stopPropagation();_wiSegDrop(event,${rid},'${oid}')"` : '';
   return { click, drag };
 }
 // «+N» on click (Nick 14/10): the whole route of that end as a table, number box
 // | name | place | pallets (groupage) | day (only when the stops' days differ,
 // which the old list marked), 8px row padding with a line between rows. A
-// groupage's rows stay its members' drag tiles. Number class per kind, as his
+// groupage's rows stay its members' drop tiles. Number class per kind, as his
 // rig reads them: .wi4-pt-n in a groupage fold, .wk3-stopn in a plain cell's.
 function _routeTable(d) {
   const st = d.stops || [];
@@ -877,7 +895,7 @@ function _ptHTML(s, d) {
     ? `<span class="wi4-l1 wi4-l1f">${pre}<span class="wi4-ell" title="${_esc(s.label)}">${tickL1 ? tick : ''}${_esc(s.label)}</span>${delay}${late}${lot}</span>`
     : `<span class="wi4-l1" title="${_esc(s.label)}">${tickL1 ? tick : ''}${_esc(s.label)}</span>`;
   const { click, drag } = _ptEvents(s);
-  // Group member tiles: today's drag strings verbatim (§f), rowId = the
+  // Group member tiles: drop targets (§f), rowId = the
   // GROUP's own row id. Without preventDefault in ondragover the drop never
   // fires. No `wk3-seg` class: it is a global layout rule (§a.7).
   // A point done on its own (its stop stamped by the Ημερήσιο, or its side by
@@ -894,7 +912,7 @@ function _ptHTML(s, d) {
 // stop on this end takes its total), in the order the paper and the WhatsApp
 // text use (print.html groupRoute): an export's loadings and an import's
 // deliveries by date, the other end in member order, ties by member then stop.
-// Every point stays its member's drag tile; past the row's room the fold «+N»
+// Every point stays its member's drop tile; past the row's room the fold «+N»
 // keeps them (his 11/10 rule, _ptsHTML). Display only: no stop is written.
 function _sideOf(recs, kind, opt) {
   const o = opt || {};
@@ -960,13 +978,14 @@ function _palHTML(fieldsList, oid, docIds) {
   if (!p.known) h += '<span class="wi4-pal wi4-t-g2" title="Οι παλέτες δεν έχουν καταγραφεί">—</span>';
   else {
     // The SAME thresholds as WI4.flags OVER_33 / PALLETS_UNKNOWN (one source of
-    // the numbers: _pals over the same members as factsOf).
-    const r = p.n > 33 ? ' data-r="OVER_33"' : p.miss && p.n >= 28 ? ' data-r="PALLETS_UNKNOWN"' : '';
-    // Over 33: an amber «!» before the number (Figma «ⓘ34»), so the warning is
+    // the numbers: _pals over the same members as factsOf, its cap by pallet type).
+    const over = p.n > p.cap, unk = !over && p.miss && p.n >= p.cap - 5;
+    const r = over ? ' data-r="OVER_33"' : unk ? ' data-r="PALLETS_UNKNOWN"' : '';
+    // Over the capacity: an amber «!» before the number (Figma «ⓘ34»), so the warning is
     // a shape AND a colour — red/amber read 1.2:1 for red-green colour-blind
     // readers (§c.2), and colour alone was the only signal (review 11/10).
-    const ic = p.n > 33 ? `<span class="wi4-pal-ic" aria-hidden="true">${_ico('alert_circle', 11)}</span>` : '';
-    h += `<span class="wi4-pal${p.n > 33 ? ' over' : p.miss && p.n >= 28 ? ' unk' : ''}"${r} title="${_esc((p.n > 33 ? 'Πάνω από τη χωρητικότητα (33) · ' : 'Παλέτες · ') + p.n + '/33' + (p.miss ? ' · ' + p.miss + ' χωρίς παλέτες' : ''))}">${ic}${p.n}${p.miss ? '+?' : ''}</span>`;
+    const ic = over ? `<span class="wi4-pal-ic" aria-hidden="true">${_ico('alert_circle', 11)}</span>` : '';
+    h += `<span class="wi4-pal${over ? ' over' : unk ? ' unk' : ''}"${r} title="${_esc((over ? 'Πάνω από τη χωρητικότητα (' + p.cap + ') · ' : 'Παλέτες · ') + p.n + '/' + p.cap + (p.miss ? ' · ' + p.miss + ' χωρίς παλέτες' : ''))}">${ic}${p.n}${p.miss ? '+?' : ''}</span>`;
   }
   return h;
 }
@@ -1168,7 +1187,11 @@ function _asgHTML(row, rs) {
     cls = 'un'; inner = 'ΠΡΟΣ ΑΝΑΘΕΣΗ'; title = (isImp ? 'Εισαγωγή χωρίς όχημα' : 'Προς ανάθεση') + ' — κλικ για ανάθεση';
     if (rs.NO_TRUCK) r = ' data-r="NO_TRUCK"';
   }
-  const box = `<button type="button" class="wi4-box ${cls}"${r} title="${_esc(title)}"${open ? ` onclick="event.stopPropagation();${open}"` : ''}>${inner}</button>`;
+  // Drag the box onto another load's box (owner 8/12): an assigned box of a role that plans; WI_INTERNAL.asgDrop
+  // decides exchange or move. Order ids, never row ids: a repaint renumbers the rows (as the other drags, §a.4).
+  const dragOk = row.saved && oid && typeof can === 'function' && can('planning') === 'full';
+  const dragA = dragOk ? ` draggable="true" data-asg-src="${_esc(oid)}"` : '';
+  const box = `<button type="button" class="wi4-box ${cls}"${r}${dragA} title="${_esc(title + (dragOk ? ' · σύρε σε άλλο φορτίο: ανταλλαγή ανάθεσης' : ''))}"${open ? ` onclick="event.stopPropagation();${open}"` : ''}>${inner}</button>`;
   // Copy the plates in one click (walkthrough 13/10 item 16, C5): on row hover,
   // over the box's right end, so no width on the board moves. Every role, as it
   // writes nothing; the per-load menu has the same action for the keyboard.
@@ -1206,7 +1229,7 @@ function _asgHTML(row, rs) {
   // packet when that import travels in an import group.
   const prtR = isImp ? impPrint(group ? row : null, oid)
     : (row.importId ? impPrint(typeof I.impGroupRowOf === 'function' ? I.impGroupRowOf(row.importId) : null, row.importId) : '');
-  return `<div class="wi4-asg">${prtL}${box}${cpy}${prtR}</div>`;
+  return `<div class="wi4-asg"${oid ? ` data-asg-dst="${_esc(oid)}"` : ''}>${prtL}${box}${cpy}${prtR}</div>`;
 }
 // why = every reason of the row in one line (_whyOf): the rail is a colour
 // and a shape, the title of the number beside it says what they mean.
@@ -1282,7 +1305,7 @@ function _expRowHTML(e, today) {
     (impShown ? impLeg.xd === 'done' : (!row.importId && hasPartner)) &&
     (!vs || isGroup || natDone(pid)) && (!impShown || !(imp.fields || {})['Veroia Switch'] || natDone(imp.id)));
   const leg = _legHTML({ chip, ref, from, to, rs: rsE, xd: xdE, pal: _palHTML(exps.map((r) => r.fields || {}), isGroup ? null : pid, isGroup ? exps : null),
-    click: isGroup ? `WI_INTERNAL.rota(${row.id})` : (_q(pid) ? `WI_INTERNAL.edit('${_q(pid)}')` : '') }, today);
+    click: isGroup ? `WI_INTERNAL.groupOpen(${row.id})` : (_q(pid) ? `WI_INTERNAL.edit('${_q(pid)}')` : '') }, today);
 
   // A match (or an unmatch) that FAILED (_unconfirmed): the row keeps its
   // optimistic state (§e.14: never rebuilt), but this cell draws what the
@@ -1322,7 +1345,8 @@ function _expRowHTML(e, today) {
     _idxHTML(pid, e.no, row.id, _whyOf(e.facts, today), !row.hasSplitLegs) +
     `<div class="wi4-c-fl">${fl}</div>` +
     `<div class="wi4-c-exp">${leg}</div>` +
-    `<div class="wi4-c-asg">${_asgHTML(row, rsE)}</div>` +
+    // Driver queue drop target (spec 5/12): own-truck and «ΠΡΟΣ ΑΝΑΘΕΣΗ» exports only, never a partner or a split.
+    `<div class="wi4-c-asg"${window.WI4DQ && !row.hasSplitLegs && !hasPartner ? WI4DQ.dropAttrs(row.id) : ''}>${_asgHTML(row, rsE)}</div>` +
     impCell +
     `<div class="wi4-c-fr">${fr}</div></div>`;
 }
@@ -1855,7 +1879,8 @@ function _colsHTML(m) {
     `<div class="wi4-c-fl">${tog('fl', '◂ ΠΡΟΣ ΒΕΡΟΙΑ', 'Εθνικό σκέλος προς Βέροια — κλικ: άνοιγμα/κλείσιμο στήλης ΠΡΟΣ ΒΕΡΟΙΑ')}</div>` +
     `<div class="wi4-c-exp"><div class="wi4-leg"><span class="wi4-l-span" style="display:flex;justify-content:space-between"><span>ΕΞΑΓΩΓΗ <span class="wi4-n">· ${_esc(lg.plural(met.expN || 0, 'load'))} · ανά ημέρα εκφόρτωσης</span></span><span>ΠΑΛ.</span></span></div></div>` +
     '<div class="wi4-c-asg">ΑΝΑΘΕΣΗ · ΕΝΤΟΛΗ</div>' +
-    `<div class="wi4-c-imp"><div class="wi4-leg"><span class="wi4-l-span" style="display:flex;justify-content:space-between"><span>ΕΙΣΑΓΩΓΗ <span class="wi4-n">· ${_esc(lg.plural(met.impN || 0, 'load'))}</span></span><span>ΠΑΛ.</span></span></div></div>` +
+    // The driver queue's button sits by the ΕΙΣΑΓΩΓΗ title (spec 5/12): its window covers this column only.
+    `<div class="wi4-c-imp"><div class="wi4-leg"><span class="wi4-l-span" style="display:flex;justify-content:space-between"><span>ΕΙΣΑΓΩΓΗ <span class="wi4-n">· ${_esc(lg.plural(met.impN || 0, 'load'))}</span>${window.WI4DQ ? WI4DQ.buttonHTML() : ''}</span><span>ΠΑΛ.</span></span></div></div>` +
     // Aligned by CSS (.wi4-cols .wi4-c-fr: left, on its tiles' edge, Figma
     // 1097:2445), never inline: an inline text-align beat the collapsed rule.
     `<div class="wi4-c-fr">${tog('fr', 'ΑΠΟ ΒΕΡΟΙΑ ▸', 'Εθνική διανομή από Βέροια — κλικ: άνοιγμα/κλείσιμο στήλης ΑΠΟ ΒΕΡΟΙΑ')}</div></div>`;
@@ -2138,6 +2163,7 @@ function _paint() {
     `<div id="wi-rows">${rowsHTML}</div></div>` +
     '<div id="wi-ctx"></div><div id="wi-popover"></div><div id="wi-panel" class="wi-panel"></div>';
   window._wiDragging = null;   // as _wiPaint: a repaint ends any drag
+  window._wiAsgDragging = null;
   document.body.classList.add('wi4-on');
   _topMount();
   _install();
@@ -2148,6 +2174,8 @@ function _paint() {
   _retryToasts();
   _presStart();
   const a = A(); if (a && typeof a.attach === 'function') a.attach();
+  // The driver queue follows the board (its own module; a failure there never stops this paint).
+  try { if (window.WI4DQ) WI4DQ.onPaint(); } catch (e) { _logErr(e, 'wi4: driver queue onPaint'); }
   // Measured again once the browser has laid the board out (the column can
   // still be settling — the sidebar collapsing after the first paint drew a
   // 3-member groupage as 2 + «+1», 11/10); a width that did not change costs
@@ -2270,9 +2298,46 @@ function _install() {
   };
   document.addEventListener('dragend', clear, true);
   document.addEventListener('drop', clear, true);
-  // Edge auto-scroll while an import or a tile is dragged.
+  // The assignment box dragged onto another load (owner 8/12, WI_INTERNAL.asgDrop). Its own data type, so a dragged
+  // import, point or file is never read as an assignment, and an assignment never reaches their drops.
+  const ASG = 'application/x-wi4-asg';
+  const asgTarget = (ev) => {
+    const t = ev.target && ev.target.closest ? ev.target.closest('#content .wi4 [data-asg-dst]') : null;
+    return t && window._wiAsgDragging && t.dataset.asgDst !== window._wiAsgDragging ? t : null;
+  };
+  document.addEventListener('dragstart', (ev) => {
+    const b = _live() && ev.target && ev.target.closest ? ev.target.closest('#content .wi4 [data-asg-src]') : null;
+    if (!b) return;
+    ev.stopPropagation();
+    window._wiAsgDragging = b.dataset.asgSrc;
+    try { ev.dataTransfer.setData(ASG, b.dataset.asgSrc); ev.dataTransfer.effectAllowed = 'move'; } catch (_) {}
+  });
+  document.addEventListener('dragend', () => { window._wiAsgDragging = null; }, true);
   document.addEventListener('dragover', (ev) => {
-    if (!_live() || !(window._wiDragging || window._wiSegDrag)) return;
+    const t = asgTarget(ev);
+    if (!t) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    try { ev.dataTransfer.dropEffect = 'move'; } catch (_) {}
+    t.classList.add('wi4-dh');
+  });
+  document.addEventListener('dragleave', (ev) => {
+    const t = asgTarget(ev);
+    if (t && !t.contains(ev.relatedTarget)) t.classList.remove('wi4-dh');
+  });
+  document.addEventListener('drop', (ev) => {
+    const t = asgTarget(ev);
+    if (!t) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const src = window._wiAsgDragging;
+    window._wiAsgDragging = null;
+    t.classList.remove('wi4-dh');
+    Promise.resolve(W().asgDrop(src, t.dataset.asgDst)).catch((e) => { _logErr(e, 'wi4 asg drop'); toast('Η ανάθεση δεν μετακινήθηκε — ξαναδοκίμασε', 'warn'); });
+  });
+  // Edge auto-scroll while an import or an assignment is dragged.
+  document.addEventListener('dragover', (ev) => {
+    if (!_live() || !(window._wiDragging || window._wiAsgDragging)) return;
     const sc = _scroller();
     if (!sc) return;
     const top = sc === document.scrollingElement ? 0 : sc.getBoundingClientRect().top;
@@ -2480,13 +2545,9 @@ function _xwPrime() {
   if (D.week !== I.currentWeek()) { _xw = null; return; }
   const key = D.week + '|' + (D._loadedAt instanceof Date ? D._loadedAt.getTime() : '');
   if (_xw && _xw.key === key) return;
-  // The W+1 of a year's last week is W1 of the NEXT year, and a {Week Number}
-  // filter carries no year: that read cannot be made, so it is «unknown»
-  // (one queue item, «—» on the tab), never a confident zero.
-  try {
-    const ws = I.weekStart(D.week + 1);
-    if (typeof TmsWeek !== 'undefined' && ws instanceof Date && !isNaN(ws) && TmsWeek.numOf(ws) !== D.week + 1) { _xw = { key, state: 'err', recs: [] }; return; }
-  } catch (_) { /* the read below decides */ }
+  // Also in a year's last week (22/12): crossWeekIncoming asks for the real
+  // number (W2 after W53) and only for loadings inside THIS week, so the
+  // yearless {Week Number} cannot bring another year's loads.
   const st = { key, state: 'loading', recs: [] };
   _xw = st;
   Promise.resolve(I.crossWeekIncoming(D.week)).then((res) => {
@@ -3097,6 +3158,9 @@ function _paperRow(e) {
   base.ex = Object.assign({ date: vs ? (v.iso ? (v.est ? '≈' : '') + _paperDay(v.iso) : '') : _paperDay(_day(pf['Loading DateTime'])),
     client: I.clientName(pf) || _firstTitle(pf, 'load'), dest: d.dest, more: d.more, done: !!st.delivered,
     pre: !isGroup && _isPre(pf) }, _paperPal(exps), _paperStock(exps));   // a pre-order export is said, as the board's «PRE»
+  // a groupage truck: every order with its own client, destination and pallets (WeekPaper.sideHTML draws a line each)
+  if (isGroup) base.ex.parts = exps.map((m) => { const mf = m.fields || {}, md = _paperDest([m]);
+    return Object.assign({ client: I.clientName(mf) || _firstTitle(mf, 'load'), dest: md.dest, more: md.more }, _paperPal([m]), _paperStock([m])); });
   if (leg) return base;   // a leg draws its own load only
   // The import cell in _expRowHTML's order, on the TABLE's match (mid): the load · a match this week's read
   // does not hold · an own truck with nothing to bring back (the empty return) · a partner or no truck: nothing.

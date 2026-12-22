@@ -112,6 +112,9 @@ async function open(browser, origin, opts) {
   await page.route(`**/${HOST}/**`, async route => {
     const rq = route.request(); const u = new URL(rq.url()); const m = rq.method();
     if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
+    // POST /changes (core/fresh-on-return.js): the Worker's «nothing new» answer. A catch-all answer has no `latest`:
+    // the app logs «changes: answer 200» and the console check fails (as in tests/critics/wn5-rig-kit.js).
+    if (m === 'POST' && u.pathname === '/changes') return json(route, { latest: 0, tables: {}, n: 0, more: false });
     if (u.pathname.startsWith('/plan/')) {
       S.plan.push(m + ' ' + u.pathname + u.search);
       if (u.pathname === '/plan/config') {

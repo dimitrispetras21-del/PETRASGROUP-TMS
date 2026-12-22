@@ -7497,8 +7497,6 @@ button.btn-icon:focus-visible { outline:2px solid var(--accent); outline-offset:
 @media (prefers-reduced-motion:reduce){.wk3-seg{transition:none}.wk3-seg:hover{transform:none}}
 .wk3-seg.ok{--seg-bg:var(--success-bg)}
 .wk3-seg.late{--seg-bg:var(--danger-bg)}
-.wk3-seg.dragging{opacity:.4}
-.wk3-seg.dragover{outline:2px dashed var(--accent);outline-offset:-2px}
 .wk3-segtop{display:flex;align-items:center;gap:6px;font-size:11px}
 /* Πυκνότερη γραμματοσειρά ΜΕΣΑ στο τμήμα — οι κοινές .wi2-name/.wi2-sub/.wi2-date
    (μοιρασμένες με τη μονή κάρτα, 13/11/11px) δεν χωρούν σε τμήμα πλάτους
@@ -9059,8 +9057,9 @@ body.wn5-on .content { padding-left:28px; padding-right:28px; padding-top:10px; 
 .wn5-strip > b { font:600 12.5px/16px 'Syne',sans-serif; letter-spacing:.8px; color:var(--wi4-red); }
 .wn5-strip[data-kind="warning"] { border-color:var(--wn5-note-line); background:var(--wn5-note-bg); color:var(--wi4-grey-1); }
 .wn5-strip[data-kind="warning"] > b { color:var(--wn5-note-ink); }
-.wn5-strip:is([data-kind="closed"], [data-kind="preview"]) { border-color:var(--wn5-info-line); background:var(--wn5-info-bg); color:var(--wi4-grey-1); }
-.wn5-strip:is([data-kind="closed"], [data-kind="preview"]) > b { color:var(--wi4-blue-ink); }
+/* 124 «joined» (a load went into its truck's trip, with «Αναίρεση»): news, not a problem - the blue of «preview» */
+.wn5-strip:is([data-kind="closed"], [data-kind="preview"], [data-kind="joined"]) { border-color:var(--wn5-info-line); background:var(--wn5-info-bg); color:var(--wi4-grey-1); }
+.wn5-strip:is([data-kind="closed"], [data-kind="preview"], [data-kind="joined"]) > b { color:var(--wi4-blue-ink); }
 .wn5-strip-sub { font-weight:400; color:var(--wi4-grey-2); }
 .wn5-strip > .wi4-btn { margin-left:auto; }
 /* Δ12: «ΣΦΑΛΜΑ · …» — the label, the 8px gap, then «· message»; the way on is the strip's link at its end, in the
@@ -9137,9 +9136,10 @@ body.wn5-on .content { padding-left:28px; padding-right:28px; padding-top:10px; 
   font-size:10px; font-weight:600; letter-spacing:.5px; line-height:1.2; color:var(--wi4-grey-2); align-items:end; }
 .wn5-cols > span { min-width:0; padding:0 9px; box-sizing:border-box; }
 .wn5-cols > .wn5-h-asg { padding-left:9px; }
-/* One row height (critics r3, step 2): 44px, the height of a row with two lines (place + «πόλη · ώρα · π», or the day
-   and its «→ Δευ 2/11»), so the rows of a day never alternate 36 / 44 (was 36px, Figma H1 2120:7738). */
-.wn5-row { position:relative; min-height:44px; padding:1px 0 2px; box-sizing:border-box; border-top:1px solid var(--wi4-line); }
+/* One row height: 36px, the Weekly International's (owner 8/12/2026, «σύμπτυξη, να χωράνε περισσότερες γραμμές»). A
+   row's two lines (place + «πόλη · ώρα · π», the day and its «→ Δευ 2/11», «PE» over the pallets) fit in it at
+   1280–1920 (live W50: 28 of 28 rows at 36px); was 44px from critics r3 so the rows never alternate, which 36 keeps. */
+.wn5-row { position:relative; min-height:36px; padding:1px 0 2px; box-sizing:border-box; border-top:1px solid var(--wi4-line); }
 .wn5 .wi4-day-body > :first-child { border-top:0; }
 .wn5-row > div, .wn5-sub > span { min-width:0; padding:0 9px; box-sizing:border-box; }
 .wn5-row > .wn5-asg { padding:0; display:flex; gap:4px; }
@@ -9178,7 +9178,7 @@ body.wn5-on .content { padding-left:28px; padding-right:28px; padding-top:10px; 
 .wn5 .wn5-c-idx .wi4-plane:hover { border-color:var(--wn5-ctl-hover); background:var(--surface-card); color:var(--wi4-ink); }
 /* «Εκτύπωση εβδομάδας»: a bordered control in the head of the number column, seen without looking for it (owner 10/11) */
 .wn5 .wn5-cols > .wn5-c-idx { padding:0 2px 0 10px; }
-.wn5 .wn5-print { display:inline-flex; align-items:center; justify-content:center; width:30px; height:24px; padding:0; cursor:pointer;
+.wn5 .wn5-print { display:inline-flex; align-items:center; justify-content:center; width:28px; height:20px; padding:0; cursor:pointer;
   background:var(--surface-card); border:1px solid var(--wi4-ctl); border-radius:6px; color:var(--wi4-ink); }
 .wn5 .wn5-print:hover { border-color:var(--wn5-ctl-hover); background:var(--wi4-chip); }
 /* 087 + 2f: a waiting VS with pieces at Veroia carries «VS» and ✈ in the 48px index cell — a tighter cell and a
@@ -9282,7 +9282,8 @@ body.wn5-on .content { padding-left:28px; padding-right:28px; padding-top:10px; 
 .wn5 .wn5-pts .wi4-more:has(.wi4-more-d) { height:auto; min-height:22px; padding:2px 0; align-content:center; }
 .wn5 .wn5-pts .wi4-more .wi4-more-d { font-size:9px; line-height:10px; }
 /* «PE» on the national board (owner 2/11): the Weekly International's chip, stacked over the pallets so the 50px ΠΑΛ.
-   cell keeps its «+»; two 13–14px lines fit the row's two lines. */
+   cell keeps its «+»; two 13–14px lines fit the row's two lines. Kept stacked in the 36px row (owner 8/12/2026): beside
+   the figure («PE 32») it ran up to 9px into the ΠΑΡΑΔΟΣΗ text (live W50, 1440). */
 .wn5 .wn5-palst { display:inline-flex; flex-direction:column; align-items:flex-end; gap:1px; }
 .wn5 .wn5-palst > .wi4-pe { padding:0; font-size:8px; line-height:11px; letter-spacing:0; }   /* ≤ the width of «31»: the cell's 38px hold it and the «+» */
 /* More late stops than slots: the «+N» that holds one is amber too (a late stop is never hidden in grey). */
@@ -9293,6 +9294,11 @@ body.wn5-on .content { padding-left:28px; padding-right:28px; padding-top:10px; 
 .wn5 .wn5-noprice { padding:0 3px; border-radius:3px; background:var(--wi4-amber-bg); color:var(--wi4-amber-ink); font-weight:600; white-space:nowrap; }
 .wn5 .wn5-pts .wi4-more.wn5-gap { background:var(--wi4-amber-bg); }
 .wn5 .wn5-pts .wi4-more.wn5-gap b { color:var(--wi4-amber-ink); }
+/* wave 2c (weekly-notes §1): a line without a vehicle names every place and every order's pallets («15 + 18π»); the
+   points wrap instead of folding into «+N» or cutting «15 + 18π» to «15 …» - the row grows, nothing is hidden */
+.wn5 .wn5-bare .wn5-pts { flex-wrap:wrap; }
+.wn5 .wn5-bare .wn5-pts .wn5-pt { max-width:100%; }
+.wn5 .wn5-bare .wn5-pts .wn5-pt:not(.wn5-end) > :is(.wi4-l1, .wi4-l2) { white-space:normal; overflow:visible; text-overflow:clip; }
 .wn5-none { color:var(--wi4-grey-3); }
 /* 2b (coordinator 1/11): an empty side is light text, not a dashed box across the row that reads as a field */
 .wn5-gapbox { display:flex; align-items:center; min-height:24px; padding:2px 9px; box-sizing:border-box; font-size:11.5px; color:var(--wi4-grey-3); }
@@ -9318,8 +9324,26 @@ body.wn5-on .content { padding-left:28px; padding-right:28px; padding-top:10px; 
 .wn5-sub.wn5-rota > :is(.wn5-kd, .wn5-ad) { flex-direction:column; align-items:flex-start; justify-content:center; padding-left:12px; padding-right:0; }
 .wn5-sub.wn5-rota > :is(.wn5-fl, .wn5-afl, .wn5-kto, .wn5-ato) { padding-left:34px; align-items:flex-start; justify-content:center; }
 .wn5-sub.wn5-rota:hover { background:var(--wi4-info-bg); }
+/* Owner 25/11 (item D): a day's old requests fold into «παλιά αιτήματα · N» — a thin grey head over the same rows,
+   nothing hidden. The local pickups near Veroia are in «ΤΟΠΙΚΑ» under the board since owner 9/12 (.wn5-loc-pick). */
+.wn5-dgrp-h { display:flex; align-items:center; gap:6px; padding:6px 16px; font-size:10.5px; font-weight:600; letter-spacing:.3px; color:var(--wi4-grey-2); border-top:1px solid var(--wi4-line); }
+.wn5-dgrp-old > summary { cursor:pointer; list-style:none; }
+.wn5-dgrp-old > summary::-webkit-details-marker { display:none; }
+.wn5-dgrp-old > summary::before { content:'›'; font-size:12px; }
+.wn5-dgrp-old[open] > summary::before { content:'∨'; font-size:10px; }
+.wn5-q-old { font-size:11px; color:var(--wi4-grey-2); white-space:nowrap; }
+/* owner 9/12: «τοπικές παραλαβές · N» leads to «ΤΟΠΙΚΑ» under the board, so it reads as a link, not a count (ux-review) */
+.wn5-q-old.wn5-q-loc, .wn5-dayloc { color:var(--wi4-blue-ink); }
+:is(.wn5-q-loc, button.wn5-dayloc):focus-visible { outline:2px solid var(--wi4-blue-ink); outline-offset:2px; }
+/* owner 8/12 (graphics): one 34px band as the Weekly International's — the side counts and the «Φορτία» door at its
+   right end, the opened old cards on a line of their own under it */
+.wn5 .wn5-q { flex-wrap:wrap; row-gap:6px; min-height:34px; }
+.wn5-q-side { flex:none; display:flex; align-items:center; gap:14px; margin-left:auto; }
+/* the height of the cards' «Ανάθεση»: the door leads to another board, it is not the band's own action (ux-review 8/12) */
+.wn5-q-side .btn-scan { height:26px; padding:0 12px; font-size:12px; }
+.wn5-qcards-old { flex-basis:100%; opacity:.85; }
 /* «ΤΟΠΙΚΑ» under the board (owner 8/11, Figma 2607:8131): a white card, one line per day, the local driver, his moves */
-.wn5-locals { margin:14px 0 24px; background:var(--surface-card); border:1px solid var(--wi4-line); border-radius:8px; font-size:12px; color:var(--wi4-ink); }
+.wn5-locals { margin:16px 0 24px; background:var(--surface-card); border:1px solid var(--wi4-line); border-radius:8px; font-size:12px; color:var(--wi4-ink); }
 .wn5-locals > summary { display:flex; align-items:baseline; gap:10px; padding:10px 16px; cursor:pointer; list-style:none; }
 .wn5-locals > summary::-webkit-details-marker { display:none; }
 .wn5-locals > summary::before { content:'∨'; font-size:11px; color:var(--wi4-grey-2); }
@@ -9330,6 +9354,13 @@ body.wn5-on .content { padding-left:28px; padding-right:28px; padding-top:10px; 
 .wn5-loc-day { font-size:10.5px; font-weight:600; letter-spacing:.3px; color:var(--wi4-grey-2); text-transform:uppercase; }
 .wn5-loc-day.on { color:var(--wi4-blue-ink); }
 .wn5-loc-none { grid-column:2 / -1; font-size:10.5px; color:var(--wi4-grey-2); }
+/* ΤΟΠΙΚΑ draws only the days with a move (owner 8/12/2026, «σύμπτυξη»); a week with none is this one quiet 26px line
+   (.wn5-loc-wk), across the whole panel */
+.wn5-loc-row.wn5-loc-empty { padding-top:5px; padding-bottom:5px; }
+.wn5-loc-wk > .wn5-loc-none { grid-column:1 / -1; }
+/* the rule in the head is a hint, not a warning: grey, not amber */
+.wn5-locals > summary > .wn5-loc-bang { align-self:center; border-color:var(--wi4-grey-2); color:var(--wi4-grey-2); }
+.wn5-locals > summary > .wn5-loc-bang:focus-visible { outline-color:var(--wi4-grey-2); }
 .wn5-loc-who { display:flex; flex-direction:column; min-width:0; }
 .wn5-loc-who .wi4-l1 { font-weight:500; }
 .wn5-loc-who .wi4-l2 { font-size:10.5px; color:var(--wi4-grey-2); }
@@ -9338,6 +9369,31 @@ body.wn5-on .content { padding-left:28px; padding-right:28px; padding-top:10px; 
 .wn5-loc-n { font-weight:600; color:var(--wi4-blue-ink); }
 .wn5-loc-k { padding:1px 6px; border-radius:4px; font-size:10px; font-weight:600; background:var(--wi4-info-bg); color:var(--wi4-blue-ink); }
 .wn5-loc-k.deliver { background:#ECFAF1; color:#166534; }
+/* owner 9/12: a local pickup in «ΤΟΠΙΚΑ», the waiting row it was. Its kind reads as work still to give (grey, as the
+   row's «ΠΡΟΣ ΑΝΑΘΕΣΗ» is the one red of the trucks' table: no new colour); its two icons are the row's, at the row's size */
+.wn5-loc-k.pickup { background:var(--wi4-hover); color:var(--wi4-ink); }
+.wn5-loc-pick > :is(.wn5-loc-n, .wn5-loc-k, .wn5-loc-w) { cursor:grab; }
+.wn5-loc-pick > .wn5-late-w { flex:none; font-size:10.5px; }
+.wn5-loc-pick > :is(.wn5-tob, .wn5-wmore) { flex:none; width:22px; height:22px; padding:0; border:0; border-radius:4px; background:none; cursor:pointer;
+  display:inline-flex; align-items:center; justify-content:center; }
+.wn5-loc-pick > .wn5-wmore { color:var(--wi4-grey-2); font-size:14px; line-height:1; }
+.wn5-loc-pick > .wn5-tob { color:var(--wi4-grey-2); }
+.wn5-loc-pick > .wn5-tob:is(:hover, :focus-visible) { color:var(--accent); }
+.wn5-loc-pick > .wn5-tob svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+.wn5-loc-pick > :is(.wn5-tob, .wn5-wmore):hover, .wn5-loc-pick > :is(.wn5-tob, .wn5-wmore):focus-visible { background:var(--wi4-hover); }
+.wn5-loc-pick > .wn5-tob:disabled { color:var(--wi4-grey-2); cursor:default; }
+.wn5-loc-pick:is(.wi4-sm, .wn5-focus) { background:var(--wi4-info-bg); border-radius:4px; }
+/* the old local pickups of a day fold into «παλιά αιτήματα · N», as the rows' old requests (.wn5-dgrp-old) */
+.wn5-loc-old > summary { cursor:pointer; list-style:none; }
+/* the same head as a day's «παλιά αιτήματα · N» (.wn5-dgrp-h): 600, never a lighter twin of it (restyle 9/12) */
+.wn5-loc-old > summary > .wn5-loc-oldh { font-weight:600; letter-spacing:.3px; }
+.wn5-loc-old > summary::-webkit-details-marker { display:none; }
+.wn5-loc-old > summary > .wn5-loc-oldh::before { content:'› '; font-size:12px; }
+.wn5-loc-old[open] > summary > .wn5-loc-oldh::before { content:'∨ '; font-size:10px; }
+.wn5-loc-old > summary:hover > .wn5-loc-oldh { color:var(--wi4-ink); }
+/* 127: the «!» of a local load (a truck of its own, a point without a loading); its words are on hover (owner 14/11) */
+.wn5-loc-bang { flex:none; display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; border-radius:50%; border:1.5px solid var(--wi4-amber-ink); color:var(--wi4-amber-ink); font-size:10px; font-weight:800; cursor:help; }
+.wn5-loc-bang:focus-visible { outline:2px solid var(--wi4-amber-ink); outline-offset:2px; }
 .wn5-loc-w { font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .wn5-loc-y { font-size:10.5px; color:var(--wi4-grey-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1; }
 .wn5-sub-t b { font-weight:500; color:inherit; }
@@ -9346,7 +9402,7 @@ body.wn5-on .content { padding-left:28px; padding-right:28px; padding-top:10px; 
 .wn5 .wn5-row + .wn5-miss { min-height:22px; border-top:0; margin-top:-2px; }
 .wn5 .wn5-row.wi4-r-red + .wn5-miss { position:relative; }
 .wn5 .wn5-row.wi4-r-red + .wn5-miss::before { content:''; position:absolute; left:0; top:0; bottom:0; border-left:3px solid var(--wi4-red); }
-.wn5-qcards { display:flex; gap:8px; flex:1 1 auto; min-width:0; }
+.wn5-qcards { display:flex; gap:8px; flex:1 1 0; min-width:0; }   /* basis 0: the side counts and «Φορτία» stay on the band's one line (owner 8/12) */
 /* Queue card (Figma H1): the day chip first, grey, at every width — on the national board no other word of the card
    says the day (the Weekly International hides it ≤1600 because its reason does). Then «VS-118 → Rentis +2»: only
    the client gives way. */
@@ -9498,6 +9554,8 @@ body.wn5-on .content { padding-left:28px; padding-right:28px; padding-top:10px; 
 .wn5-dlg .wn5-why { color:var(--wi4-red); font-weight:500; }
 /* W50 test 2/11: a warning the base may take (stop order, a busy truck) is amber, not the red of «Λείπει» */
 .wn5-dlg .wn5-why.wn5-soft, .wn5a-miss.wn5-soft { color:var(--wi4-amber-ink); font-weight:400; }
+/* entry test 25/11: the busy warning of the «+» list, said once above it (wn5_actions d.refresh) */
+.wn5-dlg .wn5-pbusy { color:var(--wi4-amber-ink); font-weight:400; margin:2px 0 6px -4px; font-size:12px; line-height:16px; }
 .wn5-dlg .wn5-cand + .wn5-why { margin:0 -16px; padding:2px 12px 4px 24px; font-size:12px; text-align:right; }
 .wn5-dlg .wn5-more > .wn5-why, .wn5-dlg .wi4-dlg-ft > .wn5-why { align-self:center; font-size:12px; text-align:right; }
 .wn5-dlg .wn5-dq { width:290px; max-width:100%; height:28px; padding:0 8px; border:1px solid var(--wi4-line-2); border-radius:6px; font:inherit; }
@@ -9814,59 +9872,11 @@ body.wn5-top-on .topbar .notif-dot { top:11px; right:11px; }
 body.wn5-top-on .topbar .user-avatar { width:28px; height:28px; font-size:10.5px; font-weight:600; background:var(--wi4-ink); color:var(--surface-card); }
 /* ── wn5 end ── */
 
-/* ── T19: the Veroia board (Figma 2011:8744, Δ11 2069:8356; closed line 2011:7929). Closed = one white 34px line
-   (chevron, Syne «ΒΕΡΟΙΑ», the summary, the names to split, «Άνοιγμα ▸»); open = the panel with a blue edge (2px on
-   top), at most a third of the window and scrolling inside, rows carrying their own 12px padding. Left column 620 for
-   ΓΙΑ ΜΟΙΡΑΣΜΑ / ΑΠΟΘΕΜΑ (44px rows), right column the day's Veroia trucks (40px rows, x/33). Overdue stock is red,
-   never dimmed; on-time stock orange (--wn5-leave-ink). 10px above and below, as the board frame's spacers. ── */
-.wn5-hub { display:flex; align-items:center; gap:8px; height:34px; padding:0 12px 0 10px; margin:10px 0; box-sizing:border-box;
-  background:var(--surface-card); border:1px solid var(--wi4-line-2); border-radius:6px; white-space:nowrap; overflow:hidden; }
-.wn5-hub.open { display:block; height:auto; padding:0; border:none; background:none; overflow:visible; white-space:normal; }
-.wn5-hub-t { display:inline-flex; align-items:center; gap:8px; flex:none; border:none; background:none; padding:0; cursor:pointer; }
-.wn5-hub-chev { flex:none; color:var(--wi4-grey-2); }
-.wn5-hub-n { font:600 12.5px 'Syne',sans-serif; letter-spacing:.8px; color:var(--wi4-blue-ink); }
-.wn5-hub-s { flex:none; font-size:12px; font-weight:500; color:var(--wi4-grey-1); }
-.wn5-hub-names { flex:0 1 auto; min-width:0; display:flex; flex-wrap:wrap; column-gap:4px; height:16px; line-height:16px; overflow:hidden; font-size:11.5px; color:var(--wi4-grey-2); }
-/* DESIGN.md #6: a client name is never cut. Each name is its own flex item; one that does not fit wraps to a second
-   line that the 16px height hides, so the line shows fewer names, whole (the open panel lists them all). */
-.wn5-hub-names > span { flex:none; }
+/* the spacer of a «Σπάσε…» part line */
 .wn5-hub-sp { flex:1; min-width:0; }
-.wn5-hub .wn5-hub-o { flex:none; font-size:12px; font-weight:500; color:var(--wi4-blue-ink); }
-.wn5-hub-panel { max-height:33vh; overflow-y:auto; background:var(--surface-card); border:1px solid var(--wi4-blue); border-top-width:2px; border-radius:8px; }
-.wn5-hub-hd { display:flex; align-items:center; gap:8px; height:40px; padding:0 12px 0 10px; box-sizing:border-box; border-bottom:1px solid var(--wi4-line); white-space:nowrap; }
-.wn5-hub-g2 { font-size:12px; color:var(--wi4-grey-2); }
-.wn5-hub-d { flex:none; font-size:12.5px; font-weight:600; color:var(--wi4-blue-ink); }
-.wn5-hub-s2 { min-width:0; overflow:hidden; text-overflow:ellipsis; font-size:11.5px; color:var(--wi4-grey-2); }
-.wn5-hub .wn5-hub-x { flex:none; height:24px; padding:0 8px; border-radius:4px; font-size:11.5px; font-weight:500; color:var(--wi4-grey-1); }
-.wn5-hub-g { display:flex; align-items:flex-start; }
-.wn5-hub-l { flex:0 0 620px; min-width:0; border-right:1px solid var(--wi4-line-2); }
-.wn5-hub-r { flex:1; min-width:0; }
-.wn5-hub .wn5-hub-gh { display:flex; align-items:center; height:28px; margin:0; padding:0 12px; box-sizing:border-box; border-bottom:1px solid var(--wi4-line); }
-.wn5-hub .wn5-hub-none { margin:0; padding:8px 12px; font-size:11.5px; }
-.wn5-hub-it { display:flex; align-items:center; gap:10px; min-height:44px; padding:4px 12px; box-sizing:border-box; border-bottom:1px solid var(--wi4-line); white-space:nowrap; }
-.wn5-hub-c1, .wn5-hub-c2 { flex:none; display:flex; flex-direction:column; font-size:10.5px; color:var(--wi4-grey-2); }
-.wn5-hub-c1 { width:150px; white-space:normal; overflow-wrap:anywhere; }   /* a long client or place wraps (the row grows), never «…» (DESIGN.md #6) */
-.wn5-hub-c1 > b { font-size:12.5px; font-weight:500; color:var(--wi4-ink); }
-.wn5-hub-c2 { min-width:170px; }
-.wn5-hub-c2 > b { font-weight:500; color:var(--wi4-grey-1); }
-.wn5-hub .wn5-leave { color:var(--wn5-leave-ink); font-weight:400; }
-.wn5-hub .wn5-late { color:var(--wi4-red); font-weight:400; }
-.wn5-hub-p { flex:none; font-size:12.5px; font-weight:600; color:var(--wi4-ink); }
-.wn5-hub-a { flex:none; display:flex; align-items:center; gap:6px; }
-/* the ✈ of a national order on the panel (live F23): the row's bordered button, at the 24px of «Σπάσε…» beside it */
-.wn5 .wn5-hub-a .wi4-plane { width:24px; height:24px; background:var(--surface-card); border:1px solid var(--wi4-ctl); border-radius:4px; color:var(--wi4-grey-1); box-shadow:0 1px 1px rgba(16,24,40,.06); }
 /* Figma audit B-6 (H1 2120:7872): «+ Νέα παραγγελία» 135 × 32, text at x 14 — the v5 bar only (the shared
    .wi4-bar rule's 12px gives 130; the Weekly International keeps its own) */
 .wn5 .wi4-bar .btn-new-order, body.wn5-on .topbar .wn5-top .wi4-bar .btn-new-order { min-width:135px; padding:0 14px; }   /* over the topbar's button min-width:0 */
-.wn5 .wn5-hub-a .wi4-plane:hover { border-color:var(--wn5-ctl-hover); background:var(--surface-card); color:var(--wi4-ink); }
-.wn5-hub .wn5-hub-b { height:24px; padding:0 9px; border-radius:4px; font-size:11.5px; font-weight:600; color:var(--wi4-grey-1); }
-.wn5-hub .wn5-split-b { background:var(--wi4-info-bg); border-color:var(--wi4-blue); color:var(--wi4-blue-ink); }
-.wn5-hub-tr { display:flex; align-items:center; gap:10px; height:40px; padding:0 12px; box-sizing:border-box; border-bottom:1px solid var(--wi4-line); white-space:nowrap; }
-.wn5-hub-tr > .wi4-box { flex:0 0 176px; cursor:default; }
-.wn5-hub-chip { flex:none; height:18px; padding:0 5px; display:inline-flex; align-items:center; border-radius:4px; background:var(--wi4-chip); font-size:10.5px; font-weight:500; color:var(--wi4-grey-1); }
-.wn5-hub-x33 { flex:none; font-size:12.5px; font-weight:600; color:var(--wi4-ink); }
-.wn5-hub-free { flex:none; margin-left:-6px; font-size:11px; color:var(--wi4-grey-2); }
-.wn5-hub-x33.over, .wn5-hub-free.over { color:var(--wi4-amber); }
 /* «Σπάσε…» (2011:8822): a 501px popover, padding 12/14, a 6px rhythm, the pop shadow, a SemiBold 13 title and no «×»;
    rows 34px (target 160, pallets 56×28, «παλέτες» 11.5 grey-2, the badge at the right); «+ ακόμη ένα μέρος» and the sum
    on one line; 24px buttons, «Σπάσε» navy. */
@@ -9892,7 +9902,6 @@ body.wn5-top-on .topbar .user-avatar { width:28px; height:28px; font-size:10.5px
 .wn5-dlg[data-wn5="split"] .wi4-dlg-ft { display:flex; justify-content:flex-end; gap:8px; margin-top:0; padding-top:6px; }
 .wn5-dlg[data-wn5="split"] .wi4-dlg-ft .wi4-btn { height:24px; padding:0 9px; border-radius:4px; font-size:11.5px; font-weight:600; }
 .wn5-dlg[data-wn5="split"] .wi4-dlg-ft .wi4-btn:not(.pri) { color:var(--wi4-grey-1); }
-@media print { .wn5-hub { display:none; } }
 /* ── wn5 forms (T20–T22): order form 2011:9624 (1000 wide), leg form 2011:9294 / Δ7 2069:7858 (860 wide).
    Body-level dialogs on the wi4 shell (.wi4-dlg-back / .wi4-dlg / .wi4-dlg-ft); tokens only, no hex. Upper-case
    Greek headings are typed upper case in the module (tonos), never text-transform.
@@ -10118,6 +10127,17 @@ body.wn5-top-on .topbar .user-avatar { width:28px; height:28px; font-size:10.5px
   color:var(--accent-hover); cursor:pointer; opacity:0; }
 .wn5-row:hover .wn5-cpy, .wn5-cpy:focus-visible, .wn5-cpy:has(> .wn5-cpy-tip) { opacity:1; }
 .wn5-cpy:hover { color:var(--wi4-ink); }
+/* 114 (owner 8/11, 25/11): «⋯» of a waiting row whose load can split at its loading point, beside «ΠΡΟΣ ΑΝΑΘΕΣΗ» */
+.wn5-row > .wn5-asg > .wn5-wmore { flex:none; width:22px; padding:0; border:0; border-radius:4px; background:none; color:var(--wi4-grey-2);
+  font-size:13px; font-weight:700; letter-spacing:1px; line-height:1; cursor:pointer; }
+.wn5-row > .wn5-asg > .wn5-wmore:hover, .wn5-row > .wn5-asg > .wn5-wmore:focus-visible { background:var(--wi4-hover); color:var(--wi4-ink); }
+/* owner 8/12: «Στον πίνακα» beside «ΠΡΟΣ ΑΝΑΘΕΣΗ», a quiet icon of the «⋯»'s size: the red tile stays the row's main act, uncut */
+.wn5-row > .wn5-asg > .wn5-tob { flex:none; width:22px; padding:0; border:0; border-radius:4px; background:none; color:var(--accent);
+  display:flex; align-items:center; justify-content:center; cursor:pointer; }
+.wn5-row > .wn5-asg > .wn5-tob svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+.wn5-row > .wn5-asg > .wn5-tob:hover, .wn5-row > .wn5-asg > .wn5-tob:focus-visible { background:var(--wi4-hover); color:var(--accent-hover); }
+.wn5-row > .wn5-asg > .wn5-tob:disabled { color:var(--wi4-grey-2); cursor:default; }
+.wn5-part-n { width:64px; }
 .wn5-cpy-tip { position:absolute; left:-26px; bottom:calc(100% + 6px); z-index:5; height:20px; padding:0 8px; display:flex; align-items:center;
   box-sizing:border-box; border-radius:4px; background:var(--wi4-ink); font-size:11px; font-weight:400; color:var(--surface-card); white-space:nowrap; pointer-events:none; }
 /* 072b segment tiles (Figma H1 2120:7738, H3 2123:7735, Ε5 2140:7810; colours 2140:7735). The line / slanted side keeps
@@ -10743,6 +10763,11 @@ body.wn5-top-on .topbar .user-avatar { width:28px; height:28px; font-size:10.5px
 .wn5a-osub.free { color:var(--ok); }
 .wn5a-osub.dim { color:var(--wi4-grey-2); }
 .wn5a-none { padding:6px 10px; font-size:var(--text-xs); color:var(--text-dim); }
+/* owner 25/11: «+ Νέος οδηγός» at the end of the driver list of «Ανάθεση» */
+.wn5a-new { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:6px 10px; font-size:var(--text-xs); color:var(--accent); border-top:1px solid var(--border); }
+.wn5a-new span { flex:0 0 100%; overflow-wrap:anywhere; }
+.wn5a-new button { font:inherit; padding:2px 8px; border:1px solid var(--accent); border-radius:4px; background:transparent; color:var(--accent); cursor:pointer; }
+.wn5a-new button:hover { background:var(--accent); color:#fff; }
 /* the line of the vehicle: «ΚΖΗ 2108 · Δευ 12/10» and «12 → 24/33»; over 33 the number red, never a refusal (F31) */
 .wn5a-line { display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:6px; background:var(--surface-sunken); }
 .wn5a-lt { flex:1; min-width:0; font:600 12px 'DM Sans',sans-serif; color:var(--wi4-ink); }
@@ -10761,147 +10786,22 @@ body.wn5-top-on .topbar .user-avatar { width:28px; height:28px; font-size:10.5px
 .wn5h-erow > .wn5h-pl { flex:0 0 108px; margin-left:8px; padding:4px 10px; border-radius:5px; background:var(--wi4-own); }
 .wn5h-erow.par > .wn5h-pl { background:var(--wi4-partner); font-family:'DM Sans',sans-serif; color:var(--wi4-partner-ink); }
 .wn5h-erow > span { font-size:12px; color:var(--wi4-grey-1); }
-/* National v5 · Veroia board v2 (Figma 2383:7736, owner 31/10 «εστίαση στη δημιουργία νέων φορτίων»): the list by day
-   with a red «αργό» chip, a checkbox per row, «⋯» for «Σπάσε…», and «Νέο φορτίο» on the right. */
-.wn5-hub-panel.v2 { max-height:none; }
-.wn5-hub-panel.v2 .wn5-hub-l { flex:1 1 58%; max-height:min(520px, 60vh); overflow-y:auto; }
-.wn5-hub-panel.v2 .wn5-hub-r { flex:1 1 42%; }
-.wn5-hub-late { flex:none; margin-left:8px; padding:1px 6px; border-radius:4px; background:var(--wi4-red-bg); border:1px solid var(--wi4-red-line); font-size:10.5px; font-weight:500; line-height:14px; color:var(--danger); }
-.wn5-hub-ck { flex:none; margin:0; width:14px; height:14px; accent-color:var(--wi4-blue); cursor:pointer; }
-.wn5-hub-it.on { background:var(--wn5-info-bg); }
-.wn5-hub .wn5-hub-more { padding:0 7px; font-weight:700; letter-spacing:1px; }
+/* the «⋯» list of a ΠΡΟΣ ΑΝΑΘΕΣΗ row (modules/wn5_veroia.js waitMore): «Σπάσε…» */
 .wn5-hub-pop { position:fixed; z-index:var(--z-top); min-width:160px; max-width:360px; max-height:300px; overflow-y:auto; padding:4px 0; background:var(--surface-card);
   border:1px solid var(--wi4-line-2); border-radius:8px; box-shadow:0 8px 24px rgba(11,25,41,.14); font-family:'DM Sans',sans-serif; }
 .wn5-hub-pi { display:flex; flex-direction:column; align-items:flex-start; gap:1px; width:100%; padding:6px 12px; border:0; background:none; text-align:left; font-size:12px; color:var(--wi4-ink); cursor:pointer; }
 .wn5-hub-pi:hover { background:var(--wi4-hover); }
 .wn5-hub-pi > span { font-size:11px; color:var(--wi4-grey-2); }
-.wn5-hub-pe { padding:6px 12px; font-size:12px; color:var(--wi4-grey-2); }
-/* «Νέο φορτίο» */
-.wn5-nf { display:flex; flex-direction:column; gap:8px; padding:10px 14px 12px; font-size:12px; color:var(--wi4-grey-1); }
-.wn5-nf-hd { display:flex; align-items:center; gap:8px; }
-.wn5-nf-t, .wn5-nf-sec { font:600 10.5px 'DM Sans',sans-serif; letter-spacing:1.2px; color:var(--wi4-grey-2); }
-.wn5-nf-sec { margin-top:4px; }
-.wn5-nf-n { font-size:11.5px; font-weight:500; color:var(--accent-text); }
-.wn5-nf-empty { margin:0; }
-.wn5-nf-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-.wn5-nf-l { font-size:12px; color:var(--wi4-grey-2); }
-.wn5-nf-day { height:28px; padding:0 8px; border:1px solid var(--wi4-ctl); border-radius:6px; background:var(--surface-card); font:500 12px 'DM Sans',sans-serif; color:var(--wi4-ink); }
-.wn5-nf .wn5a-hm { width:64px; height:28px; }
-/* usability 2/11 §3.3–3.4: an hour still missing is marked; a button that cannot be pressed reads so (navy = it works) */
-.wn5-nf .wn5a-hm.bad { border:1px dashed var(--danger); }   /* a dashed box = still to fill (the Weekly Διεθνών's «missing») */
-.wn5-hub .wi4-btn:disabled, .wn5-hub .wi4-btn:disabled:hover, .wn5-dlg[data-wn5="split"] .wi4-btn.pri:disabled {
+/* usability 2/11 §3.4: a button that cannot be pressed reads so (navy = it works) */
+.wn5-dlg[data-wn5="split"] .wi4-btn.pri:disabled {
   opacity:1; border-color:var(--wi4-line-2); background:var(--wi4-line-2); color:var(--wi4-grey-3); cursor:default; }
 .wn5-dlg[data-wn5="split"] .wn5-split-none { margin:0 0 6px; color:var(--wi4-grey-1); }
-.wn5-nf-it { display:flex; align-items:center; gap:8px; min-height:28px; border-bottom:1px solid var(--wi4-line); }
-.wn5-nf-it > b { font-weight:600; color:var(--wi4-ink); }
-.wn5-nf-it > span:not(.wn5-hub-sp):not(.wn5-hub-p) { font-size:11px; color:var(--wi4-grey-2); }
-.wn5-nf-x { font-size:14px; line-height:1; color:var(--wi4-grey-2); }
-.wn5-nf-add { align-self:flex-start; font-size:12px; font-weight:500; color:var(--accent-text); }
-.wn5-nf-order { padding:8px 10px; border-radius:6px; background:var(--wn5-info-bg); border:1px solid var(--wn5-info-line); font-size:11.5px; color:var(--wi4-grey-1); display:flex; flex-direction:column; gap:2px; }
-.wn5-nf-order b.ok, .wn5-nf-order span.ok { color:var(--ok); font-weight:600; }
-.wn5-nf-order b.over { color:var(--danger); font-weight:600; }
-.wn5-nf-order span.warn { color:var(--wi4-amber); font-weight:600; }
-.wn5-nf-truck { display:flex; align-items:center; gap:10px; min-height:44px; padding:4px 10px; border:1.5px solid var(--wi4-blue); border-radius:6px; background:var(--wn5-info-bg); }
-.wn5-nf-tb { display:flex; flex-direction:column; padding:3px 8px; border-radius:5px; background:var(--wi4-own); }
-.wn5-nf-tb > b { font-size:12px; color:var(--wi4-ink); }
-.wn5-nf-tb > span { font-size:11px; color:var(--wi4-grey-2); }
-.wn5-nf-av { font-size:11.5px; color:var(--ok); }
-.wn5-nf-ch { font-size:12px; font-weight:600; color:var(--accent-text); }
-.wn5-nf .wn5-nf-pick { align-self:flex-start; height:28px; }
-.wn5-nf-msg:empty { display:none; }
-.wn5-nf-ft { display:flex; align-items:center; justify-content:flex-end; gap:8px; margin-top:4px; }
-/* owner 3/11: the busy line (names, day, places) takes its own line above «Άκυρο | Δημιουργία φορτίου», never three narrow lines */
-.wn5-nf-ft { flex-wrap:wrap; }
-.wn5-nf-ft > .wn5a-miss.wn5-soft { flex:1 0 100%; text-align:right; }
 /* F51 / F61: «στο ίδιο φορτίο» | «νέο φορτίο» of a truck that already runs that day; F56: a suggested trailer / driver */
 .wn5a-opts { flex:none; display:inline-flex; gap:2px; padding:2px; border-radius:6px; background:var(--surface-card); border:1px solid var(--border); }
 .wn5a-opt { height:22px; padding:0 8px; border:0; border-radius:4px; background:none; font:500 11px 'DM Sans',sans-serif; color:var(--wi4-grey-2); cursor:pointer; }
 .wn5a-opt.on { background:var(--wi4-ink); color:var(--surface-card); }
 .wn5a-sugg .wi-pop-inp:not(:focus) { border-style:dashed; border-color:var(--wn5-info-line); background:var(--wn5-info-bg); }
 .wn5a-av.sugg { color:var(--accent-text); }
-/* 083: «Με φορτηγό τώρα | Φορτηγό αργότερα» of «Νέο φορτίο» */
-.wn5-nf .wn5-nf-when { align-self:flex-start; }
-/* «Σύνθεση φορτίων» (owner 2/11, shared drafts 102; localStorage tms_wn5_compose until the Worker deploy): the Weekly
-   Διεθνών language — slim two-level rows, the place bold, red only as a 2px bar or small text, a row's moves on hover */
-.wn5-cmp .wn5-hub-s { font-size:12px; font-weight:500; color:var(--wi4-grey-1); }
-.wn5-cmp-late { flex:none; margin-left:6px; font-size:11.5px; font-weight:500; color:var(--danger); }
-.wn5-cmp-tab { flex:none; height:24px; padding:0 10px; border:1px solid var(--wi4-line-2); border-radius:12px; background:var(--surface-card);
-  font:600 11px 'DM Sans',sans-serif; letter-spacing:.4px; color:var(--wi4-grey-1); cursor:pointer; }
-.wn5-cmp-tab.on { border-color:var(--wi4-ink); background:var(--wi4-ink); color:var(--surface-card); }
-.wn5-cr-cols { position:sticky; top:0; z-index:1; display:flex; align-items:center; gap:10px; height:24px; padding:0 12px; background:var(--surface-card);
-  border-bottom:1px solid var(--wi4-line); font-size:10.5px; letter-spacing:.4px; color:var(--wi4-grey-2); }
-.wn5-cr-c0 { flex:none; width:20px; text-align:center; }
-.wn5-cr-c1 { flex:0 1 260px; min-width:0; }
-.wn5-cr-c2 { flex:none; min-width:150px; }
-.wn5-cmp .wn5-cr-gh { gap:8px; height:24px; font-size:11px; font-weight:600; color:var(--wi4-grey-1); background:var(--wi4-chip); }
-.wn5-cr-gh > em { font-style:normal; font-weight:500; color:var(--danger); }
-.wn5-cmp .wn5-hub-it.wn5-cr { min-height:32px; padding:2px 12px; gap:10px; }
-.wn5-cmp .wn5-hub-ck { margin:0 3px; }
-.wn5-cmp .wn5-hub-it.wn5-cr.late { box-shadow:inset 2px 0 0 var(--danger); }
-.wn5-cr-a { flex:0 1 260px; min-width:0; display:flex; flex-direction:column; line-height:15px; white-space:normal; overflow-wrap:anywhere; }
-.wn5-cr-a > b { font-size:12.5px; font-weight:600; color:var(--wi4-ink); }
-.wn5-cr-a > b > i { font-style:normal; font-weight:400; color:var(--wi4-grey-1); }
-.wn5-cr-a > span { font-size:11px; color:var(--wi4-grey-2); }
-.wn5-cr-w { flex:none; min-width:150px; display:flex; flex-direction:column; line-height:15px; font-size:11.5px; color:var(--wi4-grey-1); }
-.wn5-cr-w > em { font-style:normal; font-size:11px; color:var(--danger); }
-.wn5-cr-t { flex:none; font-size:11px; color:var(--wi4-grey-2); }
-/* a row's own moves show on the row the mouse is on, the one in focus, or a ticked one (owner 2/11: less on screen) */
-.wn5-cmp .wn5-cr-acts, .wn5-cd-acts { visibility:hidden; }
-.wn5-cmp .wn5-hub-it.wn5-cr:hover .wn5-cr-acts, .wn5-cmp .wn5-hub-it.wn5-cr:focus-within .wn5-cr-acts, .wn5-cmp .wn5-hub-it.wn5-cr.on .wn5-cr-acts,
-.wn5-cd-p:hover .wn5-cd-acts, .wn5-cd-p:focus-within .wn5-cd-acts { visibility:visible; }
-.wn5-cb-empty { margin:0; font-size:11.5px; color:var(--wi4-grey-2); }
-.wn5-cmp .wn5-cr-none { padding:8px 12px; }
-.wn5-cb-clr { font-size:11.5px; font-weight:500; color:var(--wi4-grey-1); }
-.wn5-cb-stops { margin:0; padding:0 0 0 18px; display:flex; flex-direction:column; gap:2px; font-size:12px; color:var(--wi4-grey-1); }
-.wn5-cb-stops > li > b { font-weight:600; color:var(--wi4-ink); margin-right:6px; }
-.wn5-cb-stops > li > span { font-size:11.5px; color:var(--wi4-grey-2); }
-.wn5-cb-cap { display:flex; align-items:center; gap:8px; font-size:11.5px; color:var(--wi4-grey-2); }
-.wn5-cb-cap > b { font-size:12px; color:var(--wi4-ink); }
-.wn5-cb-bar { flex:0 0 160px; height:6px; border-radius:3px; background:var(--wi4-chip); overflow:hidden; }
-.wn5-cb-bar > i { display:block; height:100%; background:var(--wi4-blue); }
-.wn5-cb-cap.over .wn5-cb-bar > i { background:var(--wi4-amber); }
-.wn5-cb-cap.over > b { color:var(--wi4-amber-ink); }
-.wn5-cb-mix { color:var(--wi4-amber-ink); font-weight:500; }
-/* a draft card «Φορτίο N»: head (day, hours, «παλιό», who changed it last), its parts, stops, the bar, «Δημιουργία» */
-.wn5-cd { display:flex; flex-direction:column; gap:6px; padding:8px 10px; border:1px solid var(--wi4-line-2); border-radius:6px; background:var(--surface-card); }
-.wn5-cd-hd { display:flex; align-items:center; gap:8px; min-height:26px; }
-.wn5-cd-n { flex:none; white-space:nowrap; font-size:12.5px; font-weight:700; color:var(--wi4-ink); }
-.wn5-cd-win { flex:none; white-space:nowrap; }
-.wn5-cd-who { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.wn5-cd-day { height:24px; padding:0 4px; border:1px solid var(--wi4-line-2); border-radius:4px; font:500 11.5px 'DM Sans',sans-serif; color:var(--wi4-ink); background:var(--surface-card); }
-.wn5-cd-win, .wn5-cd-who { font-size:11px; color:var(--wi4-grey-2); }
-/* Ε4: amber, never red — an old draft is a fact to see, not an error */
-.wn5-cd-old { flex:none; padding:1px 6px; border-radius:8px; background:var(--wi4-amber-bg); font-size:10.5px; font-weight:600; color:var(--wi4-amber-ink); }
-.wn5-cd-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:4px 0; border-top:1px solid var(--wi4-line); border-bottom:1px solid var(--wi4-line); font-size:11.5px; }
-.wn5-cd-tl { color:var(--wi4-grey-2); }
-.wn5-cd-tools .wn5a-hm { width:64px; height:24px; }
-.wn5-cd-tools .wi4-link { font-size:11.5px; font-weight:500; color:var(--accent-text); }
-.wn5-cd-tools .wn5-cd-del { color:var(--danger); }
-.wn5-cd-hist ol { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:2px; font-size:11px; color:var(--wi4-grey-1); }
-.wn5-cd-hist li { display:flex; gap:8px; }
-.wn5-cd-hist li > b { font-weight:600; color:var(--wi4-ink); }
-.wn5-cd-ps { display:flex; flex-direction:column; }
-.wn5-cd-p { display:flex; align-items:center; gap:8px; min-height:30px; padding:2px 6px; border-bottom:1px solid var(--wi4-line); }
-/* §3.2: a thin red bar for a part that blocks «Δημιουργία», an amber one for a change that does not */
-.wn5-cd-p.blk { box-shadow:inset 2px 0 0 var(--danger); }
-.wn5-cd-p.chg { box-shadow:inset 2px 0 0 var(--wi4-amber); }
-.wn5-cd-a { min-width:0; display:flex; flex-direction:column; line-height:15px; white-space:normal; }
-.wn5-cd-a > b { font-size:12px; font-weight:600; color:var(--wi4-ink); }
-.wn5-cd-a > span { font-size:11px; color:var(--wi4-grey-2); }
-.wn5-cd-blk { font-style:normal; font-size:11px; color:var(--danger); }
-.wn5-cd-chg { font-style:normal; font-size:11px; color:var(--wi4-amber-ink); }
-.wn5-cd-ok { align-self:flex-start; font-size:11px; font-weight:600; color:var(--accent-text); }
-.wn5-cd-mv { height:22px; font:400 11px 'DM Sans',sans-serif; color:var(--wi4-grey-1); }
-.wn5-cd-add { align-self:flex-start; font-size:11.5px; font-weight:500; color:var(--accent-text); }
-.wn5-cmp .wn5-hub-r .wn5-cb { gap:10px; }
-.wn5-cmp-msg { padding:4px 8px; border-radius:4px; background:var(--wi4-red-bg); font-size:11.5px; color:var(--wi4-red-ink); }
-.wn5-cmp-msg.stale { background:var(--wi4-amber-bg); color:var(--wi4-amber-ink); }
-.wn5-cmp-code { font-family:'DM Mono',monospace; font-size:10.5px; opacity:.8; }
-.wn5-cmp-res { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:2px; font-size:11.5px; }
-.wn5-cmp-res > .ok { color:var(--wi4-ink); }
-.wn5-cmp-res > .no { color:var(--danger); }
-/* Ε1: on the Weekly's ΠΡΟΣ ΑΝΑΘΕΣΗ, a small grey mark in the corner of the cell (no layout shift when it fills in) */
-.wn5-asg > .wn5-indraft { position:absolute; right:4px; bottom:1px; font-size:9.5px; font-weight:500; letter-spacing:.2px; color:var(--wi4-grey-2); pointer-events:none; }
 /* B-26 (087): «φεύγει ως ‹ Δευ 12/10 22:00 ›», a day stepped in place inside the field box of 2011:8744 */
 .wn5-part-d.wn5-lb { gap:6px; padding:0 2px; }
 .wn5-lb-b { width:20px; height:22px; padding:0; border:none; border-radius:4px; background:none; font:600 14px 'DM Sans',sans-serif; color:var(--wi4-grey-2); cursor:pointer; }
@@ -11033,3 +10933,122 @@ body.wn5-top-on.wn5-aic-menu:has(#aic-toggle.has-alerts) .topbar .user-chip::aft
 .wn5r .wi4-btn.pri:not(:disabled) { background:var(--surface-dark); border-color:var(--surface-dark); color:var(--surface-card); }
 .wn5r .wn5r-erow > .wn5h-pl { flex-basis:136px; }
 .wn5r .wn5r-erow > .wn5h-pl > span { font-family:'DM Sans',sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+/* ═══ Weekly International v4 — «Σειρά οδηγών» (modules/wi4_driver_queue.js, spec 5/12) ═══
+   Figma «Σειρά οδηγών — 4/12» (2850:7735 open, 2851:7735 drag, 2851:8919 editor, 2851:10135 at 1280).
+   The window hangs from the ΕΙΣΑΓΩΓΗ header and covers that column only (position fixed, placed by
+   WI4DQ.place from the header's box): export and the 176px ΑΝΑΘΕΣΗ cells stay visible as drop targets.
+   Above the board's sticky header (30), below the app's dialogs (--z-overlay): a replace confirm opens over it. */
+/* Driver queue (owner 5/12: «look like the Weekly»). Spacing on the 4/8 scale; the button is one of the board's 24px
+   chips; the window carries the board popover's border and shadow; ΔΙΑΘΕΣΙΜΟΤΗΤΑ is the strongest column. */
+.wi4dq-btn { margin-left:8px; height:24px; padding:0 8px; display:inline-flex; align-items:center; gap:4px; border:1px solid var(--wi4-ctl); border-radius:4px;
+  background:#fff; font:500 11px 'DM Sans',sans-serif; color:var(--wi4-grey-2); letter-spacing:0; text-transform:none; cursor:pointer; white-space:nowrap;
+  vertical-align:middle; font-variant-numeric:tabular-nums; }
+.wi4dq-btn b { color:var(--wi4-ink); font-weight:600; }
+.wi4dq-btn .c, .wi4dq-btn em { font-style:normal; color:var(--wi4-blue); font-weight:600; }
+.wi4dq-btn .wi4dq-bad { color:var(--wi4-red-ink); font-weight:600; }
+.wi4dq-btn .cv { color:var(--wi4-grey-2); transition:transform .15s cubic-bezier(.2,.8,.2,1); }
+.wi4dq-btn:hover { border-color:var(--wi4-grey-3); }
+.wi4dq-btn:focus-visible { outline:2px solid var(--wi4-blue); outline-offset:1px; }
+.wi4dq-btn.on { background:var(--wi4-info-bg); border-color:var(--wi4-info-line); }
+.wi4dq-btn.on .cv { transform:rotate(180deg); }
+.wi4dq { position:fixed; z-index:calc(var(--z-float) + 1); display:none; flex-direction:column; background:var(--surface-card); border:1px solid var(--border);
+  border-radius:0 0 var(--radius) var(--radius); box-shadow:0 8px 32px rgba(0,0,0,.18), 0 2px 8px rgba(0,0,0,.1);
+  font-family:'DM Sans',sans-serif; font-size:12px; color:var(--wi4-ink); font-variant-numeric:tabular-nums; }
+.wi4dq.open { display:flex; }
+.wi4dq-h { height:40px; flex:none; display:flex; align-items:center; gap:8px; padding:0 8px 0 16px; border-bottom:1px solid var(--border); }
+.wi4dq-h .t { font-family:'Syne',sans-serif; font-weight:700; font-size:13px; letter-spacing:.4px; }
+.wi4dq-h .n { font-size:12px; color:var(--wi4-grey-2); }
+.wi4dq-h .n { display:inline-flex; align-items:center; gap:6px; }
+.wi4dq-h .n em { font-style:normal; color:var(--wi4-info-ink); font-weight:700; background:var(--wi4-info-bg); border:1px solid var(--wi4-info-line); border-radius:10px; padding:1px 8px; }
+.wi4dq-h .n .g { color:var(--wi4-grey-2); font-weight:500; }
+.wi4dq-h .wk { margin-left:auto; font-size:11px; color:var(--wi4-grey-2); }
+.wi4dq-h .x { width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center; border:1px solid transparent; border-radius:4px;
+  background:none; color:var(--wi4-grey-2); font-size:16px; line-height:1; cursor:pointer; }
+.wi4dq-h .x:hover { border-color:var(--wi4-ctl); color:var(--wi4-ink); }
+.wi4dq-h .x:focus-visible { outline:2px solid var(--wi4-blue); outline-offset:1px; }
+.wi4dq-msg { padding:16px; color:var(--wi4-grey-2); }
+.wi4dq-msg.bad { color:var(--wi4-red-ink); font-weight:600; }
+.wi4dq-bang { display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; border:1px solid var(--wi4-amber);
+  color:var(--wi4-amber); font-size:9.5px; font-weight:700; cursor:help; flex:none; letter-spacing:0; text-decoration:none; vertical-align:1px; margin-left:4px; }
+.wi4dq-bang.info { border-color:var(--wi4-grey-3); color:var(--wi4-grey-2); margin-left:0; }
+.wi4dq-body { flex:1; min-height:0; overflow:auto; padding:0 0 8px; }
+.wi4dq-xl { width:100%; border-collapse:collapse; table-layout:fixed; }
+.wi4dq-xl col.c1 { width:36px; } .wi4dq-xl col.c3 { width:96px; } .wi4dq-xl col.c4 { width:136px; } .wi4dq-xl col.c5 { width:108px; }
+.wi4dq-xl th { height:28px; font-size:9.5px; font-weight:600; letter-spacing:.5px; color:var(--wi4-grey-2); text-align:left; border-bottom:1px solid var(--border);
+  padding:0 8px 0 0; white-space:nowrap; position:sticky; top:0; background:var(--surface-card); z-index:2; }
+.wi4dq-xl th.aa { text-align:right; padding-right:8px; }
+.wi4dq-xl td { height:32px; border-bottom:1px solid var(--wi4-line); padding:0 8px 0 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.wi4dq-xl td.aa { position:relative; text-align:right; padding-right:8px; color:var(--wi4-grey-2); font-size:11px; font-weight:500; }
+.wi4dq-xl td.aa .grip { position:absolute; left:8px; top:50%; margin-top:-5px; color:var(--wi4-grey-2); opacity:.55; transition:opacity .12s; }
+/* Owner 5/12: who can still go must read at first sight. A free row carries the board's blue bar (draggable, like a
+   ΠΡΟΣ ΑΝΑΘΕΣΗ slot); an assigned one is filled grey and says where he goes, so the two never look alike. */
+.wi4dq-xl tr.d td.aa { box-shadow:inset 3px 0 0 var(--wi4-blue); }
+.wi4dq-xl td.nm { font-weight:600; font-size:12px; }
+.wi4dq-xl td.rt { font-size:11px; color:var(--wi4-grey-2); }
+.wi4dq-xl td.av, .wi4dq-xl td.st { font-weight:700; font-size:12px; letter-spacing:.2px; cursor:pointer; color:var(--wi4-ink); }
+.wi4dq-xl td.av .dn { display:inline-block; min-width:68px; }
+.wi4dq-xl td.av small { font-weight:400; color:var(--wi4-grey-2); font-size:11px; letter-spacing:0; }
+.wi4dq-xl td.av .pen { color:var(--wi4-blue); font-size:11px; margin-left:4px; font-weight:500; }
+.wi4dq-xl td.av.now { color:var(--wi4-blue); }
+.wi4dq-xl td.av:hover, .wi4dq-xl td.st:hover { box-shadow:inset 0 -2px 0 var(--wi4-blue); }
+.wi4dq-xl td.av:focus-visible, .wi4dq-xl td.st:focus-visible { outline:2px solid var(--wi4-blue); outline-offset:-2px; }
+.wi4dq-xl td.pl { font-family:'DM Mono',ui-monospace,Menlo,monospace; font-size:10px; color:var(--wi4-grey-2); letter-spacing:-.2px; }
+.wi4dq-xl tr.d { cursor:grab; }
+.wi4dq-xl tr.d:active { cursor:grabbing; }
+.wi4dq-xl tr.d:hover td { background:var(--wi4-hover); }
+.wi4dq-xl tr.d:hover td.aa .grip { opacity:1; }
+.wi4dq-xl tr.dragging td { background:var(--wi4-info-bg) !important; color:var(--wi4-grey-2); }
+/* Assigned this week: struck through, as in the Excel list; the whole row steps back but stays AA (grey-2 = 5.3:1). */
+.wi4dq-xl tr.done td { background:var(--wi4-chip); height:24px; font-size:11px; }
+/* Owner 4/12: an assigned driver keeps his place, struck. Lower rows keep that order and still bring the free ones
+   (the rows that can be dragged) into view without a scroll. */
+.wi4dq-xl tr.done td.nm, .wi4dq-xl tr.done td.av { font-size:11px; }
+.wi4dq-xl tr.done td.av .dn { min-width:60px; }
+.wi4dq-xl tr.done td, .wi4dq-xl tr.done td.av, .wi4dq-xl tr.done td.av small { color:var(--wi4-grey-2); font-weight:500; }
+.wi4dq-xl tr.done td.rt.asg { color:var(--wi4-grey-1); font-weight:600; }
+.wi4dq-xl tr.done td.nm { text-decoration:line-through; text-decoration-thickness:1.5px; text-decoration-color:var(--wi4-grey-2); }
+.wi4dq-xl tr.done td.av .pen { color:var(--wi4-grey-2); }
+/* A free-text status («ΣΠΑΣΜΕΝΟ ΧΕΡΙ», «ΕΛΛΑΔΑ», «??»): its own block at the bottom, same row grid, a red edge on the
+   number cell instead of a pink fill. */
+.wi4dq-xl tbody.red tr.sep td { height:8px; border:0; background:none; }
+.wi4dq-xl tbody.red tr:not(.sep) td.aa { box-shadow:inset 3px 0 0 var(--wi4-red); background:var(--wi4-red-bg); color:var(--wi4-red-ink); }
+.wi4dq-xl tbody.red td.st { color:var(--wi4-red-ink); }
+/* Figma 2851:10135: at 1280 (or a narrow import column) the truck column goes; its plates stay in the row title. */
+.wi4dq.narrow .wi4dq-xl col.c5 { width:0; } .wi4dq.narrow .wi4dq-xl .pl { padding:0; font-size:0; }
+/* The drop target while a driver is dragged over it: blue, amber when it only warns. */
+.wi4-c-asg.wi4dq-over .wi4-box { box-shadow:0 0 0 2px var(--wi4-blue); background:#e0f2fe; }
+.wi4-c-asg.wi4dq-over.wi4dq-warn .wi4-box { box-shadow:0 0 0 2px var(--wi4-amber); background:var(--wi4-amber-bg); border-color:var(--wi4-amber); color:var(--wi4-amber-ink); }
+.wi4dq-hint { position:fixed; z-index:calc(var(--z-float) + 3); pointer-events:none; display:none; white-space:nowrap; font:600 11px 'DM Sans',sans-serif;
+  background:#fff; border:1px solid var(--wi4-info-line); color:var(--wi4-info-ink); border-radius:5px; padding:3px 9px; box-shadow:0 4px 12px rgba(11,25,41,.12); }
+.wi4dq-hint.warn { border-color:var(--wi4-amber-line); color:var(--wi4-amber-ink); background:#fffdf8; }
+.wi4dq-hint.on { display:block; }
+/* The availability editor: a day OR a short text, or back to the computed value. */
+.wi4dq-pick { position:fixed; z-index:calc(var(--z-float) + 2); width:232px; padding:8px; background:var(--surface-card); border:1px solid var(--border);
+  border-radius:var(--radius); box-shadow:0 8px 32px rgba(0,0,0,.18), 0 2px 8px rgba(0,0,0,.1); font-family:'DM Sans',sans-serif; font-size:12px;
+  color:var(--wi4-ink); font-variant-numeric:tabular-nums; }
+.wi4dq-pick .h { font-family:'Syne',sans-serif; font-size:12px; font-weight:700; letter-spacing:.3px; padding:0 4px 8px; }
+.wi4dq-pick .off { margin:0 0 8px; padding:4px 8px; border:1px solid var(--wi4-amber-line); background:var(--wi4-amber-bg); color:var(--wi4-amber-ink); border-radius:4px; font-size:11px; font-weight:600; }
+.wi4dq-pick .days { display:grid; grid-template-columns:1fr 1fr; gap:2px 4px; }
+.wi4dq-pick button { display:flex; justify-content:space-between; align-items:baseline; gap:4px; height:24px; border:0; background:none; font:600 11px 'DM Sans',sans-serif;
+  color:var(--wi4-ink); padding:0 8px; border-radius:4px; cursor:pointer; letter-spacing:.2px; text-align:left; }
+.wi4dq-pick button small { color:var(--wi4-grey-2); font-weight:400; }
+.wi4dq-pick button:hover:not(:disabled) { background:var(--wi4-hover); }
+.wi4dq-pick button:focus-visible { outline:2px solid var(--wi4-blue); outline-offset:-2px; }
+.wi4dq-pick button.cur { background:var(--wi4-info-bg); color:var(--wi4-blue); box-shadow:inset 0 0 0 1px var(--wi4-info-line); }
+.wi4dq-pick button:disabled { color:var(--wi4-grey-3); cursor:not-allowed; }
+.wi4dq-pick button:disabled small { color:var(--wi4-grey-3); }
+.wi4dq-pick hr { border:0; border-top:1px solid var(--wi4-line); margin:8px 0; }
+.wi4dq-pick input { width:100%; box-sizing:border-box; height:28px; border:1px solid var(--wi4-ctl); border-radius:4px; padding:0 8px; font:600 11.5px 'DM Sans',sans-serif; text-transform:uppercase; color:var(--wi4-ink); }
+.wi4dq-pick input:focus { outline:none; border-color:var(--wi4-blue); box-shadow:0 0 0 2px var(--wi4-info-bg); }
+.wi4dq-pick input::placeholder { text-transform:none; font-weight:400; color:var(--wi4-grey-3); }
+.wi4dq-pick .lbl { font-size:10.5px; color:var(--wi4-grey-2); padding:0 4px 4px; }
+.wi4dq-pick .auto { width:100%; font-weight:500; color:var(--wi4-grey-1); }
+/* The drag image: the board's own truck tile, off-screen while the browser snapshots it. */
+.wi4dq-ghost { position:fixed; left:-1000px; top:-1000px; display:flex; width:176px; padding:2px; background:transparent; font-family:'DM Sans',sans-serif; }
+.wi4dq-ghost .wi4-box { flex:1 1 auto; height:32px; border:1px solid var(--wi4-info-line); box-shadow:0 4px 12px rgba(11,25,41,.16); background:var(--wi4-own); }
+.wi4dq-ghost .wi4-l1, .wi4dq-ghost .wi4-l2 { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+/* At 1280 the loaded button («Σειρά οδηγών · 18 · 8 ελεύθεροι») and the column's own «· 13 φορτία» do not fit on one
+   line: the count gives way (it stays in the board's day headers and queue), the button never wraps under the header. */
+.wi4-cols .wi4-c-imp .wi4-l-span > span:first-child { white-space:nowrap; }
+@media (max-width:1365px) { .wi4-cols .wi4-c-imp:has(.wi4dq-btn) .wi4-n { display:none; } }

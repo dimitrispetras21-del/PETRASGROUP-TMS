@@ -46,7 +46,8 @@ function _lsGet(key, tableId) {
     const { data, ts } = JSON.parse(raw);
     const ttl = _isLong(tableId) ? LONG_MS : STABLE_MS;
     if (Date.now() - ts > ttl) { localStorage.removeItem('at_' + _userPrefix() + '_' + key); return null; }
-    return data;
+    // with its write time: a copy promoted to memory keeps the age of its data (cacheDropForReturn, T188)
+    return { data, ts };
   } catch(e) { if (typeof logError === 'function') logError(e, '_lsGet cache read'); return null; }
 }
 
@@ -60,7 +61,7 @@ function _memGet(key, ttl) {
   return null;
 }
 
-function _memSet(key, data) { _MEM[key] = { data, ts: Date.now() }; }
+function _memSet(key, data, ts = Date.now()) { _MEM[key] = { data, ts }; }
 
 // ── Request Queue (max 4 concurrent, Airtable limit = 5) ──
 // max 2 per browser when proxy active (server manages global limit), 4 in direct mode
@@ -86,19 +87,18 @@ const _offlineQueue = [];
 
 function _isOnline() { return navigator.onLine; }
 
-function _queueOffline(method, url, body, recordId) {
-  if (_offlineQueue.length >= 50) {
-    if (typeof showErrorToast === 'function') showErrorToast('Offline queue full (50) — αλλαγή δεν αποθηκεύτηκε', 'error');
-    if (typeof logError === 'function') logError(new Error('Offline queue overflow'), '_queueOffline');
-    return;
-  }
-  // req: the id of the user action that queued this (Level A); replayed as <req>-q so the Worker/audit line
-  // of the eventual write can be joined to the moment the user pressed the button.
-  _offlineQueue.push({ method, url, body, timestamp: Date.now(), recordId: recordId || null, req: _newReqId() });
-  _saveOfflineQueue();
-  if (typeof showErrorToast === 'function') {
-    showErrorToast('\u0391\u03C0\u03BF\u03B8\u03B7\u03BA\u03B5\u03CD\u03C4\u03B7\u03BA\u03B5 \u03C4\u03BF\u03C0\u03B9\u03BA\u03AC \u2014 \u03B8\u03B1 \u03C3\u03C4\u03B1\u03BB\u03B5\u03AF \u03BC\u03CC\u03BB\u03B9\u03C2 \u03B3\u03C5\u03C1\u03AF\u03C3\u03B5\u03B9 \u03C4\u03BF internet', 'warn');
-  }
+// T8 (owner 27/11/2026: «Κανένας δεν δουλεύει χωρίς ρεύμα… Οπότε συμφωνώ»): a save never waits offline any more.
+// The queue replayed saves later over newer changes (no conflict check), linked creates to made-up `offline_` ids
+// (an order arrived without its stops) and skipped the browser's sync chain — all seen on a local copy 13/10/2026.
+// Now a save without a network is refused at once and said; nothing is written, and the caller's form stays open.
+// What a browser queued before this change is still sent by _flushOfflineQueue below, so nothing stored is lost.
+// It speaks for this one request only: in a multi-step save an earlier step may have been written, and the caller
+// says that part (review 27/11). opts.quiet: the caller reports the failure on its own line, no toast on top.
+function _offlineRefusal(message, opts) {
+  const e = new Error(message || 'Δεν υπάρχει σύνδεση: αυτή η αλλαγή δεν στάλθηκε. Δοκίμασε ξανά όταν επανέλθει το internet.');
+  e._noRetry = true; e._kind = 'offline';
+  if (!(opts && opts.quiet === true) && typeof showErrorToast === 'function') showErrorToast(e.message, 'warn', 8000);
+  return e;
 }
 
 // Items of a running flush that are not resolved yet (sent / refused / kept).
@@ -605,12 +605,11 @@ async function _atRetry(fn, retries = 3, opts) {
   throw e429;
 }
 
-// ── API URL builder (direct vs proxy) ─────────────
+// ── API URL builder ─────────────
+// Every request goes to the Worker (cutover 28/7/2026). The direct Airtable fallback is gone (ops T88,
+// 8/12/2026): its token is revoked, so it could only fail, and USE_PROXY is a constant true in config.js.
 function _apiUrl(path) {
-  if (typeof USE_PROXY !== 'undefined' && USE_PROXY) {
-    return `${PROXY_URL}${path}`;
-  }
-  return `https://api.airtable.com${path}`;
+  return `${PROXY_URL}${path}`;
 }
 
 // ── Level A (feat/tms-auditor): one correlation id per USER ACTION ────────────
@@ -739,7 +738,7 @@ async function atGet(tableId, filter = '', useCache = true) {
     const memTtl = _isLong(tableId) ? LONG_MS : (stable ? STABLE_MS : SESSION_MS);
     const mem = _memGet(key, memTtl);
     if (mem) return mem;
-    if (stable) { const ls = _lsGet(key, tableId); if (ls) { _memSet(key, ls); return ls; } }
+    if (stable) { const ls = _lsGet(key, tableId); if (ls) { _memSet(key, ls.data, ls.ts); return ls.data; } }
   }
 
   const records = await _atFetch(tableId, paramStr);
@@ -776,7 +775,7 @@ async function atGetAll(tableId, opts = {}, useCache = true) {
     const memTtl = _isLong(tableId) ? LONG_MS : (stable ? STABLE_MS : SESSION_MS);
     const mem = _memGet(key, memTtl);
     if (mem) return mem;
-    if (stable) { const ls = _lsGet(key, tableId); if (ls) { _memSet(key, ls); return ls; } }
+    if (stable) { const ls = _lsGet(key, tableId); if (ls) { _memSet(key, ls.data, ls.ts); return ls.data; } }
   }
 
   const records = await _atFetch(tableId, paramStr);
@@ -813,6 +812,7 @@ let _atExpectIgnoredLogged = false;
 async function atPatch(tableId, recId, fields, opts) {
   const _expect = opts && opts.expect ? opts.expect : null;
   const _quiet = !!(opts && opts.quiet === true);
+  if (!_isOnline()) throw _offlineRefusal(null, opts);   // T8: before the audit line, which records sent writes
   _auditLog('PATCH', tableId, recId, fields);
   // Capture pre-state for undo (from cache only — no extra fetch)
   let _undoPrev = null;
@@ -826,7 +826,9 @@ async function atPatch(tableId, recId, fields, opts) {
           const hit = cached.find(r => r.id === recId);
           if (hit && hit.fields) {
             _undoPrev = {};
-            Object.keys(fields).forEach(fk => { _undoPrev[fk] = hit.fields[fk]; });
+            // null, not undefined: the facade leaves empty columns out of a record, and an undefined vanishes from
+            // JSON, so the Undo of «filled an empty field» sent {fields:{}} and got a 400 (T208 review, 27/11).
+            Object.keys(fields).forEach(fk => { _undoPrev[fk] = hit.fields[fk] === undefined ? null : hit.fields[fk]; });
             break;
           }
         }
@@ -835,13 +837,6 @@ async function atPatch(tableId, recId, fields, opts) {
       // Undo buffer capture is best-effort; log so silent undo failures are visible.
       console.warn('[api] undo buffer capture failed:', e && e.message);
     }
-  }
-  if (!_isOnline()) {
-    // The queued body never carries `_expect`, on purpose: the replay happens
-    // minutes or hours later, and comparing against what the user saw THEN
-    // would raise a false «someone changed it» for every intervening edit.
-    _queueOffline('PATCH', _apiUrl(`/v0/${AT_BASE}/${tableId}/${recId}`), { fields }, recId);
-    return { id: recId, fields, _offline: true };
   }
   const res = await _enqueue(() => _atRetry((_r) => _fetchWithTimeout(_apiUrl(`/v0/${AT_BASE}/${tableId}/${recId}`), {
     method: 'PATCH',
@@ -903,11 +898,8 @@ async function atPatch(tableId, recId, fields, opts) {
 // flag spans awaits, so a detached sync holding it would also swallow the
 // user's own concurrent action (§4 #9 review, 4/10/2026).
 async function atCreate(tableId, fields, opts) {
+  if (!_isOnline()) throw _offlineRefusal(null, opts);
   _auditLog('CREATE', tableId, null, fields);
-  if (!_isOnline()) {
-    _queueOffline('POST', _apiUrl(`/v0/${AT_BASE}/${tableId}`), { fields });
-    return { id: 'offline_' + Date.now(), fields, _offline: true };
-  }
   const res = await _enqueue(() => _atRetry((_r) => _fetchWithTimeout(_apiUrl(`/v0/${AT_BASE}/${tableId}`), {
     method: 'POST',
     headers: _apiHeaders('POST', _r),
@@ -937,22 +929,15 @@ async function atCreate(tableId, fields, opts) {
  * @returns {Promise<{id:string, deleted:boolean}>} Deletion confirmation
  */
 async function atDelete(tableId, recId, opts) {
-  _auditLog('DELETE', tableId, recId, null);
   // opts.confirmToken: the token of a 428 preview (F5 Ε19), sent back as the user confirmed it
   const q = opts && opts.confirmToken ? '?confirm_token=' + encodeURIComponent(opts.confirmToken) : '';
   if (!_isOnline()) {
-    // F5 Ε19: an ORDER delete may need the base's consequences first (428 + a token only the live answer gives).
-    // Queued without a token it would be replayed later, refused, and the user — told «deleted» — would learn
-    // it minutes after. So an order delete is never queued: it waits for the network, said now.
-    if (typeof TABLES !== 'undefined' && tableId === TABLES.ORDERS && !q) {
-      const eOff = new Error('Η διαγραφή παραγγελίας θέλει σύνδεση — δεν έγινε τίποτα· δοκίμασε ξανά όταν επανέλθει το δίκτυο');
-      eOff._noRetry = true; eOff._kind = 'offline';
-      if (typeof showErrorToast === 'function') showErrorToast(eOff.message, 'warn', 8000);
-      throw eOff;
-    }
-    _queueOffline('DELETE', _apiUrl(`/v0/${AT_BASE}/${tableId}/${recId}${q}`), null, recId);
-    return { id: recId, deleted: true, _offline: true };
+    // F5 Ε19: an order delete has always said this; since T8 every delete does.
+    throw _offlineRefusal(typeof TABLES !== 'undefined' && tableId === TABLES.ORDERS && !q
+      ? 'Η διαγραφή παραγγελίας θέλει σύνδεση — δεν έγινε τίποτα· δοκίμασε ξανά όταν επανέλθει το δίκτυο'
+      : 'Δεν υπάρχει σύνδεση: αυτή η διαγραφή δεν στάλθηκε. Δοκίμασε ξανά όταν επανέλθει το internet.', opts);
   }
+  _auditLog('DELETE', tableId, recId, null);
   const res = await _enqueue(() => _atRetry((_r) => _fetchWithTimeout(_apiUrl(`/v0/${AT_BASE}/${tableId}/${recId}${q}`), {
     method: 'DELETE',
     headers: _apiHeaders('DELETE', _r)
@@ -997,6 +982,7 @@ async function atGetOne(tableId, recId) {
  * @returns {Promise<Array<{id:string, fields:Object}>>} Created records
  */
 async function atCreateBatch(tableId, recordsArr) {
+  if (!_isOnline()) throw _offlineRefusal();   // T8: like atCreate / atPatch (order stops are saved this way)
   const results = [];
   for (let i = 0; i < recordsArr.length; i += 10) {
     const batch = recordsArr.slice(i, i + 10);
@@ -1043,6 +1029,7 @@ async function atCreateBatch(tableId, recordsArr) {
  * @returns {Promise<Array<{id:string, fields:Object}>>} Updated records
  */
 async function atPatchBatch(tableId, recordsArr) {
+  if (!_isOnline()) throw _offlineRefusal();   // T8: like atCreate / atPatch (order stops are saved this way)
   const results = [];
   for (let i = 0; i < recordsArr.length; i += 10) {
     const batch = recordsArr.slice(i, i + 10);
@@ -1102,6 +1089,27 @@ function clearApiCaches() {
     Object.keys(localStorage).forEach(k => { if (k.startsWith('at_')) localStorage.removeItem(k); });
   } catch(e) { if (typeof logError === 'function') logError(e, 'clearApiCaches'); }
   if (typeof invalidateRefData === 'function') invalidateRefData();
+}
+
+// Before core/fresh-on-return.js draws a page again on a return to the tab (T188, code review 26/11): the cached
+// reads that could be older than what the page should show. The 2-min tier (orders and everything else) goes
+// whole, so the page reads the database and «Ενημερώθηκε» is true. Of the six reference tables (30 min, 4 h) only
+// copies older than the last fresh reference read go: that read is at most 10 min old, and the copies it wrote stay,
+// so F5 still paints from localStorage. The lists in REF_DATA are not touched (names and pickers never go blank).
+let _refFreshAt = 0;   // when the last successful fresh read of the six reference tables started
+function cacheDropForReturn() {
+  const stableIds = [..._LONG_TABLES, ..._STABLE_TABLES];
+  const stableOf = k => stableIds.some(id => k.startsWith(id));
+  Object.keys(_MEM).forEach(k => { if (!stableOf(k) || _MEM[k].ts < _refFreshAt) delete _MEM[k]; });
+  try {
+    const pre = 'at_' + _userPrefix() + '_';
+    Object.keys(localStorage).forEach(k => {
+      if (!k.startsWith(pre)) return;
+      // _lsSet writes {data, ts} with ts last: read it from the tail, not by parsing a whole table on each return
+      const m = /"ts":(\d+)\}$/.exec(localStorage.getItem(k) || '');
+      if (!m || Number(m[1]) < _refFreshAt) localStorage.removeItem(k);   // unreadable counts as old
+    });
+  } catch(e) { if (typeof logError === 'function') logError(e, 'cacheDropForReturn localStorage'); }
 }
 
 function atClearCache(tableId) { invalidateCache(tableId); }
@@ -1200,6 +1208,11 @@ async function preloadReferenceData() {
     REF_DATA._loading  = null;
     _refDataRevalidate();
     return REF_DATA;
+  }, (e) => {
+    // a failed read is asked again by the next caller (as refLocationsFetch): kept, it rejected every later call until
+    // a page reload, so the national board's «Ανανέωση» could never bring the coordinates (code review high 26/11)
+    REF_DATA._loading = null;
+    throw e;
   });
 
   return REF_DATA._loading;
@@ -1229,23 +1242,45 @@ let _refRevalidated = false;
 function _refDataRevalidate() {
   if (_refRevalidated) return;
   _refRevalidated = true;
-  const T = typeof TABLES !== 'undefined' ? TABLES : {};
   setTimeout(() => {
-    Promise.all([
-      atGetAll(T.TRUCKS,    { fields: _REF_FIELDS.trucks },    false),
-      atGetAll(T.DRIVERS,   { fields: _REF_FIELDS.drivers },   false),
-      atGetAll(T.TRAILERS,  { fields: _REF_FIELDS.trailers },  false),
-      atGetAll(T.LOCATIONS, { fields: _REF_FIELDS.locations }, false),
-      atGetAll(T.CLIENTS,   { fields: _REF_FIELDS.clients },   false),
-      atGetAll(T.PARTNERS,  { fields: _REF_FIELDS.partners },  false),
-    ]).then(([trucks, drivers, trailers, locations, clients, partners]) => {
-      REF_DATA.trucks = trucks; REF_DATA.drivers = drivers; REF_DATA.trailers = trailers;
-      REF_DATA.locations = locations; REF_DATA.clients = clients; REF_DATA.partners = partners;
-      // Τα search widgets τοποθεσιών κρατούν δικά τους arrays — φρεσκάρισμα
-      // επί τόπου (τα dropdowns διαβάζουν στο άνοιγμα, όχι snapshot).
-      if (typeof _fhRefreshLocations === 'function') _fhRefreshLocations(locations);
-    }).catch(e => console.warn('[refdata] revalidate:', e.message));
+    _refDataFetchFresh().catch(e => console.warn('[refdata] revalidate:', e.message));
   }, 1500);
+}
+
+// The six lists read past every cache, then swapped in whole: a reader never sees them empty or half new.
+function _refDataFetchFresh() {
+  const T = typeof TABLES !== 'undefined' ? TABLES : {};
+  const startedAt = Date.now();
+  return Promise.all([
+    atGetAll(T.TRUCKS,    { fields: _REF_FIELDS.trucks },    false),
+    atGetAll(T.DRIVERS,   { fields: _REF_FIELDS.drivers },   false),
+    atGetAll(T.TRAILERS,  { fields: _REF_FIELDS.trailers },  false),
+    atGetAll(T.LOCATIONS, { fields: _REF_FIELDS.locations }, false),
+    atGetAll(T.CLIENTS,   { fields: _REF_FIELDS.clients },   false),
+    atGetAll(T.PARTNERS,  { fields: _REF_FIELDS.partners },  false),
+  ]).then(([trucks, drivers, trailers, locations, clients, partners]) => {
+    REF_DATA.trucks = trucks; REF_DATA.drivers = drivers; REF_DATA.trailers = trailers;
+    REF_DATA.locations = locations; REF_DATA.clients = clients; REF_DATA.partners = partners;
+    // Τα search widgets τοποθεσιών κρατούν δικά τους arrays — φρεσκάρισμα
+    // επί τόπου (τα dropdowns διαβάζουν στο άνοιγμα, όχι snapshot).
+    if (typeof _fhRefreshLocations === 'function') _fhRefreshLocations(locations);
+    // The client names the lists and boards print (fhClientName) are kept in a map that only ever ADDED names, so a
+    // renamed client kept its old name until the tab was closed, F5 included (measured 26/11, tests stale-measure).
+    if (typeof _fhRefreshClients === 'function') _fhRefreshClients(clients);
+    _refFreshAt = startedAt;   // cached copies older than this read are out of date (cacheDropForReturn)
+    return REF_DATA;
+  });
+}
+
+// On a return to the tab (core/fresh-on-return.js, at most every 10 min) and on its ↻: the reference lists as they
+// are NOW. Before this a new or renamed client, partner or truck reached another user only after 30 min (clients,
+// partners) or 4 h (places, trucks, trailers, drivers), and F5 did not help: both tiers live in localStorage (T188,
+// 26/11). The lists in memory stay until the fresh ones arrive; a failed read leaves them as they were.
+// Always the fresh read: after a save to a reference table invalidateRefData sets _loaded false, and the preload
+// alone reads through the cache (up to 30 min / 4 h), which would end the fresh reads for the tab (review 26/11).
+async function refDataRefresh() {
+  if (!REF_DATA._loaded) await preloadReferenceData();
+  return _refDataFetchFresh();
 }
 
 // Convenience accessors — return cached arrays or empty arrays if not yet loaded
@@ -1430,6 +1465,8 @@ async function atSoftDelete(tableId, recordId, opts) {
   // for 60 s, and one click created a duplicate live record next to the one
   // that was never deleted (impact map 4/10 DL-04; pre-existing for every
   // order, made routine by migration 057's designed refusals).
+  // T8: refused before the read, so an offline delete shows one message, not a read error first.
+  if (!_isOnline()) return atDelete(tableId, recordId, opts);
   let recLabel = '', rec = null, readErr = null;
   try { rec = await atGetOne(tableId, recordId); } catch(e) { readErr = e; }
   const result = await atDelete(tableId, recordId, opts);   // throws on refusal → no trash, no undo

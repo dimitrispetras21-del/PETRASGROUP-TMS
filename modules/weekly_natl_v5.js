@@ -38,6 +38,8 @@ const MONTH_SHORT = Object.freeze(['Ιαν', 'Φεβ', 'Μαρ', 'Απρ', 'Μα
 // the sidebar) a point column is ~240px: two stops side by side wrapped every name and doubled the row height, so it
 // shows ONE whole stop + «+N» (fidelity T5 r1). Decided at paint (the same query as the wn5 CSS block); a resize
 // across 1600 repaints once (_install), so a hidden stop never hides behind a CSS rule the rigs cannot see.
+// Since 8/12/2026 the delivery cells and the ΑΝΟΔΟΣ loadings fit by their measured width instead (_ptsHTML col,
+// owner «όσα χωράνε, όπως Διεθνών»); this query still counts the ΦΟΡΤΩΣΗ of the ΚΑΘΟΔΟΣ and the ΕΠΟΜΕΝΑ cards.
 const NARROW_MQ = '(max-width:1600px)';
 function _visPts() {
   try { return typeof window.matchMedia === 'function' && window.matchMedia(NARROW_MQ).matches ? 1 : 2; } catch (_) { return 2; }
@@ -72,6 +74,9 @@ let _okAt = null;        // when the board arrived (display only)
 let _lastErr = null;     // the PlanError (or local error) of the last read
 let _idsErr = null;      // GET /plan/lookups failed: place names cannot be read (live fix 1, 28/10) — shown, never «—» in silence
 let _idsOk = false;      // the catalogue is loaded: only then are ids named (a pending one is not «unknown id»)
+let _refErr = null;      // the reference LOCATIONS (coordinates of the local pickups) failed to load: said, never silent
+let _qOld = false;       // the old requests' cards opened in the ΕΠΟΜΕΝΑ band
+let _oldOpen = false;    // «παλιά αιτήματα · N» opened by the user: kept across repaints until the week changes
 let _idsFailAt = 0;      // when it last failed: asked again after 60 s or on the user's ↻, never on every reload
 let _idsForce = false;   // the user's ↻ (reload('user')) asks again at once
 let _stale = null;       // a save landed but the board read after it failed: {at} — the rows show the state BEFORE it (F11)
@@ -247,7 +252,7 @@ function _week(n, home) {
   window.WNATL.week = v;
   window.renderWeeklyNatl();
 }
-function _onWeekChange() { _toToday = true; _closedDays.clear(); _qAll = false; _qRaw = ''; _sIdx = 0; _stale = null; _rdClose(); }
+function _onWeekChange() { _toToday = true; _closedDays.clear(); _qAll = false; _qOld = false; _oldOpen = false; _qRaw = ''; _sIdx = 0; _stale = null; _rdClose(); }
 
 // ═══ Load ═══
 // Π-23 (owner 28/10): a reload opened the current week, not the one the dispatcher was on. The tab keeps its week in
@@ -298,6 +303,12 @@ async function render() {
   // again when the catalogue lands (only if this render still owns the screen).
   if (!idsDone) await Promise.race([ids, new Promise((r) => setTimeout(r, 1500))]);
   if (!idsDone) ids.then(() => { if (seq === _seq && active() && _board) paint(); });
+  // the coordinates of the local pickups (owner 25/11) come with the reference data the login already started: the
+  // board never waits for them, it paints again when they land, and a failure is said in _refHTML (principle 1)
+  if (typeof REF_DATA !== 'undefined' && !REF_DATA._loaded && typeof preloadReferenceData === 'function') {
+    preloadReferenceData().then(() => { _refErr = null; }, (e) => { _refErr = e || { message: 'άγνωστο σφάλμα' }; })
+      .then(() => { if (seq === _seq && active() && _board && _refChanged()) paint(); });
+  }
   if (seq !== _seq || !active()) return;               // a newer render, or another page, owns the screen now
   if (err && err._sessionGone) return;                  // the login page is on its way; nothing to draw
   if (!err && (!board || typeof board !== 'object' || board.week !== week)) {
@@ -495,7 +506,39 @@ function _modelOpts() {
   const mo = { today: _today() };
   if (hubId != null) mo.hubId = hubId;
   if (_idsOk && typeof PlanIds !== 'undefined' && typeof PlanIds.place === 'function') mo.place = (id) => PlanIds.place(id);
+  const co = coordOf();
+  if (co) mo.coord = co;
   return mo;
+}
+// After the reference data lands: paint again only when it changes what the board shows (a row becomes a local pickup,
+// or the failure strip appears) and nothing is open on it — a paint closes the open menu / window (the form and compose
+// rigs caught a «+» or a form closed under the user's click). Otherwise the next paint (every save, every week) has it.
+function _refChanged() {
+  if (!_m || document.querySelector('.wn5-dlg, .wi4-dlg[role="dialog"], .wn5-menu')) return false;
+  if (_refErr) return !!_refHTML(_m);
+  let m2 = null;
+  try { m2 = L().model(_board, _modelOpts()); } catch (_) { return false; }
+  const loc = (m) => m.days.flatMap((d) => d.rows).filter((r) => r.pickupLocal).map((r) => r.key).join();
+  return loc(m2) !== loc(_m);
+}
+// The coordinates of a place by its /plan id, for WN5L.localPlace (owner 25/11, local pickups): /plan/lookups carries
+// none, so the place's legacy id is looked up in the reference LOCATIONS (Latitude / Longitude, core/api.js
+// preloadReferenceData). null while either catalogue is not loaded: then no row is a local pickup and _refHTML says why.
+let _coordSrc = null, _coordMap = null;
+function coordOf() {
+  if (!_idsOk || typeof PlanIds === 'undefined' || typeof getRefLocations !== 'function') return null;
+  const recs = typeof REF_DATA !== 'undefined' && REF_DATA._loaded ? getRefLocations() : null;
+  if (!recs || !recs.length) return null;
+  if (_coordSrc !== recs) {
+    _coordSrc = recs;
+    _coordMap = new Map();
+    for (const r of recs) {
+      const f = (r && r.fields) || {};
+      const num = (v) => (v == null || v === '' ? NaN : Number(v));
+      _coordMap.set(r.id, { lat: num(f.Latitude), lon: num(f.Longitude) });
+    }
+  }
+  return (id) => { const p = PlanIds.place(id); return (p && _coordMap.get(p.legacy_id)) || null; };
 }
 // The model of a board JSON read by another page, with the board's own options (hub, today): «Παραγγελίες ›
 // Εβδομάδα» numbers its nationals from it (WN5L.boardNumbers), so its rows and numbers are the board's, never a copy.
@@ -515,6 +558,7 @@ function _paint() {
   // the page opened again (from another page, or back from the old board) is a week opening too (3a)
   if (!content.querySelector(':scope > .wn5')) _toToday = true;
   const anchor = _toToday || _focusAfter ? null : _anchorTake(content);
+  _ptsAt.clear();
   content.innerHTML = _rootHTML();
   // the one listener of the board's actions lives on this root and dies with it at the next paint
   if (typeof WN5Act !== 'undefined') WN5Act.bind(document.querySelector('#content > .wn5'));
@@ -527,6 +571,7 @@ function _paint() {
   _applySearch(false);
   _fitUpd();
   _fitAfterFonts();
+  _layoutPts();
   _place(content, anchor);
   _rdFill();   // an open «Διαδρομή» follows the board just painted
 }
@@ -600,7 +645,8 @@ function _fitUpd() {
 // Greek text appears) swap in later and widen the bar's words without changing #content's size, so the
 // ResizeObserver never fires and the range got the ellipsis while «Ενημερώθηκε» stayed. Measured again when they land.
 function _fitAfterFonts() {
-  try { if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { if (active()) _fitUpd(); }); } catch (_) {}
+  // the webfonts move the columns: the points measure again (_layoutPts)
+  try { if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { if (active()) { _fitUpd(); _layoutPts(); } }); } catch (_) {}
 }
 function _today() { return typeof localToday === 'function' ? localToday() : ''; }
 // The day words come from ONE place (core/wi4-logic.js dayLabel): «Τρί 13/10» / «Τρί».
@@ -609,6 +655,8 @@ const _dow = (d) => _dl(d).split(' ')[0];
 // F1/F4 (owner 28/10, 080): pallets not known yet read «;π», a sum with unknown pieces «12+;π» (WN5L.palText: one
 // text for every v5 screen), never 0π
 const _pal = (n, unknown) => WN5L.palText(n, unknown) + 'π';
+// A point's pallets, one number per order when it has several (WN5L parts, wave 2c): «15 + 18π», never «33π» alone
+const _ptPal = (p) => (Array.isArray(p.parts) && p.parts.length > 1 ? p.parts.map((n) => WN5L.palText(n, 0)).join(' + ') + 'π' : _pal(p.pallets, p.palUnknown));
 function _chipCls(day, today) { return !day || !today ? 'next' : day === today ? 'today' : day < today ? 'past' : 'next'; }
 function _rowOf(rtId) {
   if (!_m) return null;
@@ -625,7 +673,7 @@ function _rootHTML() {
   const m = _m || L().model({ week: _sat, cycles: [], waiting: [], hub: [], notices: [] }, { today: _today() });
   const known = !!_m;
   return `<div class="wi4 wn5" data-week="${_esc(_sat)}" data-state="${_esc(_state)}"${_stale && _state === 'err' ? ' data-stale="1"' : ''}>`
-    + _barHTML() + _errHTML() + (known ? _idsHTML() + _shapeHTML(m) : '') + _boardHTML(m, known) + '</div>';
+    + _barHTML() + _errHTML() + (known ? _idsHTML() + _refHTML(m) + _shapeHTML(m) : '') + _boardHTML(m, known) + '</div>';
 }
 function _barHTML() {
   const w = Number(window.WNATL && window.WNATL.week);
@@ -739,6 +787,13 @@ function _idsHTML() {
   return `<div class="wn5-strip" data-kind="client" data-ids="failed" role="alert"><b>ΟΝΟΜΑΤΑ ΤΟΠΩΝ</b><span>Οι κατάλογοι τόπων δεν φορτώθηκαν — οι τόποι δείχνουν «—»: ${_esc(_idsErr.message || '')}</span>`
     + '<button type="button" class="wi4-link wn5-strip-act" data-act="reload" onclick="WN5.reload(\'user\')">Ανανέωση <span class="wn5-ico-re" aria-hidden="true">↻</span></button></div>';
 }
+// The reference LOCATIONS did not load (owner 25/11): the local pickups cannot be told by distance, so every waiting
+// VS export stays ΠΡΟΣ ΑΝΑΘΕΣΗ and this strip says why — only on a week that has such a load.
+function _refHTML(m) {
+  if (!_refErr || !m || !m.days.some((d) => d.rows.some((r) => r.kind === 'unassigned' && r.vsExport))) return '';
+  return `<div class="wn5-strip" data-kind="client" data-ref="failed" role="alert"><b>ΤΟΠΙΚΕΣ ΠΑΡΑΛΑΒΕΣ</b><span>Οι συντεταγμένες των τόπων δεν φορτώθηκαν — οι τοπικές παραλαβές μετριούνται ως ΠΡΟΣ ΑΝΑΘΕΣΗ: ${_esc(_refErr.message || '')}</span>`
+    + '<button type="button" class="wi4-link wn5-strip-act" data-act="reload" onclick="WN5.reload(\'user\')">Ανανέωση <span class="wn5-ico-re" aria-hidden="true">↻</span></button></div>';
+}
 // A part of the board WN5L could not place (a stop with an unknown side, two hubs): said on screen and logged once
 // per distinct line — never dropped in silence (principle 1).
 function _shapeHTML(m) {
@@ -761,20 +816,21 @@ function _boardHTML(m, known) {
   // 3c: a week before day L. Empty (as it always is: its national work is in the old model) = the one line instead of
   // the board; with rows (a v5 load dated before L) the rows are drawn under it, never hidden.
   const preL = known && _preL(m.week);
+  // every row counts here, the local pickups too: they are drawn in «ΤΟΠΙΚΑ» below, which this early return would skip
   if (preL && !m.days.some((d) => d.rows.length)) return _preLHTML();
   return (preL ? _preLHTML() : '') + _qbandHTML(m, known)
     // Δ12 2069:10269 (fidelity T7 r1): the no-match words are a strip of their own under the band, not text inside it.
     + '<div id="wn5-snone" class="wn5-snone" role="status" hidden></div>'
-    + (known && typeof WN5Hub !== 'undefined' && typeof WN5Hub.shelfHTML === 'function' ? WN5Hub.shelfHTML(m) : '')
     // Δ12 (empty / loading / error frames): no column heads over a board with no row — they head nothing.
-    + (m.days.some((d) => d.rows.length) ? _colsHTML() : '')
+    + (m.days.some((d) => _tableRows(d).length) ? _colsHTML() : '')
     + `<div id="wn5-rows">${m.days.map((d) => _dayHTML(d, m, known, no)).join('')}</div>`
     + (known ? _localsHTML(m) : '');
 }
 // «ΤΟΠΙΚΑ» under the board (owner 8/11, Figma 2607:8131 approved; the v4 board's «ΤΟΠΙΚΕΣ» section back): one line per
 // day of the week, one local driver per line, his moves ①② in time order — Φόρτωση (a local loading) or Παράδοση
-// (✈ «Παράδοση με τοπικό», a vehicle change). The words are WN5L.localPanel's; every day is drawn (days always open,
-// owner 12/10), an empty one says «κανένας τοπικός». A move's button acts on THAT move: «Ακύρωση» of a loading
+// (✈ «Παράδοση με τοπικό», a vehicle change). The words are WN5L.localPanel's. Only the days with a move are drawn
+// (owner 8/12/2026, «να χωράνε περισσότερες γραμμές»: seven «κανένας τοπικός» lines took a screen's worth of height);
+// a week with none says so on one line. A move's button acts on THAT move: «Ακύρωση» of a loading
 // (the T17 cancel), «Άνοιγμα» of a delivery (the cycle card where the change lives).
 function _localsHTML(m) {
   if (!m || !m.week) return '';
@@ -782,32 +838,94 @@ function _localsHTML(m) {
   for (let i = 0; i < 7; i++) days.push(_addDay(m.week, i));
   const byDay = new Map(L().localPanel(m).map((x) => [x.day, x]));
   const n = [...byDay.values()].filter((x) => days.includes(x.day)).reduce((a, x) => a + x.drivers.reduce((b, g) => b + g.moves.length, 0), 0);
-  const circ = (i) => String.fromCharCode(0x2460 + Math.min(i, 19));
+  // ①…⑳, then the plain number: 25 old local pickups of W50 (9/12) under one group read ⑳ five times (ux-audit 9/12)
+  const circ = (i) => (i < 20 ? String.fromCharCode(0x2460 + i) : String(i + 1));
+  // one local move (a loading, a delivery, a local load of the board) or a local pickup (owner 9/12, _locPickHTML)
+  const mvHTML = (mv, i, day) => (mv.kind === 'pickup' ? _locPickHTML(mv, circ(i), day)
+    : `<span class="wn5-loc-mv${mv.dim ? ' wn5-dim' : ''}"${mv.kind === 'board' ? ` data-lb="${_id(mv.rtId)}"` : ''}><b class="wn5-loc-n">${circ(i)}</b>`
+        + `<span class="wn5-loc-k ${mv.kind}">${mv.kind === 'load' ? 'Φόρτωση' : mv.kind === 'board' ? 'Φορτίο' : 'Παράδοση'}</span>`
+        + `<span class="wn5-loc-w">${_esc([mv.at, mv.what].filter(Boolean).join(' · '))}</span>`
+        // 127: what needs doing on a local load is a «!» whose words are on hover (owner 14/11: no explanations on screen);
+        // it takes focus, so the words reach the keyboard too (ux-review 6/12)
+        + (mv.warn ? `<span class="wn5-loc-bang" role="img" tabindex="0" title="${_esc(mv.warn)}" aria-label="${_esc(mv.warn)}">!</span>` : '')
+        + `<span class="wn5-loc-y">${_esc([mv.side ? (mv.side === 'ANODOS' ? 'άνοδος' : 'κάθοδος') : '', mv.why].filter(Boolean).join(' · '))}</span>`
+        + (mv.kind === 'load' ? `<button type="button" class="wi4-link" data-act="local-cancel" data-lm="${_id(mv.id)}">Ακύρωση</button>`
+          // 127 (owner 6/12): a local load of the board gets its local driver here, never a truck. «Σε μακρινό» takes
+          // «Τοπικό» off from here too, without going back to the board - the same function of the base as the board's untick
+          : mv.kind === 'board' ? `<button type="button" class="wi4-link" data-act="local-board" data-rt="${_id(mv.rtId)}" data-side="${_esc(mv.side)}">${mv.assigned ? 'Αλλαγή' : 'Ανάθεση'}</button>`
+            + (mv.assigned ? `<button type="button" class="wi4-link" data-act="local-board-cancel" data-rt="${_id(mv.rtId)}" data-side="${_esc(mv.side)}">Ακύρωση</button>` : '')
+            + `<button type="button" class="wi4-link" data-act="local-board-off" data-rt="${_id(mv.rtId)}" data-side="${_esc(mv.side)}">Σε μακρινό</button>`
+          : `<button type="button" class="wi4-link" onclick="WN5Hand.cycleCard(${_id(mv.rtId)})">Άνοιγμα</button>`)
+        + '</span>');
+  const whoHTML = (g) => `<span class="wn5-loc-who"><span class="wi4-l1">${_esc(g.driver)}</span><span class="wi4-l2">${_esc(g.vehicle ? g.vehicle + ' · τοπικός' : g.moves.every((mv) => (mv.kind === 'board' && !mv.assigned) || mv.kind === 'pickup') ? 'προς ανάθεση' : 'τοπικός')}</span></span>`;
+  const blank = '<span class="wn5-loc-day"></span>';
   const dayHTML = (day) => {
     const x = byDay.get(day);
     const head = `<span class="wn5-loc-day${x ? ' on' : ''}">${_esc(_dl(day))}</span>`;
-    if (!x) return `<div class="wn5-loc-row">${head}<span class="wn5-loc-none">κανένας τοπικός</span></div>`;
-    return x.drivers.map((g, gi) => `<div class="wn5-loc-row">${gi ? '<span class="wn5-loc-day"></span>' : head}`
-      + `<span class="wn5-loc-who"><span class="wi4-l1">${_esc(g.driver)}</span><span class="wi4-l2">${_esc(g.vehicle ? g.vehicle + ' · τοπικός' : 'τοπικός')}</span></span>`
-      + '<span class="wn5-loc-moves">' + g.moves.map((mv, i) => `<span class="wn5-loc-mv${mv.dim ? ' wn5-dim' : ''}"><b class="wn5-loc-n">${circ(i)}</b>`
-        + `<span class="wn5-loc-k ${mv.kind}">${mv.kind === 'load' ? 'Φόρτωση' : 'Παράδοση'}</span>`
-        + `<span class="wn5-loc-w">${_esc([mv.at, mv.what].filter(Boolean).join(' · '))}</span>`
-        + `<span class="wn5-loc-y">${_esc([mv.side ? (mv.side === 'ANODOS' ? 'άνοδος' : 'κάθοδος') : '', mv.why].filter(Boolean).join(' · '))}</span>`
-        + (mv.kind === 'load' ? `<button type="button" class="wi4-link" data-act="local-cancel" data-lm="${_id(mv.id)}">Ακύρωση</button>`
-          : `<button type="button" class="wi4-link" onclick="WN5Hand.cycleCard(${_id(mv.rtId)})">Άνοιγμα</button>`)
-        + '</span>').join('') + '</span></div>').join('');
+    if (!x) return `<div class="wn5-loc-row wn5-loc-empty">${head}<span class="wn5-loc-none">κανένας τοπικός</span></div>`;
+    // owner 9/12: the local pickups older than the week (carried to its first day) fold into «παλιά αιτήματα · N» as they
+    // did among the rows (owner 25/11: folded, never hidden; the same open state, a search opens it). Live W50 9/12:
+    // 25 of the 30 pickups were old - unfolded they took the whole panel.
+    const isOld = (mv) => mv.kind === 'pickup' && !!mv.old;
+    const groups = x.drivers.map((g) => Object.assign({}, g, { moves: g.moves.filter((mv) => !isOld(mv)) })).filter((g) => g.moves.length);
+    const old = x.drivers.flatMap((g) => g.moves.filter(isOld));
+    return groups.map((g, gi) => `<div class="wn5-loc-row">${gi ? blank : head}${whoHTML(g)}`
+        + '<span class="wn5-loc-moves">' + g.moves.map((mv, i) => mvHTML(mv, i, day)).join('') + '</span></div>').join('')
+      + (old.length ? `<details class="wn5-loc-old"${_oldOpen ? ' open' : ''} ontoggle="WN5._oldTog(this.open)">`
+        + `<summary class="wn5-loc-row">${groups.length ? blank : head}<span class="wn5-loc-none wn5-loc-oldh">παλιά αιτήματα · ${old.length}</span></summary>`
+        + `<div class="wn5-loc-row">${blank}${whoHTML({ driver: 'χωρίς τοπικό οδηγό', vehicle: null, moves: old })}`
+        + '<span class="wn5-loc-moves">' + old.map((mv, i) => mvHTML(mv, i, day)).join('') + '</span></div></details>' : '');
   };
   return `<details class="wn5-locals" open><summary><span class="wn5-loc-h">ΤΟΠΙΚΑ</span><span class="wn5-loc-sub">οδηγός × ημέρα · ${n} ${n === 1 ? 'κίνηση' : 'κινήσεις'}`
     + (typeof TmsWeek !== 'undefined' && TmsWeek.numOf(m.week) ? ' · W' + _esc(String(TmsWeek.numOf(m.week))) : '')
-    + ' · κίνηση για δρομολόγιο άλλης εβδομάδας: στην εβδομάδα εκείνη</span></summary>'
-    + days.map(dayHTML).join('') + '</details>';
+    // owner 14/11: no explanations on screen - the rule for a move of another week's trip is a «!» with its words on hover;
+    // inside <summary>, so a click on it must not fold the panel (ux-review 8/12)
+    + '</span><span class="wn5-loc-bang" role="img" tabindex="0" onclick="event.preventDefault()" title="Κίνηση για δρομολόγιο άλλης εβδομάδας: στην εβδομάδα εκείνη" aria-label="Κίνηση για δρομολόγιο άλλης εβδομάδας: στην εβδομάδα εκείνη">!</span></summary>'
+    + (days.some((d) => byDay.has(d)) ? days.filter((d) => byDay.has(d)).map(dayHTML).join('')
+      : '<div class="wn5-loc-row wn5-loc-empty wn5-loc-wk"><span class="wn5-loc-none">κανένας τοπικός αυτή την εβδομάδα</span></div>')
+    + '</details>';
+}
+// A local pickup in «ΤΟΠΙΚΑ» (owner 9/12): the waiting row it was, in the panel's words. It keeps everything the row had:
+// the piece (data-piece: «Ανάθεση», «Στον πίνακα φορτίων», «⋯ Σπάσε» and the drag onto a truck read it, as on a row), its
+// key for the search (data-qi), the late mark, an old request's own day, the references in title. «Ανάθεση» opens the
+// row's assignment window: a pickup has no RT, so it takes a vehicle there if one is needed (owner 25/11).
+function _locPickHTML(mv, n, day) {
+  const r = mv.row;
+  // «VS άνοδος» is every pickup by definition: in title, not on each of 30 lines (ux-review 9/12)
+  const title = [(r.refs || []).join(', '), mv.why].filter(Boolean).join(' → ') + ' · VS άνοδος, παραγγελία του Εβδομαδιαίου Διεθνών';
+  return `<span class="wn5-loc-mv wn5-loc-pick" data-piece="${_id(mv.pieceId)}" data-qi="${_esc(mv.key)}" data-key="${_esc(mv.key)}" data-date="${_esc(day)}" draggable="true">`
+    + `<b class="wn5-loc-n">${n}</b><span class="wn5-loc-k pickup">Παραλαβή</span>`
+    + `<span class="wn5-loc-w" title="${_esc(title)}">${_esc([mv.at, mv.what].filter(Boolean).join(' · '))}</span>`
+    + (mv.late ? '<span class="wn5-late-w">αργό</span>' : '')
+    // what the row said too: the temperature of its loads and its day at Veroia (the ΑΝΟΔΟΣ delivery box)
+    + `<span class="wn5-loc-y">${_esc([mv.why, _tempTxt({ temps: [...new Set(r.anod.from.flatMap((p) => p.temps || []))] }),
+      r.anod.toDay ? 'Βέροια ' + _dl(r.anod.toDay) : '', mv.old ? 'από ' + _dl(mv.old) : ''].filter(Boolean).join(' · '))}</span>`
+    + '<button type="button" class="wi4-link" data-act="assign" title="Ανάθεση οχήματος, αν χρειαστεί">Ανάθεση</button>'
+    + _waitTailHTML(r) + '</span>';
 }
 function _addDay(ymd, n) { const [y, mo, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, mo - 1, d + n)).toISOString().slice(0, 10); }
 function _qbandHTML(m, known) {
   const search = _searchHTML(known);
   if (!known) return `<div class="wi4-q wn5-q">${search}<div class="wi4-q-hd"><span>ΕΠΟΜΕΝΑ · ${_state === 'loading' ? '…' : '—'}</span></div></div>`;
-  const q = m.queue;
-  if (!q.length) return `<div class="wi4-q wn5-q">${search}<div class="wi4-q-hd"><span>ΕΠΟΜΕΝΑ · <span class="wn5-lc">κανένα</span></span></div></div>`;
+  // owner 25/11: «ΕΠΟΜΕΝΑ · N» is the week's own; the requests older than the week are one line beside it,
+  // «παλιά αιτήματα · N ▾», whose cards open in place (never hidden, owner 15/11)
+  const qOld = m.queue.filter((it) => it.old);
+  const q = m.queue.filter((it) => !it.old);
+  // what the count leaves out is said beside it (owner rule 15/11): the local pickups shown this week. Since owner 9/12
+  // they stand in «ΤΟΠΙΚΑ» under the board, a screen away: the count takes you there (_toLocals)
+  const nLoc = m.days.reduce((a, d) => a + d.rows.filter((r) => _isPickup(r) && r.vs).length, 0);
+  const locTxt = nLoc ? `<button type="button" class="wi4-link wn5-q-old wn5-q-loc" data-q-loc="${nLoc}" title="Στα ΤΟΠΙΚΑ, κάτω από τον πίνακα" onclick="WN5._toLocals()">τοπικές παραλαβές · ${nLoc}</button>` : '';
+  // owner 8/12: what was sent to the load board leaves the rows; how many, said here (principle 1) - they come back as
+  // a load without a truck once the board makes them one, or as rows if they are taken off the board
+  const nBoard = Number(m.onBoard) || 0;
+  const boardTxt = nBoard ? `<span class="wn5-q-old wn5-q-board" data-q-board="${nBoard}" title="Στάλθηκαν στον πίνακα φορτίων. Ξαναφαίνονται εδώ όταν γίνουν φορτίο.">στον πίνακα · ${nBoard}</span>` : '';
+  // owner 8/12 (graphics): the side counts and the load board's door stand at the band's right end, on its one line -
+  // stacked under «ΕΠΟΜΕΝΑ» they made the band 63px, and the door alone took a 36px band of its own
+  const door = typeof WN5Loads !== 'undefined' && WN5Loads.on() ? WN5Loads.doorHTML(m) : '';
+  const oldBtn = locTxt + boardTxt + (qOld.length ? `<button type="button" class="wi4-link wn5-q-old" data-q-old="${qOld.length}" aria-expanded="${_qOld}" onclick="WN5._qOldTog()">παλιά αιτήματα · ${qOld.length} ${_qOld ? '▴' : '▾'}</button>` : '');
+  const oldCards = _qOld && qOld.length ? `<div class="wn5-qcards wn5-qcards-old">${qOld.map((it) => _qcardHTML(it, m)).join('')}</div>` : '';
+  const side = oldBtn || door ? `<span class="wn5-q-side">${oldBtn}${door}</span>` : '';
+  if (!q.length) return `<div class="wi4-q wn5-q">${search}<div class="wi4-q-hd"><span>ΕΠΟΜΕΝΑ · <span class="wn5-lc">κανένα</span></span></div>${side}${oldCards}</div>`;
   // Three cards at 1920 (Figma 2011:7745 / H1). At ≤1600 three cards of ~350px cut the client and its «+N» away
   // (fidelity T5 r2), so two show and «Όλα 3 ▾» — Figma's own link at the end of the band — opens the rest. The same
   // query and the same one repaint on crossing 1600 as the stops (_visPts).
@@ -818,7 +936,7 @@ function _qbandHTML(m, known) {
   const more = q.length > max ? `<button type="button" class="wi4-link wi4-q-all" onclick="WN5._qMore()">${_qAll ? 'Λιγότερα ▴' : `Όλες οι ${q.length} ▾`}</button>` : '';
   // Owner 31/10 (no «κομμάτι» on the board): the count is the VS orders, as the cards; their pieces are on the rows.
   return `<div class="wi4-q wn5-q">${search}<div class="wi4-q-hd"><span>ΕΠΟΜΕΝΑ · ${nVs}</span><span class="wi4-q-n">${_esc(_qSub(q, m.today))}</span></div>`
-    + `<div class="wn5-qcards">${shown.map((it) => _qcardHTML(it, m)).join('')}</div>${more}</div>`;
+    + `<div class="wn5-qcards">${shown.map((it) => _qcardHTML(it, m)).join('')}</div>${more}${side}${oldCards}</div>`;
 }
 // «2 VS από Δευ · 1 Παρ» (Figma 2011:7745): how many of the queue fall on each day; «VS» once, on the first.
 function _qSub(q, today) {
@@ -853,6 +971,11 @@ function _qcardHTML(it, m) {
     + `<span class="wi4-qcard-t"><span class="wi4-l1 wn5-qc-l1" title="${_esc(it.title)}">${short}</span><span class="wi4-l2">${_esc(_pal(it.pallets, it.palUnknown))}${late ? ' · <span class="wn5-late-w">αργό</span>' : ''}</span></span>`
     + '<button type="button" class="wi4-btn sm" data-act="assign">Ανάθεση</button></div>';
 }
+function _qOldTog() {
+  _qOld = !_qOld;
+  const q = document.querySelector('#content .wn5 .wn5-q');
+  if (q && _m) q.outerHTML = _qbandHTML(_m, true);
+}
 function _qMore() {
   _qAll = !_qAll;
   const q = document.querySelector('#content .wn5 .wn5-q');
@@ -878,7 +1001,11 @@ function _colsHTML() {
 }
 function _dayHTML(d, m, known, no) {
   const today = d.date === m.today;
-  const empty = known && d.empty;
+  // a day whose only loads are local pickups draws none here: they are in «ΤΟΠΙΚΑ» on that day, and the head says so
+  const rows = _tableRows(d);
+  const onlyLoc = known && !d.empty && !rows.length;
+  const nPick = d.rows.length - rows.length;
+  const empty = known && (d.empty || onlyLoc);
   const fold = known && !empty;
   const closed = fold && _closedDays.has(d.date);
   // Δ12 πλακ. 2: while the week is read, today's day shows two grey bars — shape only, no number, no row (the rigs and
@@ -892,16 +1019,44 @@ function _dayHTML(d, m, known, no) {
   // looked deleted). Drawn on every foldable day, shown by CSS only while it is closed (.wn5-day.closed); a click on
   // it is a click on the head, which opens the day again.
   // every line the fold hides: a row, its «⇄» line and its «↳ Φόρτωση με τοπικό» lines (as _rowHTML draws them)
-  const n = d.rows.reduce((a, r) => a + 1 + (r.handovers && r.handovers.length ? 1 : 0) + (Array.isArray(r.local) ? r.local.length : 0), 0);
+  const n = rows.reduce((a, r) => a + 1 + (r.handovers && r.handovers.length ? 1 : 0) + (Array.isArray(r.local) ? r.local.length : 0), 0);
   const tail = (today ? '<span class="wi4-today"> · σήμερα</span>' : '')
-    + (!known ? `<span class="wn5-dayx"> · ${_state === 'loading' ? '…' : '—'}</span>` : empty ? '<span class="wn5-dayx"> · καμία φόρτωση</span>' : '')
+    + (!known ? `<span class="wn5-dayx"> · ${_state === 'loading' ? '…' : '—'}</span>` : empty ? (onlyLoc ? '<button type="button" class="wi4-link wn5-dayx wn5-dayloc" onclick="WN5._toLocals()" title="Στα ΤΟΠΙΚΑ, κάτω από τον πίνακα"> · μόνο τοπικά</button>'
+      : '<span class="wn5-dayx"> · καμία φόρτωση</span>') : '')
+    // a day with trucks AND local pickups says how many wait in «ΤΟΠΙΚΑ» (ux-review 9/12): plain text here, the head is
+    // itself a button (the fold) and a button inside it would be two controls in one; the band's count leads there
+    + (fold && nPick ? `<span class="wn5-dayx wn5-dayloc"> · τοπικά ${nPick}</span>` : '')
     + (fold ? `<span class="wn5-dayhid">▸ ${n} ${n === 1 ? 'γραμμή κρυμμένη' : 'γραμμές κρυμμένες'} · άνοιγμα</span>` : '');
   const head = `<div class="wi4-dayh wn5-dayh"${fold ? ` role="button" tabindex="0" aria-expanded="${!closed}" onclick="WN5._dayTog('${d.date}')"` : ''}>`
     + (fold || skel ? `<span class="wi4-chev">${CHEV}</span>` : '<span class="wi4-dayh-sp"></span>')
     + `<span class="wi4-dayn">${_esc(name)} <span class="wi4-dayd">${_esc(date)}</span></span>${tail}</div>`;
-  const body = fold ? `<div class="wi4-day-body">${d.rows.map((r) => _rowHTML(r, m, no)).join('')}</div>`
+  const body = fold ? `<div class="wi4-day-body">${_dayRowsHTML(d, m, no)}</div>`
     : skel ? `<div class="wi4-day-body wn5-skel-b" aria-hidden="true">${'<div class="wn5-skel"><span></span><span></span><span></span><span></span><span></span><span></span></div>'.repeat(2)}</div>` : '';
   return `<section class="wi4-day wn5-day${today ? ' today' : ''}${empty ? ' empty' : ''}${closed ? ' closed' : ''}" data-date="${d.date}">${head}${body}</section>`;
+}
+// The rows a day draws in the trucks' table: every row of the model but the local pickups, which owner 9/12 wants in
+// «ΤΟΠΙΚΑ» under the board (WN5L.localPanel draws them there, on the same day). ONE filter for the rows, the day's
+// «N γραμμές κρυμμένες», its «καμία φόρτωση» and the column heads, so a count never includes what the day does not show.
+const _isPickup = (r) => r.kind === 'unassigned' && r.pickupLocal === true;
+const _tableRows = (d) => d.rows.filter((r) => !_isPickup(r));
+// A day's rows in two parts (owner 25/11): the old requests first, folded into one line «παλιά αιτήματα · N» that
+// opens in place (never hidden, owner 15/11); then the day's own rows.
+function _dayRowsHTML(d, m, no) {
+  const rows = _tableRows(d);
+  const old = rows.filter((r) => r.kind === 'unassigned' && r.old);
+  const rest = rows.filter((r) => !(r.kind === 'unassigned' && r.old));
+  const html = (list) => list.map((r) => _rowHTML(r, m, no)).join('');
+  return (old.length ? `<details class="wn5-dgrp wn5-dgrp-old" data-grp="old"${_oldOpen ? ' open' : ''} ontoggle="WN5._oldTog(this.open)">`
+      + `<summary class="wn5-dgrp-h">παλιά αιτήματα · ${old.length}</summary>${html(old)}</details>` : '')
+    + html(rest);
+}
+function _oldTog(open) { _oldOpen = !!open; if (open) _layoutPts(); }   // its rows had no width while folded
+// «τοπικές παραλαβές · N» of the band: «ΤΟΠΙΚΑ» opened (if the user folded it) and brought into view
+function _toLocals() {
+  const el = document.querySelector('#content .wn5 details.wn5-locals');
+  if (!el) return;
+  el.open = true;
+  try { el.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (_) { el.scrollIntoView(); }
 }
 // Days are folded only by the user's click (owner 12/10), and stay as the user left them until the week changes.
 function _dayTog(date) {
@@ -911,6 +1066,7 @@ function _dayTog(date) {
   if (_closedDays.has(date)) _closedDays.delete(date); else _closedDays.add(date);
   const closed = _closedDays.has(date);
   sec.classList.toggle('closed', closed);
+  if (!closed) _layoutPts();   // its rows had no width while folded
   const h = sec.querySelector('.wn5-dayh');
   if (h) h.setAttribute('aria-expanded', String(!closed));
 }
@@ -941,17 +1097,15 @@ function _rowHTML(r, m, no) {
   const ids = r.rtId != null ? ` data-rt="${_id(r.rtId)}"` : ` data-piece="${_id(r.pieceIds[0])}"`;
   // F32: a ΠΡΟΣ ΑΝΑΘΕΣΗ row is dragged onto a cycle row (wn5_actions.js WN5Act.bind: the drop opens that cycle's «+»)
   const drag = r.rtId == null && r.kind === 'unassigned' ? ' draggable="true"' : '';
-  let h = `<div class="wn5-row${rail}${_dc(ok && r.rowDim)}${r.away ? ' wn5-away' : ''}" data-key="${_esc(r.key)}" data-qi="${_esc(r.key)}"${ids}${drag}>`
+  let h = `<div class="wn5-row${rail}${_dc(ok && r.rowDim)}${r.away ? ' wn5-away' : ''}${r.bare ? ' wn5-bare' : ''}" data-key="${_esc(r.key)}" data-qi="${_esc(r.key)}"${ids}${drag}>`
     + `<div class="wn5-c-idx">${r.away ? _awayNoHTML(r) : `<span class="wi4-no">${n == null ? '' : n}</span>`}`
     + (r.rtId != null ? `<button type="button" class="wi4-plane" title="Ενέργειες σειράς" aria-haspopup="menu" onclick="WN5.rowMenu(event, ${_id(r.rtId)})">${PLANE}</button>`
       // a national order waiting for a vehicle (waiting[] or hub[]): the same order card as a cycle's «Άνοιγμα
       // παραγγελιών» (Επεξεργασία, Διαγραφή) — without it an order could not be fixed or deleted before it was on a
       // truck (live F6, 28/10). A VS is the international's order: it changes in the Weekly International.
       : r.kind === 'unassigned' && r.group && r.group.nat_order_id != null ? orderCardBtn(r.group.nat_order_id)
-        // 2f: a VS has no national order card (it changes in the Weekly International): its column says what it is,
-        // and (087, P-11) a VS with pieces at Veroia keeps ✈ «Στον Πίνακα Βέροιας» beside it
-        : r.kind === 'unassigned' && r.vs ? '<span class="wn5-vstag" title="Παραγγελία του Εβδομαδιαίου Διεθνών">VS</span>'
-          + (r.hubPieceIds && r.hubPieceIds.length ? _toPanelBtn(r.hubPieceIds) : '') : '')
+        // 2f: a VS has no national order card (it changes in the Weekly International): its column says what it is
+        : r.kind === 'unassigned' && r.vs ? '<span class="wn5-vstag" title="Παραγγελία του Εβδομαδιαίου Διεθνών">VS</span>' : '')
     + '</div>'
     + _kathHTML(r, m, ok)
     + `<div class="wn5-asg">${r.segSource === 'segments' && r.tiles.length > 1 ? _tilesHTML(r) : r.tiles.map((t) => _boxHTML(t, r)).join('')}${_cpyHTML(r)}</div>`
@@ -1056,8 +1210,8 @@ function _kathHTML(r, m, ok) {
   // the reference goes under «Βέροια» when the board has no Veroia window for the load, else under the day (never lost)
   const refInFl = !!(s.veroia && !WN5L.winText(s.veroia.from, s.veroia.to, s.veroia.allDay));
   return `<div class="wn5-kd">${lateK ? `<span class="wi4-dc red" title="αργό">${_esc(_dl(s.day))}</span>` : _chipHTML(r, 'KATHODOS', `wi4-dc ${_chipCls(s.day, m.today)}${hd}`, _dl(s.day))}${toDay}${refInFl ? '' : vsRef}</div>`
-    + `<div class="wn5-fl"${_legAttr(r, 'KATHODOS')}>${_flHTML(s, ok, hd, refInFl ? vsRef : '')}</div>`
-    + `<div class="wn5-kto${_hx(r, s, null)}"${_legAttr(r, 'KATHODOS')}>${_hxHTML(r, s, null)}${_ptsHTML(s.to, ok, null, false, null, s.toDay)}</div>`
+    + `<div class="wn5-fl"${_legAttr(r, 'KATHODOS')}>${_flHTML(s, ok, hd, refInFl ? vsRef : '', r.bare ? Infinity : null)}</div>`
+    + `<div class="wn5-kto${_hx(r, s, null)}"${_legAttr(r, 'KATHODOS')}>${_hxHTML(r, s, null)}${_ptsHTML(s.to, ok, null, false, r.bare ? Infinity : null, s.toDay, 'kto')}</div>`
     + `<div class="wn5-kpal"${_legAttr(r, 'KATHODOS')}>${_palHTML(s)}${_plusHTML(r, 'KATHODOS')}${_prtHTML(r, 'KATHODOS')}</div>`;
 }
 function _anodHTML(r, m, ok) {
@@ -1108,10 +1262,11 @@ function _anodHTML(r, m, ok) {
     ? `<span class="wn5-add"><span class="wi4-dc ${ddLate ? 'red' : _chipCls(s.toDay, m.today)}${ddLate ? '' : _dc(ok && ddDim)}" title="${ddLate ? 'Ημέρα παράδοσης · αργό' : 'Ημέρα παράδοσης'}">${_esc(_dl(s.toDay))}</span></span>`
     : '';
   return `<div class="wn5-ad">${_prtHTML(r, 'ANODOS')}${lateA ? `<span class="wi4-dc red" title="αργό">${_esc(_dl(s.day))}</span>` : _chipHTML(r, 'ANODOS', `wi4-dc ${_chipCls(s.day, m.today)}${hd}`, _dl(s.day))}</div>`
-    // ΑΝΟΔΟΣ: one point whole, the rest «+N» (owner 1/11): two points shared 55% / 45% of the side and both were cut
-    // («EFTHIMIOS PAN. – KORI…», «13π · +…»); the «+N» names them all in its title, a late one never folded first
-    + `<div class="wn5-afl"${_legAttr(r, 'ANODOS')}>${_ptsHTML(s.from, ok, null, false, 1, s.day)}</div>`
-    + `<div class="wn5-ato${_hx(r, s, r.end)}"${_legAttr(r, 'ANODOS')}>${_hxHTML(r, s, r.end)}${dd}${_ptsHTML(s.to, ok, null, false, 1, s.toDay || s.day)}${end}</div>`
+    // ΑΝΟΔΟΣ: as many numbered points as fit, as the Weekly International (owner 8/12/2026, «όσα χωράνε, όπως
+    // Διεθνών»; until then one point whole and «+N», owner 1/11). The «+N» names the rest in its title, a late one never
+    // folded first.
+    + `<div class="wn5-afl"${_legAttr(r, 'ANODOS')}>${_ptsHTML(s.from, ok, null, false, r.bare ? Infinity : null, s.day, 'afl')}</div>`
+    + `<div class="wn5-ato${_hx(r, s, r.end)}"${_legAttr(r, 'ANODOS')}>${_hxHTML(r, s, r.end)}${dd}${_ptsHTML(s.to, ok, null, false, r.bare ? Infinity : null, s.toDay || s.day, 'ato')}${end}</div>`
     + `<div class="wn5-apal"${_legAttr(r, 'ANODOS')}>${_palHTML(s)}${_plusHTML(r, 'ANODOS')}</div>`;
 }
 // ΦΟΡΤΩΣΗ of ΚΑΘΟΔΟΣ: «Βέροια» and its window stay together (owner 25/10); a loading the cycle makes BEFORE Veroia
@@ -1120,13 +1275,13 @@ function _anodHTML(r, m, ok) {
 // Like every point (owner 28/10): place + city; the clients are in the order card and the titles.
 // The number sits INSIDE the place line here (inl): the two flow as one run, so a place that does not fit beside its
 // number goes whole to the next line, and that run is the box cut at two lines (long names, owner 28/10).
-function _flHTML(s, ok, hd, vsRef) {
-  if (!s.veroia) return _ptsHTML(s.from, ok, null, true, null, s.day);
+function _flHTML(s, ok, hd, vsRef, max) {
+  if (!s.veroia) return _ptsHTML(s.from, ok, null, true, max, s.day);
   // 2d: no window known → «Βέροια» alone, never «Βέροια —»; a waiting VS puts its reference there (vsRef)
   const vw = WN5L.winText(s.veroia.from, s.veroia.to, s.veroia.allDay);
   const vh = `<span class="wn5-vh${hd}">Βέροια</span>${vw ? `<span class="wn5-vtime${hd}"${_segAttr(s.veroia.segLabel)}>${_esc(vw)}</span>` : vsRef || ''}${_vsDayMark(s.veroia.stopId)}`;
   const k = Math.min(s.vBefore || 0, s.from.length);
-  return _ptsHTML(s.from.slice(0, k), ok, 1, true, null, s.day) + vh + _ptsHTML(s.from.slice(k), ok, k + 2, true, null, s.day);
+  return _ptsHTML(s.from.slice(0, k), ok, 1, true, max, s.day) + vh + _ptsHTML(s.from.slice(k), ok, k + 2, true, max, s.day);
 }
 // start (a number) = number the points from it, boxes always shown (a cell that also has «Βέροια»); else WN5L's n and
 // no box on a lone point (wi4 rule 6). Every point is place + city (owner 28/10), so no cell is «place only» any more.
@@ -1134,10 +1289,44 @@ function _flHTML(s, ok, hd, vsRef) {
 // FIRST delivery day; every other cell: the side's day). A shown point of another day than the one before it gets the
 // divider «Τετ 4/11» (WI4.dayBreaks, the Weekly International's own rule), over the SHOWN order: a break that fell on
 // a folded point still lands on the next shown one. A folded point of another day than day0 is named on the «+N».
-function _ptsHTML(pts, ok, start, inl, max, day0) {
+// col ('kto' | 'afl' | 'ato'): the cell shows as many points as fit its width, by the Weekly International's own rule
+// (WI4.points: ≤4 all when they fit at 56px each, else as many as fit beside a «+N»; owner 8/12/2026, «όσα χωράνε,
+// όπως Διεθνών»). The width is measured after the paint (_layoutPts), per cell, and only a cell whose count changes is
+// drawn again; until a cell was measured the last width of its column is used, never a guess that flashes.
+function _ptsHTML(pts, ok, start, inl, max, day0, col) {
   if (!pts.length) return '';
+  const fit = !!col && max == null;
+  const vis = max === Infinity ? pts.length : fit ? _fitN(pts.length, _ptW[col]) : max != null ? Math.min(max, _visPts()) : _visPts();
+  const k = fit ? 'n' + (++_ptsSeq) : null;
+  if (k) _ptsAt.set(k, { pts, ok, start, inl, day0, col });
+  return `<span class="wi4-pts wn5-pts"${k ? ` data-pk="${k}" data-vis="${vis}"` : ''}>${_ptsInner(pts, ok, start, inl, vis, day0)}</span>`;
+}
+const _ptsAt = new Map();   // the fitted cells of the last paint: data-pk → what _ptsInner needs to draw them again
+let _ptsSeq = 0;
+const _ptW = {};            // the last measured width of each fitted column
+function _fitN(n, w) {
+  // not measured yet: the count before 8/12 (one or two by the 1600 query), so the first paint does not flash all
+  if (!(w > 0) || typeof WI4 === 'undefined' || typeof WI4.points !== 'function') return Math.min(n, _visPts());
+  return WI4.points(Array.from({ length: n }, () => ({})), w).shown.length;
+}
+// Reads every fitted cell's width first, then draws again only the cells whose count changed (one layout pass).
+function _layoutPts() {
+  try {
+    const els = [...document.querySelectorAll('#content .wn5 .wn5-pts[data-pk]')];
+    const ws = els.map((el) => el.clientWidth);
+    els.forEach((el, i) => {
+      const d = _ptsAt.get(el.dataset.pk);
+      if (!d || !ws[i]) return;   // a folded day: measured when it opens (_dayTog / _oldTog)
+      _ptW[d.col] = ws[i];
+      const v = _fitN(d.pts.length, ws[i]);
+      if (String(v) === el.dataset.vis) return;
+      el.dataset.vis = String(v);
+      el.innerHTML = _ptsInner(d.pts, d.ok, d.start, d.inl, v, d.day0);
+    });
+  } catch (e) { try { console.warn('[weekly natl v5] points layout:', e); } catch (_) {} }
+}
+function _ptsInner(pts, ok, start, inl, vis, day0) {
   const num = start == null ? (p) => (pts.length === 1 ? null : p.n) : (p, i) => start + i;
-  const vis = max != null ? Math.min(max, _visPts()) : _visPts();
   // «Ποτέ σβηστό ό,τι θέλει δουλειά» (rule 2036:7735): a late stop is never folded into «+N» while a slot holds an
   // on-time one — at ≤1600 (one slot) RT-T104's late 2nd stop would otherwise vanish into a grey «+1». The late ones
   // take the slots first; the shown and the folded keep the base's order and their own numbers.
@@ -1159,7 +1348,7 @@ function _ptsHTML(pts, ok, start, inl, max, day0) {
     : '';
   const sh = idx.filter((i) => shown.has(i));
   const brk = typeof WI4 !== 'undefined' && WI4.dayBreaks ? WI4.dayBreaks(sh.map((i) => (pts[i].hub ? '' : pts[i].day)), day0) : [];
-  return `<span class="wi4-pts wn5-pts">${sh.map((i, j) => _ptHTML(pts[i], num(pts[i], i), ok, inl, brk[j])).join('')}${more}</span>`;
+  return `${sh.map((i, j) => _ptHTML(pts[i], num(pts[i], i), ok, inl, brk[j])).join('')}${more}`;
 }
 // Who, then where (Figma H1 «Omega Market · Rentis»): the client in bold, the place in grey. Two runs that break
 // between them, the «·» staying on the first line («ΠΕΛΑΤΗΣ Δ ·» / «Aspropyrgos»), never inside a name that fits. A waiting load's point
@@ -1196,7 +1385,7 @@ const _hubBy = (p) => (p.to && (p.toDay || p.day) ? `${_dow(p.toDay || p.day)} $
 function _ptFull(p) {
   if (p.hub) return `Βέροια${_hubBy(p) ? ' · ως ' + _hubBy(p) : ''} · ${_pal(p.pallets, p.palUnknown)}${p.noPrice ? ' · λείπει τιμή' : ''}`;   // the same words in title and «+N»
   const city = _ptCity(p), who = _ptWho(p);
-  return `${p.name}${city ? ', ' + city : ''} · ${_winTxt(p.from, p.to, p.allDay)} · ${_pal(p.pallets, p.palUnknown)}${_tempTxt(p) ? ' · ' + _tempTxt(p) : ''}${who ? ' · ' + who : ''}${p.noPrice ? ' · λείπει τιμή' : ''}`;
+  return `${p.name}${city ? ', ' + city : ''} · ${_winTxt(p.from, p.to, p.allDay)} · ${_ptPal(p)}${_tempTxt(p) ? ' · ' + _tempTxt(p) : ''}${who ? ' · ' + who : ''}${p.noPrice ? ' · λείπει τιμή' : ''}`;
 }
 function _ptHTML(p, n, ok, inl, brk) {
   // Figma audit B-12 (H1): a load waiting for its ΑΝΟΔΟΣ that ends at Veroia reads as a cycle's end (r.end): «Βέροια
@@ -1219,7 +1408,7 @@ function _ptHTML(p, n, ok, inl, brk) {
       : inl ? `<span class="wi4-l1"><span class="wi4-pt-n">${n}</span> ${_esc(p.name)}</span>`
         : `<span class="wi4-pt-n">${n}</span><span class="wi4-l1">${_esc(p.name)}</span>`)
     // 2d: a part the board does not know is left out of the line, never «· — ·»
-    + `<span class="wi4-l2${p.late ? ' wi4-t-amb' : ''}">${dd}${city ? `<span class="wn5-pcity">${_esc(city)}</span> · ` : ''}${pw ? _esc(pw) + ' · ' : ''}${miss}${_esc(_pal(p.pallets, p.palUnknown))}${_tempTxt(p) ? `<span class="wn5-temp"> · ${_esc(_tempTxt(p))}</span>` : ''}</span></span>`;
+    + `<span class="wi4-l2${p.late ? ' wi4-t-amb' : ''}">${dd}${city ? `<span class="wn5-pcity">${_esc(city)}</span> · ` : ''}${pw ? _esc(pw) + ' · ' : ''}${miss}${_esc(_ptPal(p))}${_tempTxt(p) ? `<span class="wn5-temp"> · ${_esc(_tempTxt(p))}</span>` : ''}</span></span>`;
 }
 // The day chip of a side. On a cycle row it is a button: T16, it opens the date panel Δ4 of its side
 // (Figma 2011:8858 / 2053:7837). The classes stay those of T5/T6 (dim, «σήμερα»); other rows keep a plain chip.
@@ -1286,11 +1475,6 @@ function _plusHTML(r, side) {
 // International .wi4-cpy shortcut, beside the ✈ line it repeats. The same copyPlatesOf (Ε-22: the cycle's truck and
 // trailer only, the clipboard only, nothing written). No button where there is nothing to copy (a partner's cycle,
 // a cycle without a vehicle): never a control that only says «no plates».
-// P-11 (087, owner 28/10 answer 1): ✈ of a VS that stands at Veroia without a truck — «Στον Πίνακα Βέροιας»
-function _toPanelBtn(ids) {
-  const ok = ids.map(_id).filter((x) => x != null);
-  return ok.length ? `<button type="button" class="wi4-plane" title="Στον Πίνακα Βέροιας" data-act="to-panel" onclick="event.stopPropagation();WN5Hub.toPanel('${ok.join(',')}', this)">${PLANE}</button>` : '';
-}
 function _cpyHTML(r) {
   if (r.kind !== 'cycle' || r.rtId == null) return '';
   const pl = _platesOf(r.rtId);
@@ -1400,15 +1584,42 @@ function _handRowHTML(r, ok) {
   return `<div class="wn5-sub wn5-hand${_dc(ok && r.rowDim)}" data-qi="${_esc(r.key)}" data-key="hand:${_id(r.rtId)}" data-rt="${_id(r.rtId)}">`
     + `<span class="wn5-c-idx"><span class="wn5-hand-ar">↳</span></span><span class="wn5-hand-sp"></span>${items}</div>`;
 }
+// The icons after a waiting load's assignment: «Στον πίνακα φορτίων» and «⋯» → «Σπάσε…». ONE drawing for a ΠΡΟΣ ΑΝΑΘΕΣΗ
+// row and a local pickup of «ΤΟΠΙΚΑ» (owner 9/12): nothing a row could do is lost when the pickup moved there.
+function _waitTailHTML(r) {
+  // «⋯» → «Σπάσε…» of one load the base allows to split (WN5L canSplit): at its loading point (114, owner 8/11, 25/11)
+  // or at Veroia (owner 8/12). A local pickup keeps it too: it waits at its own loading point like any other (26/11).
+  const more = r && r.canSplit && typeof WN5Hub !== 'undefined'
+    ? `<button type="button" class="wn5-wmore" aria-label="Περισσότερα" title="Σπάσε σε μέρη" onclick="event.stopPropagation();WN5Hub.waitMore(${_id(r.pieceIds[0])}, this)">⋯</button>` : '';
+  // owner 8/12 («να μπουν στον πίνακα κατευθείαν»): one press sends the row's order to the load board and opens it there
+  // (WN5Act toBoard); the row leaves by board_sent. Only while the board is open to all (WN_LOADS) and the row is an order
+  // and only when the board would show it (owner 9/12: the icon on a W50 row only said «μένει εδώ»): WN5L.boardEarly,
+  // the same rule WN5Act.toBoard keeps as its safety net
+  const toB = r && r.group && typeof WN5Loads !== 'undefined' && WN5Loads.on() && !_boardEarly(r.group)
+    // an icon of the «⋯»'s size: a word here cut «ΠΡΟΣ ΑΝΑΘΕΣΗ» to «ΠΡΟ…» at 1440 (shots 8/12); the words are its title
+    ? '<button type="button" class="wn5-tob" data-act="to-board" aria-label="Στον πίνακα φορτίων" title="Στον πίνακα φορτίων: στέλνεται και ανοίγει εκεί">'
+      + '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 9.5V13h12V9.5M8 2.5v7M5 6.5l3 3 3-3"/></svg></button>' : '';
+  return toB + more;
+}
+// Every piece of the order (waiting and at the hub), as WN5Act sends it, against the board's start day (WN5L.boardEarly)
+function _boardEarly(g) {
+  const b = _board || {};
+  const same = (x) => (g.order_id != null ? x.order_id === g.order_id : x.nat_order_id === g.nat_order_id);
+  const items = [...(b.waiting || []).filter(same).map((x) => Object.assign({ at_hub: false }, x)),
+    ...(b.hub || []).filter(same).map((x) => Object.assign({ at_hub: true }, x))];
+  // the model's hub, as WN5Act.toBoard reads it: the icon and the send never disagree on a piece's side (code review 9/12)
+  const hub = _m && _m.hubId != null ? _m.hubId : null;
+  return L().boardEarly(items, hub, typeof WN_LOADS_FROM === 'string' ? WN_LOADS_FROM : '');
+}
 function _boxHTML(t, r) {
   // «ΠΡΟΣ ΑΝΑΘΕΣΗ» opens the assignment window (wired by the actions file, Task T12). A waiting row of one side names
   // the side it assigns, «ΑΝΟΔΟΣ →» / «← ΚΑΘΟΔΟΣ» (owner 28/10, live fix 3): the ΑΝΑΘΕΣΗ column is shared (H1 grid).
   // Red, as the Weekly International's empty assignment (owner 8/11; it replaces 2a's quiet grey mark of 1/11). The
   // side it assigns is the one with content — no «← ΚΑΘΟΔΟΣ» line.
-  // Ε1 (owner 2/11): a part in a draft of «Σύνθεση φορτίων» stays this row, with a small grey «σε πρόχειρο» (filled
-  // by WN5Compose from GET /plan/drafts; '' while its flag is off)
-  if (t.type === 'un') return '<button type="button" class="wi4-box un" data-act="assign" title="Ανάθεση οχήματος"><span class="wi4-l1">ΠΡΟΣ ΑΝΑΘΕΣΗ</span></button>'
-    + (typeof WN5Compose !== 'undefined' ? WN5Compose.markHTML(r && r.pieceIds) : '');
+  if (t.type === 'un') {
+    // a local pickup (owner 25/11) is no truck's work: since 9/12 it is drawn in «ΤΟΠΙΚΑ» (_localsHTML), never as a row
+    return '<button type="button" class="wi4-box un" data-act="assign" title="Ανάθεση οχήματος"><span class="wi4-l1">ΠΡΟΣ ΑΝΑΘΕΣΗ</span></button>' + _waitTailHTML(r);
+  }
   // The tile is 28px high: a long name is cut by the wi4 rule with a visible «…» and stays whole in title. A tile with
   // nothing under the name (a partner without a plate, 2i) gives the name both lines.
   if (!t.line2) return `<span class="wi4-box ${t.type} wn5-box1"><span class="wi4-l1" title="${_esc(t.line1)}">${_esc(t.line1)}</span></span>`;
@@ -1701,7 +1912,9 @@ function _install() {
     new MutationObserver(() => { if (!content.querySelector('.wn5')) _cleanup(); }).observe(content, { childList: true });
   }
   // The window or the sidebar changed #content's width: «Ενημερώθηκε» is measured again (_fitUpd).
-  if (content && typeof ResizeObserver === 'function') new ResizeObserver(() => { if (active()) _fitUpd(); }).observe(content);
+  // The points of each cell follow its width too (_layoutPts): the window, the sidebar, or the table shown again after
+  // a search with no match all change #content's size.
+  if (content && typeof ResizeObserver === 'function') new ResizeObserver(() => { if (active()) { _fitUpd(); if (content.querySelector('.wn5')) _layoutPts(); } }).observe(content);
   // ...and when a web font lands after the paint (the swap widens the words, not #content: _fitAfterFonts).
   try { if (document.fonts && typeof document.fonts.addEventListener === 'function') document.fonts.addEventListener('loadingdone', () => { if (active() && document.querySelector('#content .wn5')) _fitUpd(); }); } catch (_) {}
   // A click outside the open ✈ menu closes it (capture: before any other handler acts on the click).
@@ -1920,9 +2133,14 @@ function _applySearch(scroll) {
     const hit = !!nq && (_qi.get(el.getAttribute('data-qi')) || '').includes(nq);
     el.classList.toggle('wi4-dim', !!nq && !hit);
     el.classList.toggle('wi4-sm', hit);
-    if (hit && el.classList.contains('wn5-row')) hits.push(el);
+    // a local pickup in «ΤΟΠΙΚΑ» (owner 9/12) is found as its row was: counted and reached by Enter
+    if (hit && (el.classList.contains('wn5-row') || el.classList.contains('wn5-loc-pick'))) hits.push(el);
   });
   if (_sIdx >= hits.length) _sIdx = 0;
+  // a match among the folded old requests opens them (owner 25/11: folded, never hidden from a search)
+  for (const el of hits) { const g = el.closest('details.wn5-dgrp-old'); if (g && !g.open) { g.open = true; _oldOpen = true; } }
+  // and one in a folded «ΤΟΠΙΚΑ» opens it
+  for (const el of hits) for (const sel of ['details.wn5-locals', 'details.wn5-loc-old']) { const lp = el.closest(sel); if (lp && !lp.open) { lp.open = true; if (sel === 'details.wn5-loc-old') _oldOpen = true; } }
   const n = document.getElementById('wn5-search-n');
   // Figma 2036:7902: «1/2» in the same key cap as «/». No match keeps the «/» cap (Δ12 2069:10409, never «0/0» and
   // never «—», which Δ12 keeps for an unknown count); the strip below says it in words.
@@ -1959,7 +2177,7 @@ function _searchKey(ev) {
   if (!ev) return;
   if (ev.key === 'Enter') {
     ev.preventDefault();
-    const n = document.querySelectorAll('#content .wn5 .wn5-row.wi4-sm').length;
+    const n = document.querySelectorAll('#content .wn5 .wn5-row.wi4-sm, #content .wn5 .wn5-loc-pick.wi4-sm').length;
     if (!n) return;
     _sIdx = (_sIdx + 1) % n;
     _applySearch(true);
@@ -1976,12 +2194,15 @@ function _searchKey(ev) {
 // into view, marked as the row in hand (.wn5-focus, until the next paint) and flashed once — the Weekly International's
 // focusRow. false = no such row on this board (nothing scrolls).
 function focusRow(key) {
-  const sel = `#content .wn5 .wn5-row[data-key="${String(key).replace(/["\\]/g, '')}"]`;
+  const k = String(key).replace(/["\\]/g, '');
+  // a local pickup is an item of «ΤΟΠΙΚΑ» since owner 9/12: found there too, its folds opened (ux-review 9/12)
+  const sel = `#content .wn5 .wn5-row[data-key="${k}"], #content .wn5 .wn5-loc-pick[data-key="${k}"]`;
   let el = document.querySelector(sel);
   const day = el && el.closest('.wn5-day.closed');
   if (day) { _dayTog(day.dataset.date); el = document.querySelector(sel); }
   if (!el) return false;
-  for (const x of document.querySelectorAll('#content .wn5 .wn5-row.wn5-focus')) x.classList.remove('wn5-focus');
+  for (const f of ['details.wn5-locals', 'details.wn5-loc-old']) { const d = el.closest(f); if (d && !d.open) d.open = true; }
+  for (const x of document.querySelectorAll('#content .wn5 .wn5-focus')) x.classList.remove('wn5-focus');
   el.classList.add('wn5-focus', 'wn5-flash');
   try { el.scrollIntoView({ block: 'nearest' }); } catch (_) {}
   setTimeout(() => { if (el.isConnected) el.classList.remove('wn5-flash'); }, 1500);
@@ -2062,6 +2283,10 @@ const WN5 = {
   reload,
   findAfterReuse,
   modelOf,
+  coordOf,
+  _oldTog,
+  _toLocals,
+  _qOldTog,
   snapshot,
   state,
   markClosed,
@@ -2128,7 +2353,8 @@ const WN5 = {
     { id: 'clear', order: 90, label: 'Καθαρισμός ανάθεσης', sub: 'κάθοδος + άνοδος', danger: true, run: (rtId) => WN5Act.clear(rtId) },
   ],
   // The board HTML of a model, for tests/wn5-board-html.test.js (pure: model in, string out).
-  _html: (m) => _boardHTML(m, true),
+  // board: the plan_board the rows came from (the «Στον πίνακα» rule reads every piece of an order), for this paint only
+  _html: (m, board) => { const k = _board, km = _m; if (board) { _board = board; _m = m; } try { return _boardHTML(m, true); } finally { _board = k; _m = km; } },
   _menuItems,
   vsDayOf,
   // the printed week (core/week-paper.js): the bar's button, and the plates read for tests and rigs

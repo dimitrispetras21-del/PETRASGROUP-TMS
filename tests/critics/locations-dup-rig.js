@@ -20,7 +20,6 @@ const NBSP = String.fromCharCode(160);
 // the facade's LOCATIONS: the kit's places plus, when asked, more; a POST answers with the record it would make
 async function facade(page, opts = {}) {
   const st = { posts: [], created: null };
-  const extra = opts.extra || [];
   await page.route(`**/${K.HOST}/v0/**`, async (route) => {
     const req = route.request();
     const p = new URL(req.url()).pathname;
@@ -31,7 +30,7 @@ async function facade(page, opts = {}) {
       st.created = { id: 'recLocRigNew', fields: body.fields };
       return json(st.created);
     }
-    if (req.method() === 'GET' && LOC_PATH.test(p)) return json({ records: K.FACADE_LOCS.concat(extra, st.created ? [st.created] : []) });
+    if (req.method() === 'GET' && LOC_PATH.test(p)) return json({ records: K.FACADE_LOCS.concat(st.created ? [st.created] : []) });
     return route.fallback();
   });
   return st;
@@ -146,17 +145,24 @@ async function use({ browser, origin, ok, scn }) {
 
 async function space({ browser, origin, ok, scn }) {
   const NB = { id: 'recLocRigNb', fields: { Name: 'VERMION TEST' + NBSP + ' (WAREHOUSE)', City: 'Kopanos', Country: 'GR' } };
-  const { page, S } = await K.openApp(browser, origin, {});
-  await facade(page, { extra: [NB] });
+  // The place goes in at start: the pickers read the reference list the app fills while it loads (fhLocationRecords →
+  // getRefLocations, and fhLoadLocations stops once the list is full). Added later by a facade of this rig, it reached
+  // the picker only when the app's background re-read of LOCATIONS happened to land after it, so the check failed.
+  const { page, S } = await K.openApp(browser, origin, { facadeLocs: K.FACADE_LOCS.concat([NB]) });
   await page.evaluate(() => WN5Form.openOrder({}));
   await page.waitForSelector(ORDER, { timeout: 8000 }).catch(() => {});
-  const got = await page.evaluate((o) => {
+  const drop = (q) => page.evaluate(([o, q]) => {
     const r = document.querySelector(`${o} .wn5f-rows[data-k="load"] .wn5f-row`);
-    WN5Form.locDrop(r.dataset.pid, 'vermion test (ware');
+    WN5Form.locDrop(r.dataset.pid, q);
     const d = document.getElementById('ls_' + r.dataset.pid + '_d');
     return d ? d.textContent : '';
-  }, ORDER);
+  }, [ORDER, q]);
+  const got = await drop('vermion test (ware');
   ok(scn, 'typed with one plain space, the place stored with a no-break space is found', /VERMION TEST/.test(got), got.slice(0, 200));
+  // the whole name typed with plain spaces IS that place (locDrop compares _fhNorm of both): no «+ Νέα τοποθεσία»,
+  // which would offer a duplicate. Word matching alone passes the check above without _fhNorm's space rule; this one does not.
+  const full = await drop('VERMION TEST (WAREHOUSE)');
+  ok(scn, 'the whole name typed with plain spaces offers no «+ Νέα τοποθεσία»', /VERMION TEST/.test(full) && !/Νέα τοποθεσία/.test(full), full.slice(0, 200));
   ok(scn, 'no page errors', !S.pageErrors.length, S.pageErrors);
   await page.context().close();
 }

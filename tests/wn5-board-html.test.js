@@ -20,7 +20,7 @@ function load() {
     document: { querySelector: () => null, querySelectorAll: () => [], getElementById: () => null } };
   ctx.window = ctx;
   vm.createContext(ctx);
-  for (const f of ['core/wi4-logic.js', 'core/wn5-logic.js', 'modules/weekly_natl_v5.js']) vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f });
+  for (const f of ['core/load-plan.js', 'core/wi4-logic.js', 'core/wn5-logic.js', 'modules/weekly_natl_v5.js']) vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f });
   assert.ok(ctx.WN5 && typeof ctx.WN5._html === 'function', 'renderer _html not found in modules/weekly_natl_v5.js (WN5._html)');
   return ctx;
 }
@@ -44,7 +44,7 @@ test('F4α-T5: every row loading at Veroia has .wn5-vtime inside .wn5-fl', () =>
   const c = load();
   const m = c.WN5L.model(FIX, { today: '2026-10-13' });
   const want = m.days.flatMap((d) => d.rows).filter((r) => r.kath && r.kath.veroia);
-  assert.deepStrictEqual(Array.from(want, (r) => r.key), ['rt:101', 'wait:4101', 'wait:4103', 'rt:103', 'rt:102', 'rt:104', 'rt:105', 'wait:4104', 'rt:108']);
+  assert.deepStrictEqual(Array.from(want, (r) => r.key), ['rt:101', 'wait:4101', 'wait:4103', 'wait:4301', 'rt:102', 'rt:103', 'rt:104', 'wait:4302', 'rt:105', 'wait:4104', 'rt:108']);
   const byKey = new Map(rows(c.WN5._html(m)).map((r) => [keyOf(r), r]));
   for (const r of want) {
     const fl = cell(byKey.get(r.key), 'wn5-fl');
@@ -176,11 +176,14 @@ test('day divider: Mon, Mon, Tue — no divider on the shown two, the «+1» nam
   const kto2 = cell(rowOf(c.WN5._html(m2), 'rt:101'), 'wn5-kto');
   assert.ok(kto2.includes('<span class="wi4-pt-dd">Δευ 12/10</span>'), kto2);
 });
-test('day divider: an ΑΝΟΔΟΣ cell (one point) names a folded loading of another day on its «+1»', () => {
+test('day divider: an ΑΝΟΔΟΣ cell shows both loadings (owner 8/12, as many as fit) and divides the one of another day', () => {
   const c = load();
-  // RT-T101 ΑΝΟΔΟΣ: Aspropyrgos and Rentis on Mon 12/10; Rentis moved to Tue
+  // RT-T101 ΑΝΟΔΟΣ: Aspropyrgos and Rentis on Mon 12/10; Rentis moved to Tue. Until 8/12 the ΑΝΟΔΟΣ showed one point and
+  // named Tuesday on its «+1»; now both stand numbered (not measured in the test: the two of the 1600 query) and
+  // Tuesday is the divider on the second
   const afl = cell(rowOf(c.WN5._html(c.WN5L.model(daysMoved([1006], '2026-10-13'), { today: '2026-10-13' })), 'rt:101'), 'wn5-afl');
-  assert.ok(/<b>\+1<\/b><span class="wi4-more-d">Τρί<\/span>/.test(afl) && !/wi4-pt-nd/.test(afl), afl);
+  assert.ok(/wi4-pt-nd/.test(afl) && /<span class="wi4-pt-dd">Τρί 13\/10<\/span>/.test(afl) && !/wi4-more/.test(afl), afl);
+  assert.ok(/<span class="wi4-pt-n">1<\/span>/.test(afl) && /<span class="wi4-pt-n">2<\/span>/.test(afl), afl);
   const afl0 = cell(rowOf(c.WN5._html(c.WN5L.model(FIX, { today: '2026-10-13' })), 'rt:101'), 'wn5-afl');
   assert.ok(!/wi4-more-d/.test(afl0), afl0);
 });

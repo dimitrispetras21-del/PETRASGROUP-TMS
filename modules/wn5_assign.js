@@ -17,8 +17,10 @@
 //     two fields, «Κόμιστρο ΚΑΘΟΔΟΥ €» and «Κόμιστρο ΑΝΟΔΟΥ €», in the form of its vehicle (✈ / «Ανάθεση» of the
 //     trip). The base keeps the WHOLE fee (partner_rate, what the P&L reads) and the ΑΝΟΔΟΥ part
 //     (segment.partner_rate_anodos); the ΚΑΘΟΔΟΥ is the difference. An empty ΑΝΟΔΟΥ is saved as «λείπει» (NULL),
-//     never 0. One side = one field, as before. A new load has one side, so one field. The partner's «Πινακίδες»
-//     are not drawn: v5 has no column for them.
+//     never 0. One side = one field, as before. A new load has one side, so one field.
+//  6b. The partner's «Πινακίδες» and «Οδηγός» (115, owner 25/11 «on the trip»): free text on the trip, under the company,
+//     so two trucks of one partner on a day differ. Drawn only while the board names the keys (plan_board after 115):
+//     before it a field would be dropped by the base's key check, so it is not offered at all (principle 1).
 //  7. Every write goes through WN5Act._kit.send (one planFetch per press, the Worker's words in the strip, a reload
 //     after a 200). The pick mode («Νέο φορτίο») writes nothing: it hands the choice back.
 //  8. Nothing at load: listeners live with the open form only. Colours only through classes (hex 0 in this file).
@@ -38,6 +40,9 @@
   // PlanIds.list maps and sorts the whole catalogue on each call: read once per form (build() empties it), never per
   // option or keystroke (code review high)
   let _lists = {};
+  // names (normalised) of drivers created from this form in this session whose catalogue re-read did not show them yet:
+  // the create row is not offered again for them, so a retry never writes a second identical driver (code review xhigh)
+  const _created = new Set();
   const _list = (kind) => (_lists[kind] || (_lists[kind] = typeof PlanIds === 'undefined' ? [] : PlanIds.list(kind)));
 
   // ═══ the state of one form, snapshotted at open (rule 4 of wn5_actions.js: two presses send the same bytes) ═══
@@ -51,12 +56,15 @@
     const st = { mode: vehicle ? 'vehicle' : (ctx.pick ? 'pick' : 'legs'), side: ctx.side === 'ANODOS' ? 'ANODOS' : 'KATHODOS', day: ctx.day || null,
       group: null, pieces: null, items: [], needs: [], pallets: 0, palUnk: 0, focus: k.id(ctx.focus), only: false,
       who: null, truck: null, trailer: null, driver: null, partner: null, rateTxt: '', typed: { tk: '', tl: '', dr: '', pt: '' },
+      ptx: false, pplTxt: '', pdrTxt: '',
       split: false, rate2Txt: '', rate0: '', rate20: '', an0: null, fee0: null, total: null, rateSide: null,
       win: {}, opt: null, sugg: {}, rtId: k.id(ctx.rtId), cur: null, hub: ctx.hub ? k.copy(ctx.hub) : null, week: null, cycles: [], sidePal: {}, ref: '', err: null };
     const b = k.state().board || {};
     st.week = b.week || null;
     // the form snapshots (two presses, the same bytes); forChoice is re-read at each redraw and copies nothing
     st.cycles = ctx.live ? k.cycles() : k.copy(k.cycles());
+    // rule 6b: the base takes the partner's plates / driver only once plan_board names them (115)
+    st.ptx = _ptxOn(st.cycles);
     // 109 (item 4): the international trips of the same board, held with its cycles (null = a base before 109)
     st.intl = Array.isArray(b.intl_trips) ? (ctx.live ? b.intl_trips : k.copy(b.intl_trips)) : null;
     if (vehicle) {
@@ -64,9 +72,13 @@
       if (!c) { st.err = k.clientErr('rt_missing', 'Δεν είναι στον πίνακα που φορτώθηκε — ανανέωσε'); return st; }
       st.cur = c;
       st.expect = k.expectOf(c);   // 110 (item 7): the change this form saw, held from the open, never refreshed under it
+      if (_multiSeg(c)) st.ptx = false;   // rule 6b: no plates on a trip with a handover
       const r = k.row(c.rt_id);
       st.day = st.day || WN5L.loadDayOf(r) || c.date_start;
-      if (c.trip_type === 'PARTNER' && c.partner_id != null) { st.who = 'partner'; st.partner = c.partner_id; st.rateTxt = c.partner_rate == null ? '' : String(c.partner_rate); }
+      if (c.trip_type === 'PARTNER' && c.partner_id != null) {
+        st.who = 'partner'; st.partner = c.partner_id; st.rateTxt = c.partner_rate == null ? '' : String(c.partner_rate);
+        st.pplTxt = c.partner_plates || ''; st.pdrTxt = c.partner_driver || '';
+      }
       else if (c.truck_id != null) { st.who = 'own'; st.truck = c.truck_id; st.trailer = c.trailer_id || null; st.driver = c.driver_id || null; }
       _splitOf(st, c);
     } else {
@@ -74,6 +86,8 @@
       if (!list.length) { st.err = k.clientErr('piece_missing', 'Η παράδοση δεν είναι πια στον πίνακα — ανανέωσε'); return st; }
       st.items = k.copy(list);
       st.group = src.group ? k.copy(src.group) : null;
+      // 114: an order with a split part goes as its other pieces ({pieces}); band names the order for the F42 band only
+      st.band = src.band ? k.copy(src.band) : null;
       st.pieces = src.pieces ? k.copy(src.pieces) : null;
       st.day = st.day || st.items[0].nat_ready_day || null;
       if (!ctx.side) st.side = k.sideFor(st.items[0]);
@@ -93,6 +107,20 @@
     for (const c of st.cycles) { const r = k.row(c.rt_id); st.sidePal[c.rt_id] = { pal: k.sidePal(r, st.side), unk: k.sideUnk(r, st.side) }; }
     return st;
   }
+  // rule 6b: the limits of 115's CHECK rt_partner_text_shape, in characters (as Postgres length() counts them)
+  const PTX_MAX = Object.freeze({ ppl: 40, pdr: 80 });
+  const _chars = (s) => [...String(s || '')].length;
+  // a trip with a handover has no one partner truck: the board, the week paper and the sheet show no plates there, so
+  // the form does not take them either (code review 25/11: saved and shown nowhere)
+  const _multiSeg = (c) => !!c && Array.isArray(c.segments) && c.segments.length > 1;
+  // rule 6b: the keys of plan_board after 115 — every cycle names both (null until typed); a week with no cycle cannot
+  // tell, so the fields wait for one (they are given later in the trip's own «Ανάθεση»)
+  const _ptxOn = (cycles) => Array.isArray(cycles) && cycles.length > 0 && cycles.every((c) => c && 'partner_plates' in c && 'partner_driver' in c);
+  // the base's own reading (plan_h_partner_text): spaces and line breaks folded to one, trimmed, blank = null
+  const _ptxt = (v) => String(v == null ? '' : v).replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim() || null;
+  // the keys a partner save carries: both, always (a present key wins, even null), only once 115 runs
+  const _ptxKeys = (st) => (st.ptx ? { partner_plates: _ptxt(st.pplTxt), partner_driver: _ptxt(st.pdrTxt) } : {});
+  const _ptxChanged = (st, c) => st.ptx && (_ptxt(st.pplTxt) !== (c.partner_plates || null) || _ptxt(st.pdrTxt) !== (c.partner_driver || null));
   // 089 (rule 6): two fields when the trip has both sides and ONE vehicle (with a handover each segment has its own fee,
   // «Αλλαγή οχήματος…»), and only once 089 runs: its plan_h_seg_json names partner_rate_anodos on every segment (null
   // included). Before it the key is absent and the form keeps one field (the base would refuse the key: bad_input).
@@ -191,6 +219,13 @@
       const place = end ? (end.location_id === hub ? 'Βέροια' : k.placeCity(end.location_id) || end.location || k.placeName(end.location_id)) : '—';
       opts.push({ cyc: null, after: { iso: last.end_at, day: k.ymdOf(last.end_at), hm: k.hm(last.end_at), place } });
       if (st.side === 'KATHODOS' && end && end.location_id === hub && k.ymdOf(last.end_at) === D) def = opts.length - 1;
+      // entry test 25/11 (finding 8): a truck with a trip earlier in the week was offered «στο ίδιο φορτίο» with that
+      // trip's trailer for a load of a LATER day. A load whose day is after the trip's last stop is a new load by
+      // default; the user still switches with one click.
+      // Only when the trip already has stops on THIS side that end before D: a return (ΑΝΟΔΟΣ) of the same trip, whose
+      // side is still empty, joins as before (code review high)
+      const sideEnd = (last.stops || []).filter((x) => x.side === st.side).map((x) => k.stopDay(x)).filter(Boolean).sort().pop();
+      if (D && sideEnd && D > sideEnd) def = opts.length - 1;
     }
     const i = opts.length ? (st.opt == null ? def : st.opt % opts.length) : 0;
     const o = opts[i] || { cyc: null, after: null };
@@ -311,11 +346,11 @@
       }
       if (st.who === 'partner' && st.partner && st.split) {
         const s = _split(st);
-        return s.ok ? { method: 'PATCH', path: '/plan/rt/' + st.rtId, body: k.withExpect({ set: Object.assign({ trip_type: 'PARTNER', partner_id: st.partner }, s.keys) }, st.expect) } : null;
+        return s.ok ? { method: 'PATCH', path: '/plan/rt/' + st.rtId, body: k.withExpect({ set: Object.assign({ trip_type: 'PARTNER', partner_id: st.partner }, s.keys, _ptxKeys(st)) }, st.expect) } : null;
       }
       if (st.who === 'partner' && st.partner) {
         const r = k.rate(st.rateTxt);
-        return r.ok ? { method: 'PATCH', path: '/plan/rt/' + st.rtId, body: k.withExpect({ set: { trip_type: 'PARTNER', partner_id: st.partner, partner_rate: r.v } }, st.expect) } : null;
+        return r.ok ? { method: 'PATCH', path: '/plan/rt/' + st.rtId, body: k.withExpect({ set: Object.assign({ trip_type: 'PARTNER', partner_id: st.partner, partner_rate: r.v }, _ptxKeys(st)) }, st.expect) } : null;
       }
       return null;
     }
@@ -329,7 +364,10 @@
     else {
       const r = k.rate(st.rateTxt);
       if (!r.ok) return null;
-      target = { new_rt: { trip_type: 'PARTNER', partner_id: st.partner, partner_rate: r.v }, side: st.side };
+      // rule 6b: a new partner trip names only what was typed (an empty key adds nothing to a new trip)
+      const tx = _ptxKeys(st);
+      for (const key of Object.keys(tx)) if (tx[key] === null) delete tx[key];
+      target = { new_rt: Object.assign({ trip_type: 'PARTNER', partner_id: st.partner, partner_rate: r.v }, tx), side: st.side };
     }
     const hd = st.hub ? st.hub.day : _hd(st);
     const hubWin = st.hub ? (k.hhmm(st.hub.from) && k.hhmm(st.hub.to) ? k.win(st.hub.day, k.hhmm(st.hub.from), k.hhmm(st.hub.to)) : null) : _winOf(st, 'hub', hd, tg.after);
@@ -374,6 +412,13 @@
       // an empty ΑΝΟΔΟΥ is saved as «λείπει» (coordinator 1/11): said beside the field, never a block
       if (b.ok && b.v === null) out.soft.rate2 = 'λείπει';
     } else if (st.who === 'partner' && !k.rate(st.rateTxt).ok) { out.fields.rate = 'μόνο αριθμός'; add('κόμιστρο (αριθμός)'); }
+    // rule 6b: the base's limits (115 CHECK rt_partner_text_shape), said before the press, never cut in silence
+    // only when they are sent: joining a partner trip sends none (its own are shown, read-only)
+    const joins = st.mode !== 'vehicle' && !!(_target(st) || {}).cyc;
+    if (st.who === 'partner' && st.ptx && !joins) {
+      if (_chars(_ptxt(st.pplTxt)) > PTX_MAX.ppl) { out.fields.ppl = 'έως ' + PTX_MAX.ppl; add('πινακίδες (έως ' + PTX_MAX.ppl + ')'); }
+      if (_chars(_ptxt(st.pdrTxt)) > PTX_MAX.pdr) { out.fields.pdr = 'έως ' + PTX_MAX.pdr; add('οδηγός συνεργάτη (έως ' + PTX_MAX.pdr + ')'); }
+    }
     if (st.mode === 'vehicle') return out;
     const tg = _target(st);
     for (const row of _rows(st, tg && tg.cyc)) {
@@ -398,7 +443,10 @@
     const sp = _span(st);
     if (!sp) return null;
     if (_blind(st)) return { txt: '—', cls: '' };
-    const bz = k.busyOf({ [f.kind + 's']: [id], days: days || _busyDays(st), self: [st.rtId], cycles: st.cycles, intl: st.intl, week: st.week, accept: false });
+    // 124 (E2): the trip the load joins is where it goes, never «another trip»; in each list, the join that candidate
+    // would give (code review xhigh 5/12: a driver or trailer of the truck's trip is not «another trip» either)
+    const jn = _joinFor(st, { [f.kind]: id });
+    const bz = k.busyOf({ [f.kind + 's']: [id], days: days || _busyDays(st), self: [st.rtId, jn && jn.one ? jn.one.rt_id : null], cycles: st.cycles, intl: st.intl, week: st.week, accept: false });
     if (bz) {
       const c = bz.trips[0].c;
       const hubLoc = k.hubId();
@@ -433,9 +481,32 @@
     const tg = b && b.target && b.target.rt_id != null ? st.cycles.find((c) => c.rt_id === b.target.rt_id) : null;
     return (b && Array.isArray(b.stops) && K().stopDays(b.stops, tg)) || _span(st);
   }
-  function _overlaps(st, r, saves) {
+  // 124 (owner 5/12, E2): a load of the board given an own truck joins that truck's trip of the same day's other side
+  // (WN5L.joinTarget reads the base's rule from the board; the base judges, and its answer is what the board says
+  // after the save). That trip is where the load goes, never «another trip» of the truck.
+  // pick: one value of the form replaced by a candidate of a list ({truck} / {driver} / {trailer})
+  function _joinFor(st, pick) {
+    const p = Object.assign({ truck: st.truck, driver: st.driver || null, trailer: st.trailer || null }, pick);
+    if (st.mode !== 'vehicle' || st.who !== 'own' || p.truck == null) return null;
+    try { return WN5L.joinTarget(st.cycles, st.rtId, p); }
+    catch (e) { return null; }
+  }
+  const _joinOf = (st) => _joinFor(st, {});
+  function _joinText(st) {
+    const j = _joinOf(st);
+    if (!j) return '';
+    if (j.many) return 'το φορτηγό έχει δύο δρομολόγια εκείνη την ημέρα — το φορτίο μένει χωριστό δρομολόγιο';
+    const day = typeof PlainRef !== 'undefined' && PlainRef.day ? PlainRef.day(j.day) : j.day;
+    return 'μπαίνει στο δρομολόγιο της ' + day + ' του ' + K().cycLabel(j.one) + ' · ένα δρομολόγιο, μία γραμμή μισθοδοσίας';
+  }
+  // keepJoin: the trip the form expects the load to join still counts as an overlap - for the save only, never the
+  // words: the base may decline the join and says why (an amount on that trip's payroll, board_join_paid; a change since
+  // the read or what the load already carries, board_join_skipped),
+  // and the load then stays its own trip beside it, which the overlap rule judges like any other
+  function _overlaps(st, r, saves, keepJoin) {
     if (st.who !== 'own' || !r || r.missing || !r.body) return null;
-    return K().busyOf({ trucks: [st.truck], trailers: [st.trailer], drivers: [st.driver], days: _busyDays(st, r), self: [st.rtId, r.body.target && r.body.target.rt_id],
+    const j = keepJoin ? null : _joinOf(st);
+    return K().busyOf({ trucks: [st.truck], trailers: [st.trailer], drivers: [st.driver], days: _busyDays(st, r), self: [st.rtId, r.body.target && r.body.target.rt_id, j && j.one ? j.one.rt_id : null],
       cycles: st.cycles, intl: st.intl, week: st.week, accept: !!saves || st.mode !== 'pick' });
   }
   // Sotiris report 8/11 (item 5): an own truck saved with no driver went through without a word. Relaxed rules (owner
@@ -444,6 +515,9 @@
   const NO_DRIVER = 'χωρίς οδηγό · ο οδηγός μπαίνει αργότερα';
   function _noDriver(st) {
     if (st.who !== 'own' || st.truck == null || st.driver) return false;
+    // 124: a load that joins its truck's trip runs with that trip's driver
+    const j = _joinOf(st);
+    if (j && j.one && j.one.driver_id != null) return false;
     if (st.mode !== 'vehicle') return true;
     const c = (st.cycles || []).find((x) => x.rt_id === st.rtId);
     return !(c && c.driver_id != null);
@@ -452,12 +526,14 @@
   // the busy text is kept whole: the Veroia board / compose send accept_busy only when the footer holds it as is
   // (_busySend: shown.includes(text)); after its closing «.» the driver line starts a sentence, never «. ·»
   const _softText = (st, ov) => {
+    const jt = _joinText(st);
+    if (jt) ov = ov ? jt.charAt(0).toUpperCase() + jt.slice(1) + '. ' + ov : jt.charAt(0).toUpperCase() + jt.slice(1);
     const nd = _noDriver(st) ? NO_DRIVER : null;
     if (!ov || !nd) return ov || nd || '';
     return /\.\s*$/.test(ov) ? ov + ' ' + nd.charAt(0).toUpperCase() + nd.slice(1) : ov + ' · ' + nd;
   };
   // the request the save sends: with accept_busy when the form already said the overlap (Π2)
-  const _sendReq = (st, r) => { const o = _overlaps(st, r); return (o && o.accept && WN5Act.withAccept(r, { code: 'truck_busy' })) || r; };
+  const _sendReq = (st, r) => { const o = _overlaps(st, r, false, true); return (o && o.accept && WN5Act.withAccept(r, { code: 'truck_busy' })) || r; };
   // the last rate of a partner on the loaded week (the history of the line needs a Worker read: follow-up)
   function _lastRate(st, id) {
     const c = st.cycles.filter((x) => x.trip_type === 'PARTNER' && x.partner_id === id && x.partner_rate != null)
@@ -596,10 +672,17 @@
     const joinOwn = !!(tg && tg.cyc && st.who === 'own');
     const joinPar = !!(tg && tg.cyc && st.who === 'partner');
     let h = '';
-    // F42: a VS with several deliveries goes whole; «μόνο αυτές οι παλέτες» sends the pressed piece alone
-    if (st.mode === 'legs' && st.group && st.group.order_id != null && st.items.length > 1 && st.focus) {
-      h += '<div class="wn5a-band"><span>' + _e(st.ref + ' · ' + st.items.length + ' παραδόσεις · ' + WN5L.palText(k.sum(st.items.map((x) => x.pallets)), st.items.filter((x) => x.pallets == null).length) + 'π') + '</span>'
-        + '<label class="wn5a-only"><input type="checkbox" data-only' + (st.only ? ' checked' : '') + '><span>μόνο αυτές οι παλέτες</span></label></div>';
+    // F42: a VS with several deliveries goes whole; the box sends the pressed piece alone. Entry test 25/11 (finding 5):
+    // «μόνο αυτές οι παλέτες» read as a quantity — it is one point of the VS, so it says the point, and unticked it names
+    // the points that come along
+    const grp = st.group || st.band;
+    if (st.mode === 'legs' && grp && grp.order_id != null && st.items.length > 1 && st.focus) {
+      const ptOf = (it) => { const n = k.needs(it, false, k.hubId()).find((x) => !x.hub && x.loc != null); return (n ? _place(n.loc) : '—') + ' ' + WN5L.palText(it.pallets, it.pallets == null ? 1 : 0) + 'π'; };
+      const me = st.items.find((x) => x.piece_id === st.focus);
+      const others = st.items.filter((x) => x.piece_id !== st.focus);
+      h += '<div class="wn5a-band"><span>' + _e(st.ref + ' · ' + st.items.length + ' σημεία · ' + WN5L.palText(k.sum(st.items.map((x) => x.pallets)), st.items.filter((x) => x.pallets == null).length) + 'π') + '</span>'
+        + '<label class="wn5a-only"><input type="checkbox" data-only' + (st.only ? ' checked' : '') + '><span>μόνο αυτό το σημείο' + (me ? ' (' + _e(ptOf(me)) + ')' : '') + '</span></label>'
+        + (st.only ? '' : '<span class="wn5a-with" data-with>μαζί και: ' + _e(others.map(ptOf).join(', ')) + '</span>') + '</div>';
     }
     // owner 3/11 (bigger forms, no scroll at a laptop height): the day rows on the left, who executes on the right
     const rows = st.mode !== 'vehicle' ? _rowsHTML(st, pb, tg && tg.cyc, tg && tg.after) : '';
@@ -614,6 +697,8 @@
     const rateAv = rateBad || _sumAv(st);
     const bad2 = pb.fields.rate2, av2 = bad2 || pb.soft.rate2 || '';
     h += '<div class="wn5a-sec"><div class="wi-pop-section-lbl">ΣΥΝΕΡΓΑΤΗΣ</div><div class="wi-pop-row">' + _fieldHTML(st, 'pt', pb)
+      // rule 6b: the company alone on its line (four fields side by side cut its name), plates · driver · fee under it
+      + ((ptxH) => (ptxH ? '</div><div class="wi-pop-row">' + ptxH : ''))(_ptxHTML(st, joinPar ? tg.cyc : null))
       + '<div class="wi-pop-field wn5a-f wn5a-rate' + (rateBad ? ' wn5a-bad' : '') + '" data-f="rate"><span class="wi-pop-lbl">' + rateLbl + '</span>'
       + '<input class="wi-pop-inp" data-rate inputmode="decimal" placeholder="0.00" value="' + _e(rateVal) + '"' + (joinPar ? ' disabled' : '') + ' aria-label="' + rateLbl + '">'
       + '<span class="wn5a-av' + (rateBad ? ' bad' : '') + '">' + _e(rateAv) + '</span></div>'
@@ -624,6 +709,21 @@
     if (st.mode !== 'vehicle') h += _lineHTML(st);
     h += (rows ? '</div>' : '') + '</div>';
     return h;
+  }
+  // rule 6b: «Πινακίδες» and «Οδηγός» of the partner, free text (no list). Joining a partner trip shows that trip's own,
+  // read-only, as its fee (a change of them is the trip's «Ανάθεση»)
+  function _ptxHTML(st, joinCyc) {
+    if (!st.ptx || _multiSeg(joinCyc)) return '';
+    const dis = joinCyc ? ' disabled' : '';
+    // no maxlength: a longer paste would be cut in silence (principle 1); the field turns red «έως N» instead
+    const f = (attr, lbl, ph, max, val, mono) => {
+      const bad = !joinCyc && _chars(_ptxt(val)) > max;
+      return '<div class="wi-pop-field wn5a-f wn5a-ptx' + (bad ? ' wn5a-bad' : '') + '" data-f="' + attr + '"><span class="wi-pop-lbl">' + lbl + '</span>'
+        + '<input type="text" class="wi-pop-inp' + (mono ? ' wn5a-mono' : '') + '" data-' + attr + ' placeholder="' + ph + '" value="' + _e(val) + '" autocomplete="off"' + dis + ' aria-label="' + lbl + ' συνεργάτη">'
+        + '<span class="wn5a-av' + (bad ? ' bad' : '') + '">' + (bad ? 'έως ' + max : '') + '</span></div>';
+    };
+    return f('ppl', 'Πινακίδες', 'Πινακίδα…', PTX_MAX.ppl, joinCyc ? joinCyc.partner_plates || '' : st.pplTxt, true)
+      + f('pdr', 'Οδηγός', 'Όνομα…', PTX_MAX.pdr, joinCyc ? joinCyc.partner_driver || '' : st.pdrTxt, false);
   }
   // the order and its way in the header (Figma: «#2041 · Βέροια Δευ 12/10 → Lambda Pack, Larisa Τρί 13/10 · 12π»)
   function _sub(st) {
@@ -647,18 +747,50 @@
     const nq = q ? k.norm(q) : '';
     const so = Object.assign({}, st, { who: 'own' });
     const days = px === 'pt' ? null : _busyDays(so);   // once per list, not per option
-    return _list(FIELDS[px].kind).filter((x) => x.active && (!nq || k.norm(x.label).includes(nq))).slice(0, 60).map((x) => {
+    // entry test 25/11 (finding 4): «Ρηγ» listed a driver whose first name holds it above the one whose surname starts
+    // with it, and Enter took the first. A label that starts with the query (the surname, the plate) comes first, then
+    // one with a word that starts with it, then the rest that hold it; the catalogue's order inside each.
+    const ranked = _ranked(_list(FIELDS[px].kind).filter((x) => x.active && (!nq || k.norm(x.label).includes(nq))), nq, k.norm);
+    return ranked.slice(0, 60).map((x) => {
       const a = px === 'pt' ? null : avail(so, px, x.id, days);
       const sub = px === 'pt' ? _lastRate(st, x.id) : (a ? a.txt : '');
       return { id: x.id, label: x.label, sub, cls: a ? a.cls : '', warn: _warn(px, x.id) };
     });
   }
-  function _listHTML(opts, px, hi) {
+  // finding 4 (25/11): starts-with first, then a word that starts with it, then the rest; the given order inside each.
+  // Pure (norm is the board's fhSearchNorm): pinned by tests/wn5-entry-fixes.test.js
+  function _ranked(items, nq, norm) {
+    if (!nq) return items;
+    // the words are cut from the label as written: the board's norm drops spaces and dashes
+    const rank = (lbl) => (norm(lbl).startsWith(nq) ? 0 : String(lbl || '').split(/[\s,.\-·/]+/).some((w) => w && norm(w).startsWith(nq)) ? 1 : 2);
+    return items.map((x, i) => [rank(x.label), i, x]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((r) => r[2]);
+  }
+  // owner 25/11 (usability test): a driver not yet in the catalogue blocked the assignment, or the truck went out
+  // «χωρίς οδηγό». The driver list offers to create it, by the name typed, when no driver of the catalogue (active or
+  // not: an inactive one is re-activated on the Drivers page, never duplicated here) carries that name. The type is
+  // required on the Drivers page too (it decides the pay), so the row asks it: two buttons, no default guessed.
+  // Code review xhigh: a one-word query while drivers still match is a search, not a name («Pap» → Papadopoulos), so
+  // the row waits for a second word or for an empty list; an inactive driver of that name is said, never hidden
+  // (the dispatcher cannot re-activate: no PATCH).
+  function _newDriverHTML(px, q, nOpts) {
+    if (px !== 'dr' || typeof createDriverQuick !== 'function' || typeof canCreateEntity !== 'function' || !canCreateEntity('drivers')) return '';
+    const name = String(q || '').trim().replace(/\s+/g, ' ');
+    if (name.length < 2) return '';
+    const k = K(), nq = k.norm(name);
+    const same = _list('driver').find((x) => k.norm(x.label) === nq);
+    if (same) return same.active ? '' : '<div class="wn5a-none">Ο οδηγός «' + _e(same.label) + '» είναι ανενεργός — ζήτα να ενεργοποιηθεί στους Οδηγούς</div>';
+    if (_created.has(nq)) return '<div class="wn5a-none">Ο οδηγός «' + _e(name) + '» γράφτηκε — ανανέωσε τη σελίδα για να τον διαλέξεις</div>';
+    if (nOpts && !name.includes(' ')) return '';
+    return '<div class="wn5a-new"><span>+ Νέος οδηγός «' + _e(name) + '»</span>'
+      + '<button type="button" data-newdr="Internal">Εσωτερικός</button><button type="button" data-newdr="External">Εξωτερικός</button></div>';
+  }
+  function _listHTML(opts, px, hi, q) {
+    const add = _newDriverHTML(px, q, opts.length);
     return opts.map((o, i) => '<div class="wn5a-o' + (i === hi ? ' hi' : '') + (o.cls === 'busy' ? ' wi-sdo--busy' : '') + '" data-pick="' + o.id + '" data-px="' + px + '">'
       + '<span class="' + (FIELDS[px].mono ? 'wn5a-mono' : '') + '">' + _e(o.label) + '</span>'
       + (o.sub ? '<div class="wi-sdo-sub wn5a-osub ' + o.cls + '">' + _e(o.sub) + '</div>' : '')
       + (o.warn.length ? '<div class="wi-sdo-sub wi-sdo-warn">' + _e(o.warn.join(' · ')) + '</div>' : '') + '</div>').join('')
-      + (opts.length ? '' : '<div class="wn5a-none">—</div>');
+      + (opts.length || add ? '' : '<div class="wn5a-none">—</div>') + add;
   }
 
   // ═══ one open form ═══
@@ -685,9 +817,9 @@
       if (st.who === 'partner' && st.split) {
         if (st.partner !== c.partner_id) return true;
         const s = _split(st);
-        return s.ok && 'partner_rate' in s.keys && (s.keys.partner_rate !== (c.partner_rate == null ? null : Number(c.partner_rate)) || s.keys.partner_rate_anodos !== st.an0);
+        return s.ok && (_ptxChanged(st, c) || ('partner_rate' in s.keys && (s.keys.partner_rate !== (c.partner_rate == null ? null : Number(c.partner_rate)) || s.keys.partner_rate_anodos !== st.an0)));
       }
-      if (st.who === 'partner') return st.partner !== c.partner_id || (k.rate(st.rateTxt).v !== (c.partner_rate == null ? null : Number(c.partner_rate)));
+      if (st.who === 'partner') return st.partner !== c.partner_id || _ptxChanged(st, c) || (k.rate(st.rateTxt).v !== (c.partner_rate == null ? null : Number(c.partner_rate)));
       return false;
     };
     d.refresh = () => {
@@ -711,7 +843,7 @@
     const draw = (focus) => {
       _dropList();
       drawing = true;
-      const f = focus && focus.getAttribute && d.body.contains(focus) ? ['data-in', 'data-hm', 'data-rate', 'data-rate2', 'data-row'].map((a) => [a, focus.getAttribute(a)]).filter((x) => x[1] !== null) : null;
+      const f = focus && focus.getAttribute && d.body.contains(focus) ? ['data-in', 'data-hm', 'data-rate', 'data-rate2', 'data-ppl', 'data-pdr', 'data-row'].map((a) => [a, focus.getAttribute(a)]).filter((x) => x[1] !== null) : null;
       try { d.body.innerHTML = bodyHTML(st); } finally { drawing = false; }
       d.refresh();
       if (f && f.length) {
@@ -751,20 +883,53 @@
       }
       fromJoin = false;
     };
+    // Entry test 25/11 (finding 3): no field had the focus when the form opened (typed keys were lost) and a pick
+    // redrew the form with the focus nowhere, so every field took a mouse click. The focus goes to the first empty
+    // field after `from` in the order truck → trailer → driver → partner → plates → driver → fee (rule 6b), skipping
+    // the side that does not execute; when nothing is left, to the save. Focusing a field opens its list, as a click does.
+    const ORDER = ['tk', 'tl', 'dr', 'pt', 'ppl', 'pdr', 'rate'];
+    const SEL = { rate: '[data-rate]', ppl: '[data-ppl]', pdr: '[data-pdr]' };
+    let quiet = false;
+    const _focusNext = (from) => {
+      if (d.closed) return;
+      const own = ['tk', 'tl', 'dr'];
+      for (const px of ORDER.slice(from ? ORDER.indexOf(from) + 1 : 0)) {
+        if (st.who === 'own' && !own.includes(px)) continue;
+        if (st.who === 'partner' && own.includes(px)) continue;
+        const el = d.body.querySelector(SEL[px] || '[data-in="' + px + '"]');
+        if (!el || el.disabled || el.value.trim()) continue;
+        // focused quietly: its list opens at the first key (or a click), never by itself — an open list over the
+        // fields below took the next click as a pick (rig partner / accept_busy)
+        quiet = true;
+        try { el.focus(); } finally { quiet = false; }
+        return;
+      }
+      const b = d.dlg.querySelector('[data-act="save"]');
+      if (b && !b.disabled) b.focus();
+    };
     // a pick from the list (or an exact name typed); own and partner exclude each other, as one executes
+    // a driver or partner picked while a driver create waits wins over the create's own pick (code review xhigh);
+    // a truck or trailer pick does not touch the driver, so it does not count
+    let picks = 0;
     const choose = (px, id, next) => {
+      if (px === 'dr' || px === 'pt') picks++;
       const f = FIELDS[px];
+      const prev = st[f.key];
       st[f.key] = id;
       st.typed[px] = '';
       st.sugg[px] = false;
       if (px === 'tl' || px === 'dr') fromJoin = false;   // the user's own pick from here on
+      // rule 6b: another company's plates and driver are not this one's
+      // (the trip's own company picked again after its field was emptied keeps them: code review 25/11)
+      if (px === 'pt' && id !== prev && !(st.cur && st.cur.partner_id === id)) st.pplTxt = st.pdrTxt = '';
       if (px === 'pt') { st.who = 'partner'; st.truck = st.trailer = st.driver = null; st.typed.tk = st.typed.tl = st.typed.dr = ''; st.opt = null; st.sugg = {}; }
       else {
-        if (st.who !== 'own') { st.partner = null; st.typed.pt = ''; if (st.mode !== 'vehicle') st.rateTxt = ''; }
+        if (st.who !== 'own') { st.partner = null; st.typed.pt = ''; st.pplTxt = st.pdrTxt = ''; if (st.mode !== 'vehicle') st.rateTxt = ''; }
         st.who = 'own';
         if (px === 'tk') { st.opt = null; _vehicleOf(st); }
       }
       draw(next);
+      if (!next) _focusNext(px);   // a pick by Enter or by the mouse: on to the next empty field
     };
     const openList = (inp) => {
       const px = inp.dataset.in;
@@ -775,17 +940,21 @@
         el.className = 'wn5a-list';
         el.setAttribute('role', 'listbox');
         document.body.appendChild(el);
-        list = { px, el, opts: [], hi: 0 };
+        list = { px, el, opts: [], hi: 0, q: '' };
         el.addEventListener('mousedown', (ev) => {
           const o = ev.target.closest('[data-pick]');
+          const nd = ev.target.closest('[data-newdr]');
           ev.preventDefault();
+          if (nd) { _createDriver(list.q, nd.dataset.newdr); return; }
           if (o) choose(px, Number(o.dataset.pick), null);
         });
       }
       const q = st[FIELDS[px].key] != null && inp.value === _label(px, st[FIELDS[px].key]) ? '' : inp.value;
+      list.q = q;
       list.opts = _options(st, px, q);
       list.hi = Math.min(list.hi, Math.max(0, list.opts.length - 1));
-      list.el.innerHTML = _listHTML(list.opts, px, list.hi);
+      // a create in flight keeps its waiting line: no second create row under the user's typing (code review xhigh)
+      list.el.innerHTML = creating && px === 'dr' ? _waitHTML(creating) : _listHTML(list.opts, px, list.hi, q);
       const r = inp.getBoundingClientRect();
       list.el.style.display = 'block';
       list.el.style.left = r.left + 'px';
@@ -795,7 +964,50 @@
       const lh = list.el.offsetHeight;
       if (r.bottom + 2 + lh > window.innerHeight - 8 && r.top - 2 - lh > 8) list.el.style.top = (r.top - 2 - lh) + 'px';
     };
-    d.dlg.addEventListener('focusin', (ev) => { const t = ev.target; if (t.matches && t.matches('[data-in]')) openList(t); });
+    // the driver is written by core/entity.js (createDriverQuick: DRIVERS POST, Full Name + Type, and PlanIds.stale),
+    // then the catalogue is read again and the new row is found by the legacy id the POST answered — never by its
+    // name. A refusal (403 before the Worker allows it) is already said by _atRetry; the strip says what did not
+    // happen, so no assignment goes on as if the driver existed.
+    let creating = '';   // the name being created, '' when none
+    const _waitHTML = (name) => '<div class="wn5a-none">Δημιουργία οδηγού «' + _e(name) + '»…</div>';
+    async function _createDriver(q, type) {
+      const name = String(q || '').trim().replace(/\s+/g, ' ');
+      if (creating || name.length < 2 || !_live()) return;
+      creating = name;
+      if (list) list.el.innerHTML = _waitHTML(name);
+      const seq = picks;
+      // the form closed during the wait: the board's host says it, never a detached dialog
+      const say = (code, text) => WN5Act.strip(d.dlg.isConnected ? d.msg : K().boardHost(), K().clientErr(code, text));
+      try {
+        let rec;
+        try {
+          rec = await createDriverQuick(name, type);
+        } catch (e) {
+          _dropList();
+          if (e && e._sessionGone) return;   // the session flow (core/api.js) already took the page
+          say('driver_create', 'Ο οδηγός «' + name + '» δεν προστέθηκε: ' + (e && e.message ? e.message : 'άγνωστο σφάλμα'));
+          return;
+        }
+        // written from here on: a failure below is never «δεν προστέθηκε». A failed catalogue re-read is kept for a
+        // minute (PlanIds _staleAfter), so the words ask for a page refresh, not a reopened form.
+        _created.add(K().norm(name));
+        const ids = await PlanIds.load();
+        _lists = {};
+        const hit = _list('driver').find((x) => x.legacy_id === rec.id);
+        if (!hit) {
+          _dropList();
+          say('driver_listed', 'Ο οδηγός «' + name + '» γράφτηκε, αλλά ' + (ids && ids.err ? 'οι κατάλογοι δεν ξαναδιαβάστηκαν' : 'δεν φάνηκε ακόμη στη λίστα') + ' — ανανέωσε τη σελίδα για να τον διαλέξεις');
+          return;
+        }
+        _created.delete(K().norm(name));
+        if (d.dlg.isConnected && picks === seq) choose('dr', hit.id, null);
+      } finally {
+        creating = '';
+      }
+    }
+    d.dlg.addEventListener('focusin', (ev) => { const t = ev.target; if (!quiet && t.matches && t.matches('[data-in]')) openList(t); });
+    // a field focused quietly (_focusNext) opens its list on a click too
+    d.dlg.addEventListener('mousedown', (ev) => { const t = ev.target; if (t.matches && t.matches('[data-in]') && document.activeElement === t && (!list || list.px !== t.dataset.in)) openList(t); });
     d.dlg.addEventListener('focusout', (ev) => {
       const t = ev.target;
       if (drawing || !t.matches || !t.matches('[data-in]')) return;
@@ -816,6 +1028,16 @@
     d.dlg.addEventListener('input', (ev) => {
       const t = ev.target;
       if (t.matches('[data-in]')) { list && (list.hi = 0); openList(t); return; }
+      // rule 6b: free text, no list and no redraw (the caret stays); the save button follows
+      if (t.matches('[data-ppl]') || t.matches('[data-pdr]')) {
+        const key = t.matches('[data-ppl]') ? 'ppl' : 'pdr';
+        if (key === 'ppl') st.pplTxt = t.value; else st.pdrTxt = t.value;
+        const msg = problems(st).fields[key] || '';
+        const f = t.closest('.wn5a-f'), av = f && f.querySelector('.wn5a-av');
+        if (f) f.classList.toggle('wn5a-bad', !!msg);
+        if (av) { av.textContent = msg; av.classList.toggle('bad', !!msg); }
+        d.refresh(); return;
+      }
       if (t.matches('[data-rate]') || t.matches('[data-rate2]')) {
         if (t.matches('[data-rate]')) st.rateTxt = t.value; else st.rate2Txt = t.value;
         // both fields: «γράψε ποσό» of the ΚΑΘΟΔΟΥ follows what is typed in the ΑΝΟΔΟΥ (rule 6), no redraw (the caret stays)
@@ -840,13 +1062,16 @@
     });
     d.dlg.addEventListener('keydown', (ev) => {
       const t = ev.target;
-      if (!t.matches || !t.matches('[data-in]') || !list) return;
+      if (!t.matches || !t.matches('[data-in]')) return;
+      if (!list && ev.key === 'ArrowDown') { ev.preventDefault(); openList(t); return; }
+      if (!list) return;
       if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
         ev.preventDefault();
         list.hi = Math.max(0, Math.min(list.opts.length - 1, list.hi + (ev.key === 'ArrowDown' ? 1 : -1)));
-        list.el.innerHTML = _listHTML(list.opts, list.px, list.hi);
+        list.el.innerHTML = creating && list.px === 'dr' ? _waitHTML(creating) : _listHTML(list.opts, list.px, list.hi, list.q);
       } else if (ev.key === 'Enter') {
         ev.preventDefault();
+        if (creating && list.px === 'dr') return;   // the list shows only «Δημιουργία…»: nothing to pick
         const o = list.opts[list.hi];
         if (o) choose(list.px, o.id, null);
       }
@@ -871,13 +1096,15 @@
     d.dlg.addEventListener('scroll', () => _dropList(), true);
     draw();
     k.gate(d);
+    _focusNext(null);
     d.st = st;
     return d;
   }
 
   // the choice of the pick mode: who executes, the windows typed, the cycle shown (the caller re-reads it at the save)
   function choiceOf(st) {
-    return K().copy({ who: st.who, truck: st.truck, trailer: st.trailer, driver: st.driver, partner: st.partner, rateTxt: st.rateTxt, win: st.win, opt: st.opt, sugg: st.sugg });
+    return K().copy({ who: st.who, truck: st.truck, trailer: st.trailer, driver: st.driver, partner: st.partner, rateTxt: st.rateTxt,
+      pplTxt: st.pplTxt, pdrTxt: st.pdrTxt, win: st.win, opt: st.opt, sugg: st.sugg });
   }
 
   // ═══ public ═══
@@ -915,5 +1142,5 @@
       sub: st.who === 'own' ? [_label('tl', st.trailer), _label('dr', st.driver)].filter(Boolean).join(' · ') : '' };
   }
 
-  window.WN5Assign = Object.freeze({ open, pick, forChoice, _build: build, _req: req, _problems: problems, _line: line, _avail: avail, _peak });
+  window.WN5Assign = Object.freeze({ open, pick, forChoice, _build: build, _req: req, _problems: problems, _line: line, _avail: avail, _peak, _ranked });
 })();

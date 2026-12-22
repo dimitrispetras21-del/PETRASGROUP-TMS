@@ -163,6 +163,7 @@ function defaultPlan(e, S) {
   return planErr(409, 'WRITES_CLOSED', 'writes_closed');   // as deployed until day L
 }
 // opts: role · flag ('on') · board · lookups · plan {'<M> <exact path>': async (entry, S) => [status, body]} · viewport · clipboard
+// · facade {'<M> <facade table id>': async (entry, S) => [status, body]} (a facade write judged by its body)
 // · sidebar ('open': the app's default 228px sidebar; else collapsed)
 async function openApp(browser, origin, opts = {}) {
   const ctx = await browser.newContext({ baseURL: origin + '/', viewport: opts.viewport || { width: 1920, height: 1080 },
@@ -189,6 +190,8 @@ async function openApp(browser, origin, opts = {}) {
     // before 110; the key is judged by its own scenario (wn5-assign-rig rt_expect, which sets FEATURES.WN_EXPECT
     // itself). opts.expect = true serves the repo's value.
     if (!opts.expect) body = body.replace(/WN_EXPECT:\s*(?:true|false|'pilot')/, 'WN_EXPECT: false');
+    // opts.config(body): a scenario's own switches (the load board's WN_LOADS / WN_LOADS_FROM, wave 4)
+    if (typeof opts.config === 'function') body = opts.config(body);
     await route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body });
   });
   const cors = { 'access-control-allow-origin': '*' };
@@ -215,10 +218,30 @@ async function openApp(browser, origin, opts = {}) {
       if (status >= 400) PLANNED.set(req.url(), [...new Set((PLANNED.get(req.url()) || []).concat(status))]);
       return route.fulfill({ status, contentType: 'application/json', headers: cors, body: JSON.stringify(ans) });
     }
-    S.facade.push({ m, path: u.pathname });
+    // POST /changes (core/fresh-on-return.js): the Worker's «nothing new» answer, counted in S.changes, kept out of
+    // S.facade. The facade's {ok:true} has no `latest`: the app logs «changes: answer 200», a console error every run.
+    if (m === 'POST' && u.pathname === '/changes') {
+      S.changes = (S.changes || 0) + 1;
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ latest: 0, tables: {}, n: 0, more: false }) });
+    }
     const tid = (u.pathname.match(/\/v0\/[^/]+\/([A-Za-z0-9]+)/) || [])[1];
+    // opts.facade {'<M> <facade table id>': async (entry, S) => [status, body]}: a scenario that judges a facade write
+    // (owner 25/11: «+ Νέος οδηγός» in «Ανάθεση» POSTs DRIVERS) keeps its raw body in S.facade, the table of that write
+    const fhook = (opts.facade || {})[`${m} ${tid}`];
+    if (fhook) {
+      const raw = req.postData();
+      let body = null;
+      try { body = raw ? JSON.parse(raw) : null; } catch (_) { body = '<<not json>>'; }
+      const fe = { m, path: u.pathname, tid, raw, body };
+      S.facade.push(fe);
+      const [status, fans] = await fhook(fe, S);
+      fe.status = status;
+      if (status >= 400) PLANNED.set(req.url(), [...new Set((PLANNED.get(req.url()) || []).concat(status))]);
+      return route.fulfill({ status, contentType: 'application/json', headers: cors, body: JSON.stringify(fans) });
+    }
+    S.facade.push({ m, path: u.pathname });
     let ans = m === 'GET' ? { records: [] } : { ok: true };
-    if (m === 'GET' && tid === 'tblxu8DRfTQOFRCzS') ans = { records: FACADE_LOCS };
+    if (m === 'GET' && tid === 'tblxu8DRfTQOFRCzS') ans = { records: opts.facadeLocs || FACADE_LOCS };   // facadeLocs: with Latitude / Longitude (local pickups)
     if (m === 'GET' && tid === 'tblFWKAQVUzAM8mCE') ans = { records: FACADE_CLIENTS };
     return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(ans) });
   });

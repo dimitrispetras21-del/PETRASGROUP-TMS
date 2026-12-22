@@ -128,7 +128,8 @@ const WRITERS = [
   { file: 'modules/weekly_intl.js', what: '_wiDateWrite — the v1 chip and the v4 date panel (label = field)',
     write: /atSafePatch\(TABLES\.ORDERS,orderId,\{\[field\]:val\},opt\)/g, n: 1, fn: '_wiDateWrite', sync: /syncOrderDownstream\(orderId,/ },
   { file: 'modules/daily_ops.js', what: '«Σε μεταφορά» stamps the Veroia day of a VS export',
-    write: /patch\['VS CD Date'\]=_opsTgt\(\)/g, n: 1, fn: '_opsStatFinal', sync: /syncOrderDownstream\(id,\{ source:'intl', changedFields:\['VS CD Date'\]/ },
+    // T227: a finish from already-stamped points passes their day (`day`); otherwise the viewed day, as before.
+    write: /patch\['VS CD Date'\]=day\|\|_opsTgt\(\)/g, n: 1, fn: '_opsStatFinal', sync: /syncOrderDownstream\(id,\{ source:'intl', changedFields:\['VS CD Date'\]/ },
 ];
 test('every listed writer of the Veroia day still writes it, and runs the sync after', () => {
   for (const w of WRITERS) {

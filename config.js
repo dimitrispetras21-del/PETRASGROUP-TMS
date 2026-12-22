@@ -94,6 +94,9 @@ const TABLES = {
   // Airtable id. The Worker reads it from stock_v_lots (remaining, complete…)
   // and writes only «Order» and «Closed Note» — no money label exists on it.
   STOCK_LOTS: 'tblStockLots',
+  // Driver availability (migration 120, owner 4/12/2026): the driver queue's manual value per driver and week
+  // (a day OR a short text). Born in Postgres, so a facade route name, not an Airtable id.
+  DRIVER_AVAIL: 'tblDriverAvail',
 };
 
 // ── Claude model IDs ───────────────────────────────────────────────────
@@ -282,6 +285,10 @@ const F = {
   STOP_TIME_FROM:       'Time From',
   STOP_TIME_TO:         'Time To',
   STOP_VIA_HUB:         'Via Hub',
+  // 113 (owner 15/11, «ανά σημείο»): the point's place inside its groupage, counted among the load's loading points
+  // and among its delivery points; empty = the old rule (Group ID order list, then Stop Number). Written only by the
+  // one form's groupage. Deploy order: 113 → Worker → screens.
+  STOP_LOAD_SEQ:        'Load Seq',
 
   // ── PARTNER_ASSIGN ───────────────────────────────────────────────
   PA_PARTNER:       'Partner',
@@ -334,11 +341,12 @@ const USERS = [
   { username: 'eirini',     role: 'accountant', name: 'Eirini Papazoi' },
   { username: 'alexia',     role: 'accountant', name: 'Alexia' },
   { username: 'kelesmitos', role: 'dispatcher', name: 'Dimitris Kelesmitos' },
+  { username: 'petros',     role: 'dispatcher', name: 'Petros' },
   // Valuedriven account for reproducing issues on production (approved 12/10/2026).
-  // owner since 16/10 (Nick, to test every page incl. the owner-only ones): the
-  // delete argument of 12/10 no longer separates the roles, management and the
-  // dispatchers delete orders too (owner 22/9, 28/9). The backend `users` row is
-  // set to owner in the same release, or the tamper guard logs nick out.
+  // owner since 16/10 (Nick, to test every page incl. the owner-only ones). Since
+  // 4/12/2026 only owner, dispatcher and accountant delete an order (T162,
+  // ORDER_DELETE_ROLES in the Worker). The backend `users` row is set to owner in the same release,
+  // or the tamper guard logs nick out.
   { username: 'nick',       role: 'owner',      name: 'Nick Melistas' },
   // Demo accounts, one per role, mirroring index.html + the backend seed
   // (ops/seed-demo-users.sh). The tamper guard needs the username+role pair.
@@ -407,14 +415,23 @@ const PERMS = {
 // + config.js ?v= and SW_VERSION; 'off' overrides every opt-in.
 // WN_ROAD (owner 2/11, «Αλλαγή στον δρόμο», modules/wn5_road.js): the Worker b329ff91 (POST /plan/transfer) and the
 // SQL 098 / 099 are live since 2/11. false = the ✈ and right-click menus as before (✈ «Αλλαγή οχήματος…»).
-// WN_COMPOSE («Σύνθεση φορτίων», modules/wn5_compose.js): false = the Veroia board as before (a browser with
-// localStorage tms_wn5_compose = '1' still opts in). Both: 'pilot' (owner 3/11) = only the users of WN_V5_USERS,
-// for one real test each before everyone; then true. Read through featureOn(), one rule for both.
+// 'pilot' (owner 3/11) = only the users of WN_V5_USERS, for one real test before everyone; then true. Read through
+// featureOn(). («Σύνθεση φορτίων», WN_COMPOSE, was removed with the Veroia board on 8/12/2026: modules/wn5_loads.js.)
 // WN_EXPECT (110, Sotiris report 8/11 item 7): a change of a trip (vehicle, rate, day) sends expect_change, the newest
 // change by a person the board showed; another person's change since then is refused (rt_changed), never overwritten
 // in silence. 110 EXECUTED 8/11 by the owner (verify md5_ok / worker_exec / takes_key): on. Back to false BEFORE a
 // 110 rollback (a base without 110 refuses the key, bad_input).
-const FEATURES = { ORDER_SPLIT: true, GROUP_TILES: true, STOCK_LOTS: true, WI_V2: 'on', WI_PRESENCE: false, WN_V5: 'on', WN_ROAD: 'pilot', WN_COMPOSE: 'pilot', WN_EXPECT: true };
+// WN_LOADS (BUILD-PROPOSAL wave 1, docs/national-v5/load-board-2026-11-29): the national load board, a sheet over the
+// Weekly National v5. false until wave 2 connects it to the base; true / 'pilot' only on the owner's word. Wave 5:
+// true for every user (owner 8/12, «Για όλους», not a pilot first). Rollback = false here (+ ?v= / SW_VERSION): the
+// base and the Worker keep every load, the Weekly simply stops showing the board's door.
+// WN_LOADS_FROM (owner 5/12, E9 «από την ημέρα που ανοίγει»): the first day the board offers what waits, set ONCE, on
+// the day the switch opens (YYYY-MM-DD). Empty = the board does not read and says so: a guessed day would hide or show
+// a week of waiting pallets in silence (principle 1). Set 8/12/2026, the day the owner opened it (wave 5).
+// INTL_GROUP_FORM (owner 15/11): the one international form for a single load and a groupage, with the side panel of
+// loading / delivery order (modules/orders_intl_group.js). false = the form of 8/11 alone, as before (rollback).
+const WN_LOADS_FROM = '2026-12-08';
+const FEATURES = { INTL_GROUP_FORM: true, ORDER_SPLIT: true, GROUP_TILES: true, STOCK_LOTS: true, WI_V2: 'on', WI_PRESENCE: false, WN_V5: 'on', WN_ROAD: 'pilot', WN_EXPECT: true, WN_LOADS: true };
 // Pilot usernames for FEATURES.WI_V2 === 'pilot' (PLAN §2.1). Empty = nobody.
 const WI_V2_USERS = [];
 // Pilot usernames for FEATURES.WN_V5 === 'pilot' (Ε-1): only a name the owner gives. Empty = nobody.

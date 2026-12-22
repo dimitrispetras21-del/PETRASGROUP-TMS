@@ -88,16 +88,15 @@ const WI_INTERNAL_ORIGIN = Object.freeze({
   stockGapLink: '_wiStockGapLink',
   // Assignment and dates
   openPopover: '_wiOpenPopover', openImpPopover: '_wiOpenImpPopover',
-  closePopover: '_wiClosePopover', saveFromPopover: '_wiSaveFromPopover', clear: '_wiClear',
+  closePopover: '_wiClosePopover', saveFromPopover: '_wiSaveFromPopover', clear: '_wiClear', asgDrop: '_wiAsgDrop',
   dateWrite: '_wiDateWrite', pickDate: '_wk3PickDate',
   // Drag and drop
   dropOnRow: '_wiDropOnRow', dropImport: '_wiDropImport', impDragStart: '_wiImpDragStart',
-  impDragEnd: '_wiImpDragEnd', dragImpId: '_wiDragImpId', segDragStart: '_wiSegDragStart',
-  segDragOver: '_wiSegDragOver', segDrop: '_wiSegDrop', segDragEnd: '_wiSegDragEnd',
+  impDragEnd: '_wiImpDragEnd', dragImpId: '_wiDragImpId', segDrop: '_wiSegDrop',
   // Matching and groups
   saveImportMatch: '_wiSaveImportMatch', unmatch: '_wiUnmatch', unmatchRow: '_wiUnmatchRow',
   newImport: '_wiNewImport', impJoin: '_wiImpJoin', cancelGroupMember: '_wiCancelGroupMember',
-  toggleGroup: '_wiToggleGroup', rota: '_wiRota', rotUnlink: '_wiRotUnlink',
+  toggleGroup: '_wiToggleGroup', groupOpen: '_wiGroupOpen', rotUnlink: '_wiRotUnlink',
   // Order form
   edit: '_wk3Edit',
   // Print and export
@@ -207,7 +206,10 @@ const WI_INTERNAL = {
   openImpPopover(e, impId, rowId) {},
   closePopover() {},
   saveFromPopover(rowId) { return resolved(undefined); },
-  clear(rowId) { return resolved(undefined); },
+  clear(rowId, opt) { return resolved(undefined); },
+  /** NEW (owner 8/12): the assignment box dropped on another load's box — exchange, or move when that load has none.
+   *  Order ids, re-resolved with WIV2.rowIdOf. @param {string} srcOrderId @param {string} dstOrderId */
+  asgDrop(srcOrderId, dstOrderId) { return resolved(undefined); },
   /** NEW (§a.5): the inp.onchange body of _wk3PickDate. Same atSafePatch +
    *  invalidateCache + syncOrderDownstream as today; carries _expect only when
    *  v4 is active (via expectOpt).
@@ -229,10 +231,7 @@ const WI_INTERNAL = {
   impDragEnd() {},
   /** @returns {string} the import id carried in dataTransfer, or '' */
   dragImpId(e) { return ''; },
-  segDragStart(e, rowId, orderId) {},
-  segDragOver(e, rowId, orderId) {},
   segDrop(e, rowId, orderId) { return resolved(undefined); },
-  segDragEnd(e) {},
 
   // ── Matching and groups ──
   saveImportMatch(rowId, impId) { return resolved(undefined); },
@@ -242,7 +241,7 @@ const WI_INTERNAL = {
   impJoin(loadOid, expOid, xOid, palOk) { return resolved(undefined); },
   cancelGroupMember(rowId, orderId, isImportSide, ask) { return resolved(undefined); },
   toggleGroup(rowId) {},
-  rota(rowId) {},
+  groupOpen(rowId) {},
   rotUnlink(e, legOid, skipConfirm) { return resolved(undefined); },
 
   // ── Order form ──

@@ -704,9 +704,15 @@ const OrdersWeekView = (() => {
     if (tid || did) {
       const t = tid ? getRefTrucks().find(x => x.id === tid) : null;
       const d = did ? getRefDrivers().find(x => x.id === did) : null;
-      const plate = (t && t.fields['License Plate']) || '—';
+      // «truck · trailer», driver under it: the one way the app writes an own-fleet assignment (Nick 16/10, Q73,
+      // OrdersCommon.assignOf). The owner 27/11: «Καλό είναι να φαίνεται και ο θάλαμος». The group key stays the
+      // truck, so a trailer swap does not split a truck's rows.
+      const rid = first(f['Trailer']);
+      const tr = rid ? getRefTrailers().find(x => x.id === rid) : null;
+      const truck = (t && t.fields['License Plate']) || '—';
+      const plate = [truck, tr && tr.fields['License Plate']].filter(Boolean).join(' · ');
       const who = String((d && d.fields['Full Name']) || '').trim();
-      return { key: 't:' + plate, kind: 'own', plate, who, text: [plate, who].filter(Boolean).join(' · ') };
+      return { key: 't:' + truck, kind: 'own', plate, who, text: [plate, who].filter(Boolean).join(' · ') };
     }
     const st = f['Status'];
     // A delivered/invoiced order with no vehicle written is history, not work.
@@ -725,8 +731,9 @@ const OrdersWeekView = (() => {
       const name = (c.partner || 'συνεργάτης') + more;
       return { key: 'p:' + name, kind: 'partner', plate: '', who: name, text: name };
     }
-    const plate = c.truck || '—', who = String(c.driver || '').trim() + more;
-    return { key: 't:' + plate, kind: 'own', plate, who, text: [plate, who].filter(Boolean).join(' · ') };
+    const truck = c.truck || '—', who = String(c.driver || '').trim() + more;
+    const plate = [truck, c.trailer].filter(Boolean).join(' · ');   // as vehicleOf (owner 27/11: the trailer too)
+    return { key: 't:' + truck, kind: 'own', plate, who, text: [plate, who].filter(Boolean).join(' · ') };
   }
 
   // Ends of an order as the frame draws them: first loading and first delivery,
@@ -885,7 +892,7 @@ const OrdersWeekView = (() => {
   // Status: vehicleOf reads it (a delivered load without a vehicle is «—»,
   // not «Προς ανάθεση»).
   const NL_FIELDS = ['Source National Order', 'Source Order', 'Source Type', 'Matched Load', 'Direction',
-    'Truck', 'Driver', 'Partner', 'Partner Truck Plates', 'Status'];
+    'Truck', 'Trailer', 'Driver', 'Partner', 'Partner Truck Plates', 'Status'];
   async function _natLoads(weekNatl) {
     const isRec = id => typeof id === 'string' && /^rec[A-Za-z0-9]{1,32}$/.test(id);
     try {
@@ -920,7 +927,7 @@ const OrdersWeekView = (() => {
     OC().ensureStyles();
     if (!S.week) S.week = defaultWeek();
     ctx.setSub(weekTitle(S.week));
-    ctx.setActions(`<button type="button" class="btn btn-ghost btn-sm" data-owv="print">Εκτύπωση</button><button type="button" class="btn btn-ghost btn-sm" data-owv="csv">CSV</button>`);
+    ctx.setActions(`<button type="button" class="btn btn-ghost btn-sm" data-owv="csv">CSV</button><button type="button" class="btn btn-ghost btn-sm" data-owv="print">${icon('printer', 14)} Εκτύπωση</button>`);
     // Nationals have no RT: the grouping toggle means nothing on their own.
     if (ctx.scope !== 'natl') _paintModeToggle(ctx);
     const actions = document.getElementById('ohActions');
@@ -1907,7 +1914,7 @@ const OrdersWeekView = (() => {
     if (!p || !p.closest('.owv-cards') || typeof RouteDiagramAdapters === 'undefined') return null;
     return _natLegOf(d, rec);
   }
-  const RT_STOP_FIELDS = () => [F.STOP_PARENT_ORDER, F.STOP_NUMBER, F.STOP_TYPE, F.STOP_LOCATION, F.STOP_DATETIME, F.STOP_PALLETS, 'Completed At'];
+  const RT_STOP_FIELDS = () => [F.STOP_PARENT_ORDER, F.STOP_NUMBER, F.STOP_TYPE, F.STOP_LOCATION, F.STOP_DATETIME, F.STOP_PALLETS, 'Completed At', F.STOP_LOAD_SEQ];
   // The orders the RT's truck carries, in RT order (/costs/rt legs[].seq): a split leg as itself (its own stops),
   // never a cancelled order; one record once.
   function _rtRecs(r) {
@@ -1950,8 +1957,10 @@ const OrdersWeekView = (() => {
     let html;
     try {
       const A = RouteDiagramAdapters;
-      const items = recs.map(x => { const nl = x.fields['Veroia Switch'] ? _natLegOf(S.data, x) : { leg: null, note: null };
-        return { rec: x, stops: st.by.get(x.id) || [], ctx: { natLeg: nl.leg, natLegNote: nl.note } }; });
+      // a groupage's orders in the order of their load (113 «Load Seq», 16/11), as the driver sheet prints them;
+      // without usable places the RT's own order stays (LoadGroup.orderByLoad)
+      const items = LoadGroup.orderByLoad(recs.map(x => { const nl = x.fields['Veroia Switch'] ? _natLegOf(S.data, x) : { leg: null, note: null };
+        return { rec: x, stops: st.by.get(x.id) || [], ctx: { natLeg: nl.leg, natLegNote: nl.note } }; }));
       html = RouteDiagram.render(A.facadeRt(items, { today: A.athensDay(new Date().toISOString()), locMeta: id => OC()._locMeta(id) }));
     } catch (e) { console.error('orders week: RT route diagram', e); html = _rtMsg('Η διαδρομή του δρομολογίου δεν σχεδιάστηκε.', true); }
     return html + (unread ? _rtMsg(`${unread === 1 ? '1 παραγγελία' : unread + ' παραγγελίες'} του δρομολογίου εκτός ανάγνωσης: δεν σχεδιάζ${unread === 1 ? 'εται' : 'ονται'}.`, true) : '');

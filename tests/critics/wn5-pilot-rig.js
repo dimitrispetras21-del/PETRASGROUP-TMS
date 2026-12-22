@@ -83,6 +83,9 @@ async function one(browser, origin, c) {
     const req = route.request(); const u = new URL(req.url()); const m = req.method();
     if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: Object.assign({ 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, cors) });
     let ans = m === 'GET' ? { records: [] } : { ok: true };
+    // POST /changes (core/fresh-on-return.js): the Worker's «nothing new» answer. A catch-all answer has no `latest`:
+    // the app logs «changes: answer 200» and the console check fails (as in tests/critics/wn5-rig-kit.js).
+    if (m === 'POST' && u.pathname === '/changes') return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ latest: 0, tables: {}, n: 0, more: false }) });
     if (u.pathname.startsWith('/plan/')) {
       S.plan.push(m + ' ' + u.pathname);
       if (u.pathname === '/plan/board') ans = board;

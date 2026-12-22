@@ -55,7 +55,10 @@ function world(row) {
     renderWeeklyIntl: async () => {}, _wiPopoverOutside() {},
   };
   vm.createContext(ctx);
-  vm.runInContext(NAMES.map(n => fnIn(n, n === '_wiPopPicks' || n === '_wiSaveFromPopoverRun')).join('\n')
+  // the partner fee helpers the save calls since 22/12 (#425), verbatim too
+  const line = re => (WI.match(re) || [''])[0];
+  vm.runInContext(line(/const WI_FEE_GONE=[^\n]*\n/) + line(/function _wiHadFee\(recs\)\{[^\n]*\n/) + line(/function _wiRecOf\(id\)\{[^\n]*\n/) + fnIn('_wiRateMemberId', true)
+    + NAMES.map(n => fnIn(n, n === '_wiPopPicks' || n === '_wiSaveFromPopoverRun')).join('\n')
     + '\nObject.assign(this,{' + NAMES.filter(n => fnIn(n, true)).join(',') + '});', ctx);
   const pick = (px, id, label) => ctx._wiSdP(px + '_p_' + row.id, id, label);
   const type = (px, text) => { els['wsd-' + px + '_p_' + row.id + ' .wi-sdi'].value = text; ctx._wiSdF(px + '_p_' + row.id, text); };

@@ -42,7 +42,9 @@
 //   re-read) · late (relays empty / national while a popover is open) ·
 //   offline · quiet (a group member fails) · natmissing · paper (the printed week, owner 10/11) · done (executed = dimmed) ·
 //   twoday (two delivery days: row on the first, divider before the other day) · w1440 ·
-//   unassigned (owner 8/11 #10: a match on an export with no vehicle) ·
+//   unassigned (owner 8/11 #10: a match on an export with no vehicle; since 24/11 the unmatch clears the import's own vehicle too, and a match onto an export with a truck takes the import off its own trip first) ·
+//   dqueue (the driver queue panel, spec 2026-12-05: lazy read, order, drop → the popover's save, the
+//   question and warning, own MIME, availability day/text/reset, missing table, failed read) ·
 //   vs (WP-A of the Weekly National v4 plan: one Veroia day — assignment,
 //   form, drop order by place, loud failures, Pallet Exchange)
 // Exit: 0 all green · 1 a check failed · 2 usage · 3 NOT READY (v4 inactive).
@@ -339,7 +341,21 @@ async function openBoard(browser, origin, opts = {}) {
       if (u.pathname.startsWith('/plan/') || u.pathname === '/pallets/gate') return planAnswer(route, S, u, json);
       // The P&L feed's calls (/costs/*), kept apart: scenario `unassigned` asserts none leave.
       if (!mm && u.pathname.startsWith('/costs/')) (S.costs = S.costs || []).push(m + ' ' + u.pathname + u.search);
+      // Scenario dqueue (driver queue): /costs/rt may be forced to fail, /costs/lookups answers the scenario's pg ids.
+      if (!mm && m === 'GET' && u.pathname === '/costs/rt' && S.rtsFail) return json(route, { error: 'rig: forced /costs/rt failure' }, 500);
+      if (!mm && m === 'GET' && u.pathname === '/costs/lookups' && S.lookups) return json(route, S.lookups);
       if (!mm && m === 'GET' && u.pathname === '/costs/rt' && S.rts) return json(route, { records: S.rts });   // a scenario's live trips
+      // Opt-in (S.rtsLive, its own copy of the trips): a leg DELETE takes the leg
+      // off (a trip left empty is cancelled, as rt_recompute does) and is logged in
+      // order with the PATCHes (k 'rtleg': outside writeSig) — `unassigned.matchOwnTrip`
+      // asserts leg first. Off for the older scenarios: they share one trips array
+      // between the v1 and v4 runs.
+      const legDel = !mm && m === 'DELETE' && S.rts && S.rtsLive && u.pathname.match(/^\/costs\/rt\/(\d+)\/legs$/);
+      if (legDel) {
+        const t = S.rts.find(x => String(x.id) === legDel[1]), oid = Number(u.searchParams.get('order_id'));
+        if (t) { t.ct_rt_legs = (t.ct_rt_legs || []).filter(l => Number(l.order_id) !== oid); if (!t.ct_rt_legs.length) t.status = 'cancelled'; }
+        S.log.push({ k: 'rtleg', path: u.pathname + u.search });
+      }
       if (!mm) return json(route, m === 'GET' ? { records: [] } : { ok: true });
       const tbl = db[tid] || (db[tid] = []);
       if (m === 'GET') {
@@ -378,6 +394,8 @@ async function openBoard(browser, origin, opts = {}) {
         return json(route, make(body && body.fields));
       }
       if (m === 'DELETE') {
+        // driver_availability: the Worker grants no DELETE today (PERMISSIONS, 120) — answered as it would, 403.
+        if (tid === 'tblDriverAvail') { S.log.push({ k: 'delete', tid, id: rid, status: 403 }); return json(route, { error: { type: 'FORBIDDEN', message: 'rig: no DELETE on driver_availability' } }, 403); }
         // F5 Ε19 (Worker deploy 1): an ORDER delete with consequences answers 428 until it carries the token
         const tok = u.searchParams.get('confirm_token');
         if (S.plan.del428 && tid === T.ORDERS && tok !== 'tok-rig') {
@@ -418,10 +436,14 @@ function readTable(S, tid, rid, f, tbl) {
       if (S.fail.crossWeek) return [{ error: { type: 'SERVER_ERROR', message: 'rig: forced W+1 failure' } }, 500];
       out = tbl.filter(r => String(r.fields['Week Number']) === g[1]);
     } else if ((g = f.match(/\{Group ID\}='([^']+)'/))) out = tbl.filter(r => r.fields['Group ID'] === g[1]);
+    // LoadGroup.readMembers (#324, 16/11): the group's members by a case-insensitive SEARCH of the key in {Group ID}.
+    else if ((g = f.match(/^SEARCH\(LOWER\("([^"]+)"\), LOWER\(\{Group ID\}\)\)$/))) out = tbl.filter(r => String(r.fields['Group ID'] || '').toLowerCase().includes(g[1].toLowerCase()));
     else if ((g = f.match(/\{Matched Import ID\}='([^']+)'/))) out = tbl.filter(r => r.fields['Matched Import ID'] === g[1]);
     else if ((g = f.match(/\{Rotation ID\}='([^']+)'/))) out = tbl.filter(r => r.fields['Rotation ID'] === g[1]);
     else if ((g = f.match(/\{Parent Order\}='([^']+)'/))) out = tbl.filter(r => link(r.fields['Parent Order']) === g[1]);
     else if (/RECORD_ID\(\)/.test(f)) out = tbl.filter(r => ids.has(r.id));
+    // The driver queue reads the return legs' orders by «Order No» (= orders.id, what the RT legs carry).
+    else if (/^(OR\()?\{Order No\}=\d+/.test(f)) { const want = new Set([...f.matchAll(/\{Order No\}=(\d+)/g)].map(x => Number(x[1]))); S.orderNoReads = (S.orderNoReads || 0) + 1; out = tbl.filter(r => want.has(Number(r.fields['Order No']))); }
     else if (finds.length) out = tbl.filter(r => finds.some(x => [].concat(r.fields[x.field] || []).includes(x.id)));
     else if (/\{Stock Lot\}!=BLANK\(\)/.test(f)) {
       if (S.fail.stock) return [{ error: { type: 'SERVER_ERROR', message: 'rig: forced stock failure' } }, 500];
@@ -431,6 +453,9 @@ function readTable(S, tid, rid, f, tbl) {
       out = tbl.filter(r => r.fields.Direction === g[1] && r.fields.Type === 'International');   // date window trimmed client-side
     } else { S.unknown.add('ORDERS ' + f.slice(0, 120)); out = []; }
   } else {
+    // Migration 120 not run yet: the Worker answers an error for the unknown table (500 before the table, 404 before the map).
+    if (tid === 'tblDriverAvail' && S.fail.davail) return [{ error: { type: 'NOT_FOUND', message: 'rig: no driver_availability' } }, S.fail.davail];
+    if (tid === 'tblDriverAvail' && (g = f.match(/^\{Week Start\}='(\d{4}-\d{2}-\d{2})'$/))) return [{ records: clone(tbl.filter(r => r.fields['Week Start'] === g[1] && !r.deleted && !r.fields['Deleted At'])) }];   // the facade reads deleted_at IS NULL
     if (tid === T.NAT_LOADS && S.fail.nl) return [{ error: { type: 'SERVER_ERROR', message: 'rig: forced national failure' } }, 500];
     // {Source Record}="rec…": the Worker's alias filters the load's source order
     // (aliases + linkAliases). Answering every load here made a VS sync patch
@@ -666,6 +691,248 @@ const ordersSig = S => JSON.stringify(S.db[T.ORDERS].map(r => [r.id, r.fields]).
 const TOKEN_JS = `(name)=>{const p=document.createElement('span');p.style.color='var('+name+')';document.body.appendChild(p);const c=getComputedStyle(p).color;p.remove();return c;}`;
 
 // ═══ Scenarios ═════════════════════════════════════════════════════════
+// ═══ Scenario dqueue — «Σειρά οδηγών» (spec 2026-12-05, modules/wi4_driver_queue.js) ═══
+// The week W41 (Sat 3/10): last week's (W40) and the week before's (W39) trips
+// of our drivers, the return legs' orders, and two manual values in the
+// availability table. Pg ids: driver/truck/trailer i ↔ recWiD0ii/T0ii/R0ii.
+// Names in the lookups are invented (NATO words): the queue shows surnames.
+const DQ_NAMES = ['ALFA', 'BRAVO', 'CHARLIE', 'DELTA', 'ECHO', 'FOXTROT', 'GOLF', 'HOTEL', 'INDIA', 'JULIETT', 'KILO', 'LIMA', 'MIKE', 'NOVEMBER', 'OSCAR', 'PAPA', 'QUEBEC', 'ROMEO', 'SIERRA', 'TANGO'];
+const nn = i => String(i).padStart(3, '0');
+function dqWorld(db, opts = {}) {
+  const ret = (no, load, del) => ({ id: 'recDqR' + no, fields: { Type: 'Archive', Direction: 'Import', Reference: 'DQ-' + no, Status: 'Delivered',
+    'Order No': no, 'Loading DateTime': load, ...(del ? { 'Delivery DateTime': del } : {}) } });
+  db[T.ORDERS].push(ret(9801, '2026-10-01T06:00:00+03:00', '2026-10-02T10:00:00+03:00'),   // 18 back Fri 2 → Sun 4
+    ret(9802, '2026-10-02T06:00:00+03:00', '2026-10-05T10:00:00+03:00'),                    // 19 back Sun/Mon → Tue/Wed
+    ret(9803, '2026-10-01T06:00:00+03:00', '2026-10-03T10:00:00+03:00'),                    // 20 back Sat 3 → Mon 5
+    ret(9804, '2026-09-30T06:00:00+03:00', '2026-10-01T10:00:00+03:00'),                    // 5 (assigned on E005)
+    ret(9805, '2026-10-01T06:00:00+03:00', '2026-10-02T10:00:00+03:00'),                    // 16 (text in the table)
+    ret(9806, '2026-09-22T06:00:00+03:00', '2026-09-23T10:00:00+03:00'),                    // 15, W39 → ΤΩΡΑ
+    ret(9807, '2026-10-01T06:00:00+03:00', '2026-10-02T10:00:00+03:00'),                    // 7 (assigned on E007)
+    ret(9808, '2026-09-30T06:00:00+03:00', '2026-10-01T10:00:00+03:00'),                    // 8 (assigned on E008)
+    ret(9809, '2026-10-01T06:00:00+03:00', null),                                           // 9: no delivery → «!»
+    ret(9810, '2026-10-02T06:00:00+03:00', '2026-10-03T10:00:00+03:00'));                   // 6 (a day in the table)
+  db.tblDriverAvail = opts.noAvail ? [] : [
+    { id: 'recDqA001', fields: { Driver: ['recWiD006'], 'Week Start': '2026-10-03', 'Available On': '2026-10-06', 'Updated By': 'Rig', 'Updated At': '2026-10-05T08:12:00+03:00' } },
+    { id: 'recDqA002', fields: { Driver: ['recWiD016'], 'Week Start': '2026-10-03', 'Status Text': 'ΣΠΑΣΜΕΝΟ ΧΕΡΙ', 'Updated By': 'Rig', 'Updated At': '2026-10-05T08:15:00+03:00' } },
+  ];
+}
+function dqTrips() {
+  const rt = (id, drv, start, retNo, x) => Object.assign({ id, code: 'RT-' + id, scope: 'INTL', status: 'closed', driver_id: drv, truck_id: drv, trailer_id: drv,
+    partner_id: null, date_start: start, ct_rt_legs: [{ id: id * 10, direction: 'EXPORT', order_id: 9900 + id, seq: 1 }, { id: id * 10 + 1, direction: 'IMPORT', order_id: retNo, seq: 2 }] }, x || {});
+  return [rt(501, 18, '2026-09-28', 9801), rt(502, 19, '2026-09-29', 9802), rt(503, 20, '2026-09-27', 9803), rt(504, 5, '2026-09-26', 9804),
+    rt(505, 16, '2026-09-28', 9805), rt(506, 15, '2026-09-20', 9806), rt(507, 7, '2026-09-28', 9807), rt(508, 8, '2026-09-27', 9808),
+    rt(509, 9, '2026-09-28', 9809), rt(510, 6, '2026-09-29', 9810), rt(511, 13, '2026-09-30', 9140),   // 13: the board's own I012
+    rt(512, 11, '2026-09-28', 9801, { partner_id: 3, truck_id: null }), rt(513, 12, '2026-09-28', 9801, { scope: 'NATL' }),
+    rt(514, 14, '2026-09-28', 9801, { status: 'cancelled' })];
+}
+const dqLookups = () => ({
+  drivers: DQ_NAMES.map((n, i) => ({ id: i + 1, legacy_id: 'recWiD' + nn(i + 1), full_name: n + ' Test', active: true })),
+  trucks: DQ_NAMES.map((_, i) => ({ id: i + 1, legacy_id: 'recWiT' + nn(i + 1), license_plate: 'TST-' + (1001 + i), active: true })),
+  trailers: DQ_NAMES.map((_, i) => ({ id: i + 1, legacy_id: 'recWiR' + nn(i + 1), license_plate: 'TRL-' + (2001 + i), active: true })),
+  partners: [] });
+async function dqOpen(page, S, opts = {}) {
+  S.lookups = dqLookups(); S.rts = opts.rts || dqTrips();
+  await page.locator('#wi4dq-btn').click();
+  await page.waitForFunction(() => ['ok', 'err'].includes(WI4DQ._state().st), null, { timeout: 15000 });
+  await settle(page, S); await page.waitForTimeout(250);
+}
+const dqRowSel = (page, oid) => rowOf(page, oid).then(id => `[data-dq-row="${id}"]`);
+const dqRows = page => page.evaluate(() => [...document.querySelectorAll('#wi4dq tr[data-dq]')].map(tr => ({ id: +tr.dataset.dq, cls: tr.className,
+  nm: tr.querySelector('.nm').textContent, rt: tr.querySelector('.rt').textContent, av: (tr.querySelector('.av,.st') || {}).textContent, red: !!tr.closest('tbody.red'),
+  title: tr.title, avTitle: (tr.querySelector('.av,.st') || {}).title || '', drag: tr.getAttribute('draggable') })));
+const modalText = page => page.evaluate(() => { const o = document.getElementById('modalOverlay'); return o && o.classList.contains('open') ? o.innerText : null; });
+async function dqDragOver(page, srcSel, dstSel) {
+  return page.evaluate(([s, d]) => { const src = document.querySelector(s), dst = document.querySelector(d); if (!src || !dst) return false;
+    dst.scrollIntoView({ block: 'center' }); const dt = new DataTransfer(); window.__dqdt = dt; const r = dst.getBoundingClientRect();
+    const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 4, clientY: r.top + 4 }));
+    fire(src, 'dragstart'); fire(dst, 'dragenter'); fire(dst, 'dragover'); return true; }, [srcSel, dstSel]);
+}
+const dqDragEnd = (page, srcSel) => page.evaluate(s => { const src = document.querySelector(s); if (src) src.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: window.__dqdt })); }, srcSel);
+
+async function scnDqueue(browser, origin) {
+  const scn = 'dqueue';
+  for (const vp of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }]) {
+    const tag = '-' + vp.width, full = vp.width === 1440;
+    const { page, S } = await openBoard(browser, origin, { viewport: vp, mutate: db => dqWorld(db) });
+    const reads = () => (S.costs || []).filter(c => /\/costs\/(rt\?from|lookups)/.test(c)).length;
+    ok(scn, `${tag} lazy: the board painted without one queue read`, reads() === 0 && !S.gets.some(g => g.tid === 'tblDriverAvail'), S.costs);
+    const btn0 = await page.evaluate(() => { const b = document.getElementById('wi4dq-btn'); const h = document.querySelector('#content .wi4 .wi4-cols .wi4-c-imp');
+      return b ? { text: b.textContent, inImp: !!h && h.contains(b), w: Math.round(b.getBoundingClientRect().width), clipped: b.getBoundingClientRect().right > h.getBoundingClientRect().right + 1 } : null; });
+    ok(scn, `${tag} the button sits in the ΕΙΣΑΓΩΓΗ header, whole`, btn0 && btn0.inImp && /Σειρά οδηγών/.test(btn0.text) && !btn0.clipped, btn0);
+    await shot(page, 'dq-1-closed' + tag);
+    await dqOpen(page, S);
+    const st = await page.evaluate(() => WI4DQ._state());
+    const rows = await dqRows(page);
+    ok(scn, `${tag} the queue loaded: /costs/rt from W38 Sat to W40 Fri (three weeks: a trip counts by its return, owner 8/12), lookups, the table of W41`, st.st === 'ok' && st.availOk
+      && (S.costs || []).some(c => c === 'GET /costs/rt?from=2026-09-12&to=2026-10-02') && S.gets.some(g => g.tid === 'tblDriverAvail' && g.f === "{Week Start}='2026-10-03'"), { st: st.st, costs: S.costs });
+    const orderNoGets = S.gets.filter(g => /\{Order No\}/.test(g.f));
+    ok(scn, `${tag} return orders: the board's own (I012 = 9140) not read again, the rest in one read`, orderNoGets.length === 1 && !/9140/.test(orderNoGets[0].f) && /9801/.test(orderNoGets[0].f) && !/99\d\d/.test(orderNoGets[0].f), orderNoGets.map(g => g.f));
+    const ids = rows.map(r => r.id);
+    ok(scn, `${tag} one row per own INTL driver; partner, national and cancelled trips left out`, ids.length === 11 && ![11, 12, 14].some(i => ids.includes(i)), ids);
+    const by = Object.fromEntries(rows.map(r => [r.id, r]));
+    ok(scn, `${tag} W39 driver first, «από W39» and ΤΩΡΑ`, ids[0] === 15 && by[15].rt === 'από W39' && by[15].av === 'ΤΩΡΑ', rows[0]);
+    ok(scn, `${tag} availability = back + 2: ROMEO Κυρ 4/10 · TANGO Δευ 5/10 · SIERRA Τρι/Τετ 6–7/10`, /^ΚΥΡΙΑΚΗ4\/10/.test(by[18].av) && /^ΔΕΥΤΕΡΑ5\/10/.test(by[20].av) && /^ΤΡ[ΙΊ]\/ΤΕΤ6\/10–7\/10/.test(by[19].av), [by[18].av, by[20].av, by[19].av]);
+    ok(scn, `${tag} order by availability (ROMEO before TANGO before SIERRA)`, ids.indexOf(18) < ids.indexOf(20) && ids.indexOf(20) < ids.indexOf(19), ids);
+    ok(scn, `${tag} assigned this week: struck through, not draggable, «→ client» in the title`, /done/.test(by[5].cls) && by[5].drag === null && /→ /.test(by[5].title) && !/rec[A-Z]/.test(by[5].title), by[5]);
+    ok(scn, `${tag} manual day: ✎ and «άλλαξε από Rig · …»`, /✎/.test(by[6].av) && /^άλλαξε από Rig · /.test(by[6].avTitle), by[6]);
+    ok(scn, `${tag} text in the table: the light-red block at the bottom`, by[16].red && by[16].av === 'ΣΠΑΣΜΕΝΟ ΧΕΡΙ' && ids[ids.length - 1] === 16, by[16]);
+    ok(scn, `${tag} a return with no delivery day keeps its row, with «!» and the reason, after the dated ones`, /!/.test(by[9].nm) && /έλεγξε/.test(by[9].title) && ids.indexOf(9) === ids.length - 2, by[9]);
+    const btn1 = await page.evaluate(() => document.getElementById('wi4dq-btn').textContent);
+    ok(scn, `${tag} the button counts: «Σειρά οδηγών · 11 · N ελεύθεροι»`, /Σειρά οδηγών · 11 · \d+ ελεύθεροι/.test(btn1), btn1);
+    const fit = await page.evaluate(() => { const b = document.getElementById('wi4dq-btn').getBoundingClientRect(), h = document.querySelector('#content .wi4 .wi4-cols .wi4-c-imp').getBoundingClientRect(),
+      t = document.querySelector('#content .wi4 .wi4-cols .wi4-c-imp .wi4-l-span').getBoundingClientRect(); return { bTop: Math.round(b.top), tTop: Math.round(t.top), bh: Math.round(b.height), right: Math.round(b.right), hr: Math.round(h.right) }; });
+    ok(scn, `${tag} the loaded button stays on the header's line, inside the column`, fit.right <= fit.hr && fit.bTop >= fit.tTop - 6 && fit.bTop <= fit.tTop + 6, fit);
+    const geo = async () => page.evaluate(() => { const p = document.getElementById('wi4dq').getBoundingClientRect(), h = document.querySelector('#content .wi4 .wi4-cols .wi4-c-imp').getBoundingClientRect();
+      const fr = document.querySelector('#content .wi4 .wi4-cols .wi4-c-fr').getBoundingClientRect();
+      const c = document.querySelector('#content .wi4 .wi4-cols').getBoundingClientRect(), a = [...document.querySelectorAll('#content .wi4 #wi-rows .wi4-row .wi4-c-asg')].map(e => e.getBoundingClientRect()).find(r => r.width > 0);
+      return { pl: Math.round(p.left), pr: Math.round(p.right), pt: Math.round(p.top), hl: Math.round(h.left), hr: Math.round(Math.max(h.right, fr.right)), cb: Math.round(c.bottom), ar: a ? Math.round(a.right) : null, pb: Math.round(p.bottom), ih: innerHeight }; });
+    const g1 = await geo();
+    ok(scn, `${tag} the window covers the import side only (ΕΙΣΑΓΩΓΗ + its ΑΠΟ ΒΕΡΟΙΑ), under the header, inside the screen`, g1.pl === g1.hl && g1.pr <= g1.hr + 1 && g1.pl >= g1.ar && Math.abs(g1.pt - g1.cb) <= 1 && g1.pb <= g1.ih, g1);
+    const plW = await page.evaluate(() => Math.round((document.querySelector('#wi4dq th.pl') || {}).getBoundingClientRect().width));
+    const nmW = await page.evaluate(() => Math.round(document.querySelectorAll('#wi4dq th')[1].getBoundingClientRect().width));
+    ok(scn, `${tag} ΦΟΡΤΗΓΟ shown only when the window is ≥470px wide; the name column ≥ 120px`, ((g1.pr - g1.pl >= 470 && vp.width >= 1366) ? plW > 60 : plW <= 1) && nmW >= 120, { plW, nmW, w: g1.pr - g1.pl });
+    await shot(page, 'dq-2-open' + tag);
+    await page.evaluate(() => { const sc = [document.getElementById('content'), document.scrollingElement].find(e => e && e.scrollHeight > e.clientHeight + 50); if (sc) sc.scrollTop += 400; });
+    await page.waitForTimeout(200);
+    const g2 = await geo();
+    // The column header is sticky: when the bar above it scrolls away it rises to the top, and the window rides under it.
+    ok(scn, `${tag} the window stays under the sticky header while the board scrolls`, Math.abs(g2.pt - g2.cb) <= 1 && g2.pl === g1.pl && g2.pb <= g2.ih, { g1, g2 });
+    await page.evaluate(() => { const sc = [document.getElementById('content'), document.scrollingElement].find(e => e && e.scrollTop > 0); if (sc) sc.scrollTop = 0; });
+
+    // The editor (Figma 2851:8919), then a drag-over (2851:7735) — pictures first, writes after.
+    await page.locator('#wi4dq td[data-av="18"]').click(); await page.waitForTimeout(150);
+    const pk = await page.evaluate(() => { const p = document.querySelector('.wi4dq-pick'); return p ? { days: p.querySelectorAll('[data-day]').length, txt: !!p.querySelector('[data-txt]'), off: !!p.querySelector('.off'), first: p.querySelector('[data-day]').dataset.day } : null; });
+    ok(scn, `${tag} the editor: 9 days from Saturday, a text box, saving active`, pk && pk.days === 9 && pk.first === '2026-10-03' && pk.txt && !pk.off, pk);
+    await shot(page, 'dq-4-editor' + tag);
+    await page.keyboard.press('Escape');
+    const e005 = await dqRowSel(page, 'recWiE005');
+    await dqDragOver(page, '#wi4dq tr[data-dq="18"]', e005);
+    await page.waitForTimeout(150);
+    const hint = await page.evaluate(sel => { const h = document.querySelector('.wi4dq-hint.on'); const c = document.querySelector(sel); return { hint: h ? h.textContent : null, warn: !!h && h.classList.contains('warn'), over: c.classList.contains('wi4dq-over') }; }, e005);
+    ok(scn, `${tag} dragging over a row that loads before the driver is free: amber, the reason in words`, hint.over && hint.warn && /είναι διαθέσιμος Κυριακή, η φόρτωση είναι Σάββατο/.test(hint.hint), hint);
+    await shot(page, 'dq-3-drag' + tag);
+    await dqDragEnd(page, '#wi4dq tr[data-dq="18"]');
+    if (!full) { await page.context().close(); continue; }
+
+    // (1) A free export, driver free in time: no question, the popover's save writes truck + trailer + driver.
+    const n0 = writes(S).length;
+    const r1 = await htmlDrag(page, '#wi4dq tr[data-dq="20"]', await dqRowSel(page, 'recWiE003'));
+    await page.waitForTimeout(300);
+    const q1 = await modalText(page);
+    while (await confirmIfAsked(page, 800)) { /* a check inside the save (same day / executed) */ }
+    await settle(page, S, 900);
+    const p1 = patches(S, 'recWiE003');
+    ok(scn, 'drop on «ΠΡΟΣ ΑΝΑΘΕΣΗ»: no question, one assignment PATCH through the existing save', r1.ok && !q1 && p1.length >= 1
+      && JSON.stringify(p1[0].fields.Truck) === '["recWiT020"]' && JSON.stringify(p1[0].fields.Driver) === '["recWiD020"]' && JSON.stringify(p1[0].fields.Trailer) === '["recWiR020"]'
+      && p1[0].fields['Is Partner Trip'] === false && p1[0].fields.Status === 'Assigned', { q1, p1 });
+    ok(scn, 'the TABLE holds it: E003 Truck/Trailer/Driver = 020', link(fld(S, 'recWiE003', 'Truck')) === 'recWiT020' && link(fld(S, 'recWiE003', 'Driver')) === 'recWiD020' && link(fld(S, 'recWiE003', 'Trailer')) === 'recWiR020');
+    await page.waitForFunction(() => WI4DQ._state().st === 'ok', null, { timeout: 10000 }); await page.waitForTimeout(300);
+    const after1 = Object.fromEntries((await dqRows(page)).map(r => [r.id, r]));
+    ok(scn, 'after the re-read TANGO is struck through, «→» the export in words', /done/.test(after1[20].cls) && /→ /.test(after1[20].title), after1[20]);
+
+    // (2) An export with a driver, loading before the new one is free: ONE question, replace + warning.
+    const r2 = await htmlDrag(page, '#wi4dq tr[data-dq="19"]', await dqRowSel(page, 'recWiE005'));
+    await page.waitForTimeout(400);
+    const q2 = await modalText(page);
+    ok(scn, 'drop on an own-truck row: «… έχει τον X. Αντικατάσταση με Y;» + the availability warning, no codes', r2.ok && !!q2 && /έχει τον .+\. Αντικατάσταση με SIERRA Test;/.test(q2)
+      && /SIERRA Test είναι διαθέσιμος Τρίτη, η φόρτωση είναι Σάββατο/.test(q2) && !/rec[A-Z]|RT-\d|#\d/.test(q2), q2);
+    await shot(page, 'dq-5-confirm-1440');
+    await confirmIfAsked(page, 1500);
+    while (await confirmIfAsked(page, 800)) { /* the save's own checks */ }
+    await settle(page, S, 900);
+    ok(scn, 'replaced: the TABLE holds E005 Driver = 019, Truck = 019', link(fld(S, 'recWiE005', 'Driver')) === 'recWiD019' && link(fld(S, 'recWiE005', 'Truck')) === 'recWiT019');
+
+    // (3) The question declined: nothing written, the row keeps its driver in memory too.
+    const n3 = writes(S).length;
+    await htmlDrag(page, '#wi4dq tr[data-dq="18"]', await dqRowSel(page, 'recWiE008'));
+    await page.waitForTimeout(400);
+    const q3 = await modalText(page);
+    await page.locator('#modalOverlay.open #_cfaCancel').click().catch(() => {});
+    await settle(page, S, 900);
+    const mem3 = await page.evaluate(() => { const r = WINTL.rows.find(x => (x.orderIds || []).includes('recWiE008')); return r && { d: r.driverId, t: r.truckId }; });
+    ok(scn, 'declined: 0 writes, the row still has its own driver and truck', !!q3 && writes(S).length === n3 && mem3 && mem3.d === 'recWiD008' && mem3.t === 'recWiT008', { q3, mem3, w: writes(S).slice(n3) });
+
+    // (4) Each drag keeps to its own cells: an import drag on ΑΝΑΘΕΣΗ, a driver on the import cell → nothing.
+    const n4 = writes(S).length;
+    const e004 = await rowOf(page, 'recWiE004');
+    const cross = await page.evaluate(([rid]) => {
+      const fire = (el, mime, val) => { const dt = new DataTransfer(); dt.setData(mime, val); const ev = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt });
+        el.dispatchEvent(ev); const acc = ev.defaultPrevented; el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); return acc; };
+      const asg = document.querySelector(`[data-dq-row="${rid}"]`), imp = document.getElementById('wi-ci-' + rid);
+      return { asgTakesImport: fire(asg, 'application/x-wi-import', 'recWiI004'), impTookDriver: !!imp && (fire(imp, 'application/x-wi-driver', '18'), true) };
+    }, [e004]);
+    await page.waitForTimeout(600); await settle(page, S, 900);
+    ok(scn, 'an import drag is not accepted on ΑΝΑΘΕΣΗ; a driver drop on the import cell writes nothing', !cross.asgTakesImport && writes(S).length === n4, { cross, w: writes(S).slice(n4) });
+    ok(scn, 'no drop target on a partner row or a split row', await page.evaluate(() => WINTL.rows.filter(r => r.type === 'export' && (r.partnerId || r.hasSplitLegs))
+      .every(r => !document.querySelector(`[data-dq-row="${r.id}"]`))));
+
+    // (5) Availability: a day, read back; a text → the red block; «Επαναφορά» refused by today's Worker (no DELETE) — said.
+    await page.locator('#wi4dq td[data-av="18"]').click(); await page.waitForTimeout(150);
+    await page.locator('.wi4dq-pick [data-day="2026-10-05"]').click();
+    await page.waitForFunction(() => !document.querySelector('.wi4dq-pick') && /✎/.test((document.querySelector('#wi4dq td[data-av="18"]') || {}).textContent || ''), null, { timeout: 8000 }).catch(() => {});
+    const post = S.log.filter(x => x.k === 'post' && x.tid === 'tblDriverAvail');
+    const row18 = (S.db.tblDriverAvail || []).find(r => link(r.fields.Driver) === 'recWiD018');
+    ok(scn, 'a day: POST Driver + Week Start (Saturday) + Available On, read back, ✎ on the row', post.length === 1 && JSON.stringify(post[0].fields.Driver) === '["recWiD018"]'
+      && post[0].fields['Week Start'] === '2026-10-03' && post[0].fields['Available On'] === '2026-10-05' && !('Status Text' in post[0].fields) && !!row18
+      && S.gets.filter(g => g.tid === 'tblDriverAvail').length >= 2, { post, row18 });
+    await page.locator('#wi4dq td[data-av="18"]').click(); await page.waitForTimeout(150);
+    await page.locator('.wi4dq-pick [data-txt]').fill('άδεια');
+    await page.locator('.wi4dq-pick [data-txt]').press('Enter');
+    await page.waitForFunction(() => !!document.querySelector('#wi4dq tbody.red tr[data-dq="18"]'), null, { timeout: 8000 }).catch(() => {});
+    const pt = S.log.filter(x => x.k === 'patch' && x.tid === 'tblDriverAvail');
+    ok(scn, 'a text: PATCH Status Text «ΑΔΕΙΑ» + Available On null on the same row → the red block', pt.length === 1 && pt[0].id === row18.id && pt[0].fields['Status Text'] === 'ΑΔΕΙΑ'
+      && pt[0].fields['Available On'] === null && await page.evaluate(() => !!document.querySelector('#wi4dq tbody.red tr[data-dq="18"]')), pt);
+    await page.locator('#wi4dq td[data-av="18"]').click(); await page.waitForTimeout(150);
+    const nE = (await evs(page, 'errtoast')).length;
+    await page.locator('.wi4dq-pick [data-reset]').dispatchEvent('click');   // the previous ✓ toast may sit over it
+    await page.waitForTimeout(2500); await settle(page, S, 900);
+    const errs = (await evs(page, 'errtoast')).slice(nE).map(e => e.a[0]);
+    const rp = S.log.filter(x => x.k === 'patch' && x.tid === 'tblDriverAvail').slice(1);
+    ok(scn, '«Επαναφορά» = soft delete: one PATCH Deleted At on the same row, 0 DELETE, the row leaves the read, the computed value is back',
+      rp.length === 1 && rp[0].id === row18.id && !isNaN(Date.parse(rp[0].fields['Deleted At'])) && !S.log.some(x => x.k === 'delete' && x.tid === 'tblDriverAvail')
+      && !errs.length && await page.evaluate(() => !document.querySelector('#wi4dq tbody.red tr[data-dq="18"]') && !!document.querySelector('#wi4dq tr[data-dq="18"]')), { rp, errs });
+
+    // (6) Esc / × / the button close it; the button opens it again without a new read.
+    const rd = reads();
+    await page.keyboard.press('Escape'); await page.waitForTimeout(100);
+    const c1 = await page.evaluate(() => !document.querySelector('#wi4dq.open'));
+    await page.locator('#wi4dq-btn').click(); await page.waitForTimeout(200);
+    const o2 = await page.evaluate(() => !!document.querySelector('#wi4dq.open'));
+    await page.locator('#wi4dq [data-dq-close]').click(); await page.waitForTimeout(100);
+    ok(scn, 'Esc closes, the button reopens without re-reading, × closes', c1 && o2 && await page.evaluate(() => !document.querySelector('#wi4dq.open')) && reads() === rd, { c1, o2, rd, now: reads() });
+    ok(scn, 'no page error', !S.pageErrors.length, S.pageErrors);
+    await page.context().close();
+  }
+
+  // (7) Migration 120 not run: the queue still works on computed values; the editor says saving is not active.
+  {
+    const { page, S } = await openBoard(browser, origin, { viewport: { width: 1440, height: 900 }, mutate: db => dqWorld(db, { noAvail: true }), fail: { davail: 404 } });
+    await dqOpen(page, S);
+    const st = await page.evaluate(() => ({ s: WI4DQ._state(), n: document.querySelectorAll('#wi4dq tr[data-dq]').length, red: document.querySelectorAll('#wi4dq tbody.red tr[data-dq]').length, btn: document.getElementById('wi4dq-btn').textContent }));
+    await page.locator('#wi4dq td[data-av="18"]').click(); await page.waitForTimeout(150);
+    const pk = await page.evaluate(() => { const p = document.querySelector('.wi4dq-pick'); return p ? { off: (p.querySelector('.off') || {}).textContent, dis: [...p.querySelectorAll('[data-day]')].every(b => b.disabled), inp: p.querySelector('[data-txt]').disabled } : null; });
+    await page.locator('.wi4dq-pick [data-day="2026-10-05"]').click({ force: true }).catch(() => {});
+    await page.waitForTimeout(300);
+    const toasts = (await evs(page, 'errtoast')).map(e => e.a[0]);
+    ok(scn, 'no table: the queue loads (computed values), the button counts', st.s.st === 'ok' && !st.s.availOk && st.n === 11 && /· 11 ·/.test(st.btn) && !st.red, st);
+    ok(scn, 'no table: «Η αποθήκευση διαθεσιμότητας δεν είναι ακόμη ενεργή», days and text disabled, nothing sent', pk && pk.off === 'Η αποθήκευση διαθεσιμότητας δεν είναι ακόμη ενεργή' && pk.dis && pk.inp
+      && !S.log.some(x => x.tid === 'tblDriverAvail'), pk);
+    ok(scn, 'no table: no «Τα δεδομένα δεν φορτώθηκαν» over the board', !toasts.some(t => /δεν φορτώθηκαν/.test(t)), toasts);
+    await page.context().close();
+  }
+  // (8) The trips do not load: the button says so, the board stays.
+  {
+    const { page, S } = await openBoard(browser, origin, { viewport: { width: 1440, height: 900 }, mutate: db => dqWorld(db) });
+    S.rtsFail = true;
+    await dqOpen(page, S);
+    const r = await page.evaluate(() => ({ s: WI4DQ._state().st, btn: document.getElementById('wi4dq-btn').textContent, msg: (document.querySelector('#wi4dq .wi4dq-msg.bad') || {}).textContent || '', rows: document.querySelectorAll('#content .wi4 .wi4-row').length }));
+    ok(scn, 'trips not read: «Σειρά οδηγών · δεν φόρτωσε», never an empty list, the board keeps its rows', r.s === 'err' && /Σειρά οδηγών · δεν φόρτωσε/.test(r.btn) && /δεν σημαίνει ότι δεν υπάρχουν/.test(r.msg) && r.rows > 10, r);
+    await shot(page, 'dq-6-failed-1440');
+    ok(scn, 'no page error (failed read)', !S.pageErrors.length, S.pageErrors);
+    await page.context().close();
+  }
+}
+
 async function scnV1(browser, origin) {
   // The fixture on TODAY's board (flag 'off'): proves the week is readable by
   // the real old module before v4 exists — every case paints somewhere.
@@ -1023,8 +1290,8 @@ async function scnPaint(browser, origin) {
   const fold = await page.evaluate(js => { const r = eval(js)('recWiE011'); const to = r && r.querySelector('.wi4-c-exp .wi4-l-to'); const more = to && to.querySelector('.wi4-more');
     if (!more) return { more: false, w: to && to.clientWidth };
     more.click(); const f = to.querySelector('.wi4-fold.open');
-    return { more: true, open: !!f, tiles: f ? [...f.querySelectorAll('[ondragstart*="_wiSegDragStart"]')].map(t => t.getAttribute('data-order-id')) : [] }; }, ROW_JS);
-  ok(scn, 'at 1440 the hidden groupage members sit in the «+N» fold as draggable tiles', fold.more && fold.open && fold.tiles.length >= 1, fold);
+    return { more: true, open: !!f, tiles: f ? [...f.querySelectorAll('[ondrop*="_wiSegDrop"]')].map(t => t.getAttribute('data-order-id')) : [] }; }, ROW_JS);
+  ok(scn, 'at 1440 the hidden groupage members sit in the «+N» fold as drop tiles', fold.more && fold.open && fold.tiles.length >= 1, fold);
   await page.evaluate(() => document.querySelectorAll('#content .wi4 .wk3-xfold.open').forEach(f => f.classList.remove('open')));
   await page.setViewportSize({ width: 1920, height: 1080 }); await page.waitForTimeout(500);
   const toggles = page.locator('#content .wi4 .wi4-cols .wi4-ftog');
@@ -1151,7 +1418,7 @@ async function scnInvariants(browser, origin) {
   // carries an empty return and a late load (its VS date mismatch is no
   // reason any more, owner 11/10 21:20).
   const RX = { NO_TRUCK: /χωρίς φορτηγό/, EMPTY_RETURN: /κεν(?:ό γύρισμα|ά γυρίσματα)/,
-    OVER_33: /πάνω από 33π/, SAME_DAY: /ίδια μέρα/, LATE: /καθυστέρησ/, PREORDER: /pre-order/, RELAY_NO_DRIVER: /χωρίς οδηγό/, MATCH_UNREAD: /εκτός προβολής/,
+    OVER_33: /πάνω από τη χωρητικότητα/, SAME_DAY: /ίδια μέρα/, LATE: /καθυστέρησ/, PREORDER: /pre-order/, RELAY_NO_DRIVER: /χωρίς οδηγό/, MATCH_UNREAD: /εκτός προβολής/,
     PALLETS_UNKNOWN: /παλέτες χωρίς καταγραφή/, SAVE_FAILED: /δεν αποθηκεύτηκ/ };
   const mon = () => page.evaluate(() => { const day = document.querySelector('#content .wi4 .wi4-day[data-day="2026-10-05"]'); const dot = day && day.querySelector('[data-dc] .wi4-dayh-dot');
     const b = dot && dot.getBoundingClientRect();
@@ -1478,12 +1745,8 @@ async function scnDrops(browser, origin) {
       check: (S) => fld(S, 'recWiI004', 'Group ID') === fld(S, 'recWiI002', 'Group ID') && link(fld(S, 'recWiI004', 'Truck')) === 'recWiT017', wantWrites: true },
     { scn: 'drops.J2', why: 'free import → a tile of the matched GI load = join', src: '#wi-imp-recWiI004', dst: async () => `[ondrop*="_wiSegDrop"][ondrop*="'recWiI003'"]`,
       check: (S) => fld(S, 'recWiI004', 'Group ID') === fld(S, 'recWiI002', 'Group ID'), wantWrites: true },
-    { scn: 'drops.reorder', why: 'export group tile onto another tile = reorder', src: `[ondragstart*="_wiSegDragStart"][ondragstart*="'recWiE013'"]`, dst: async () => `[ondrop*="_wiSegDrop"][ondrop*="'recWiE011'"]`,
-      check: (S) => /\|recWiE013,/.test(String(fld(S, 'recWiE011', 'Group ID'))), wantWrites: true },
     { scn: 'drops.grip', why: 'matched group grip → another empty-return cell', src: `[ondragstart*="_wiImpDragStart"][ondragstart*="'recWiI002',true"]`, dst: cell('recWiE007'),
       check: () => true, wantWrites: null },
-    { scn: 'drops.J9', why: 'stale drag id: a tile drag onto an empty cell writes nothing', pre: page => page.evaluate(() => { window._wiDragging = 'recWiI004'; }),
-      src: `[ondragstart*="_wiSegDragStart"][ondragstart*="'recWiI014'"]`, dst: cell('recWiE006'), check: (S) => !fld(S, 'recWiE006', 'Matched Import ID'), wantWrites: false },
     { scn: 'drops.J16', why: 'import dropped on an EXPORT group tile is ignored', src: '#wi-imp-recWiI004', dst: async () => `[ondrop*="_wiSegDrop"][ondrop*="'recWiE012'"]`,
       check: (S) => !fld(S, 'recWiE012', 'Matched Import ID') && !fld(S, 'recWiI004', 'Truck'), wantWrites: false },
   ];
@@ -1513,41 +1776,24 @@ async function scnDrops(browser, origin) {
 }
 
 async function scnJoin(browser, origin) {
-  // J10: a free group with no truck (I016+I017) joins the free group on our
-  // truck (I014+I015) through the menu panel — every member moves. The
-  // handler string comes from the v4 menu, and the SAME string runs on v1
-  // (only the label is relabelled, §e.9).
+  // J10 and the panel twin left the board with PR #322 (owner 15/11, decision 3 of
+  // docs/design/redesign-2026-11/groupage-from-the-form.md): a groupage is built and ordered only in the
+  // international form, because the board's windows wrote the members' order but never «Load Seq».
+  // What stays on the board is one door into the form (_wiGroupFormItem): «Άνοιγμα στη φόρμα» on a
+  // groupage, «Κάν' το groupage» on a single load. The form's own build is not this rig's subject.
   const scn = 'join.J10';
-  let handler = null;
-  {
-    const { page } = await openBoard(browser, origin);
-    handler = await openMenu(page, 'recWiI014').then(m => (m.items.find(i => /^Groupage εισαγωγών…$/.test(i.label)) || {}).onclick || null);
-    await page.context().close();
-  }
-  ok(scn, 'the v4 menu offers «Groupage εισαγωγών…»', !!handler, handler);
-  if (!handler) return;
-  const res = await twin(browser, origin, scn, async (page) => {
-    const pick = await rowOf(page, 'recWiI016');
-    // As a user reaches it: from the row, on screen. The handler is eval'd
-    // here, and the old panel places itself under its anchor row — with the
-    // row below the fold (v4 opens at the top of the week) it flipped above
-    // an off-screen anchor and its buttons were out of reach.
-    await page.evaluate(([js]) => { const r = eval(js)('recWiI014'); if (r) r.scrollIntoView({ block: 'center' }); }, [ROW_JS]);
-    const okOpen = await page.evaluate(h => { try { (0, eval)(h); return true; } catch (e) { return String(e); } }, handler);
-    await page.waitForTimeout(400);
-    // A click that never landed is a failed check, never a silent pass.
-    const picked = await page.locator(`#wi-panel .wiGrpPick[value="${pick}"]`).check({ timeout: 5000 }).then(() => true, () => false);
-    const title = await page.evaluate(() => ({ t: (document.querySelector('#wi-panel .wi-panel-title') || {}).textContent || '', b: (document.querySelector('#wi-panel .wi-panel-ft .btn-primary') || {}).textContent || '' }));
-    const confirmed = await page.locator('#wi-panel .wi-panel-ft .btn-primary').click({ timeout: 5000 }).then(() => true, () => false);
-    await page.waitForTimeout(1500);
-    return { okOpen, title, picked, confirmed };
-  });
-  ok(scn, 'panel opened on both boards', res.off.r.okOpen === true && res.on.r.okOpen === true, [res.off.r.okOpen, res.on.r.okOpen]);
-  ok(scn, 'the pick and the confirm click landed on both boards', res.off.r.picked && res.off.r.confirmed && res.on.r.picked && res.on.r.confirmed, { v1: res.off.r, v4: res.on.r });
-  ok(scn, 'v4 panel title + primary button relabelled «Groupage εισαγωγών»', /Groupage εισαγωγών/.test(res.on.r.title.t) && /Groupage εισαγωγών/.test(res.on.r.title.b), res.on.r.title);
-  ok(scn, 'v4 writes = v1 writes; every member of the joining group moved', JSON.stringify(res.on.w) === JSON.stringify(res.off.w) && res.on.w.length >= 2, { v1: res.off.w, v4: res.on.w });
-  ok(scn, 'table: I016 and I017 carry I014\'s Group ID and truck', ['recWiI016', 'recWiI017'].every(id => fld(res.on.S, id, 'Group ID') === fld(res.on.S, 'recWiI014', 'Group ID') && link(fld(res.on.S, id, 'Truck')) === 'recWiT018'));
-  ok(scn, 'final ORDERS table identical', res.on.db === res.off.db);
+  const { page } = await openBoard(browser, origin);
+  const grp = await openMenu(page, 'recWiI014');
+  const labels = grp.items.map(i => i.label);
+  ok(scn, 'the board no longer offers «Groupage εισαγωγών…» / «Groupage εξαγωγών…»', !labels.some(l => /^Groupage (εισαγωγών|εξαγωγών)…$/.test(l)), labels);
+  // The handler too: with the form switched off the same label is drawn disabled, with no handler.
+  const open = grp.items.find(i => i.label === 'Άνοιγμα στη φόρμα') || {};
+  ok(scn, 'a groupage (I014+I015) offers «Άνοιγμα στη φόρμα», enabled (_wiGroupOpen)', /^_wiGroupOpen\(\d+\)/.test(open.onclick || ''), { labels, onclick: open.onclick || null });
+  await page.keyboard.press('Escape'); await page.waitForTimeout(150);
+  const one = await openMenu(page, 'recWiE007');
+  const make = one.items.find(i => i.label === 'Κάν\' το groupage') || {};
+  ok(scn, 'a single load (E007) offers «Κάν\' το groupage», its handler names E007 first (_wiGroupForm; run in tests/wi-weekly-doors.test.js)', /_wiGroupForm\('recWiE007',false,true\)/.test(make.onclick || ''), { label: make.label || null, onclick: make.onclick || null });
+  await page.context().close();
 }
 
 // The handler string of a v4 menu item, by label — top level first, then the
@@ -1601,12 +1847,8 @@ async function scnTwins(browser, origin) {
     { scn: 'twins.member', oid: 'recWiE011', label: /^Βγάλε από το groupage$/,
       act: async (page) => { await confirmIfAsked(page, 3000); await page.waitForTimeout(1500); return {}; },
       check: (S) => { const g = ['recWiE011', 'recWiE012', 'recWiE013'].map(id => fld(S, id, 'Group ID') || null); return g.filter(Boolean).length === 2 && new Set(g.filter(Boolean)).size === 1; } },
-    { scn: 'twins.groupBuild', oid: 'recWiE007', label: /^Groupage εξαγωγών…$/,
-      act: async (page) => {
-        const pick = await page.evaluate(() => { const i = document.querySelector('#wi-panel .wiGrpPick'); if (i) { i.checked = true; i.dispatchEvent(new Event('change', { bubbles: true })); } return i ? i.value : null; });
-        const clicked = !!pick && await page.locator('#wi-panel .wi-panel-ft .btn-primary').click({ timeout: 5000 }).then(() => true, () => false);
-        await confirmIfAsked(page, 2000); await page.waitForTimeout(1500); return { pick, clicked }; },
-      check: (S) => !!fld(S, 'recWiE007', 'Group ID') && S.db[T.ORDERS].filter(o => o.fields['Group ID'] && o.fields['Group ID'] === fld(S, 'recWiE007', 'Group ID')).length >= 2 },
+    // twins.groupBuild (the board's «Groupage εξαγωγών…» panel) left with PR #322 (owner 15/11, decision 3);
+    // scnJoin checks the one door into the form that replaced it.
     { scn: 'twins.relay', oid: 'recWiE007', label: /τοπικό οδηγό/,
       act: async (page) => {
         await page.waitForSelector('#rly_submit', { timeout: 6000 }).catch(() => {});
@@ -1644,7 +1886,9 @@ async function scnTwins(browser, origin) {
       const rid = await rowOf(page, 'recWiE008');
       await page.evaluate(id => WI_INTERNAL.newImport(id), rid); await page.waitForTimeout(800);
       const pending = await page.evaluate(id => !!window._wiPendingMatch && window._wiPendingMatch.rowId === id, rid);
-      S.db[T.ORDERS].push({ id: 'recWiNEW902', fields: { Type: 'International', Direction: 'Import', Status: 'Pending',
+      // 'Order No' as the base gives every order (orders.id): the match now reads the
+      // import's trips (_wiOwnRtFree), and an order with no number is refused (fail-closed).
+      S.db[T.ORDERS].push({ id: 'recWiNEW902', fields: { Type: 'International', Direction: 'Import', Status: 'Pending', 'Order No': 9902,
         'Loading DateTime': '2026-10-08T05:00:00.000Z', 'Delivery DateTime': '2026-10-10T07:00:00.000Z', 'Total Pallets': 4 } });
       await page.evaluate(() => _wiConsumePendingMatch('recWiNEW902', { Direction: 'Import' }));
       await page.evaluate(() => { if (typeof closeModal === 'function') closeModal(); });
@@ -1666,6 +1910,77 @@ async function scnTwins(browser, origin) {
 // is no trip to attach to, and rt-feed's «lost the vehicle» branch would cancel
 // the import's waiting trip. An import with a truck of its own keeps it,
 // matched and unmatched (nothing was inherited, so nothing is cleared).
+// ═══ Scenario asgdrag — the assignment box dragged onto another load (owner 8/12, _wiAsgDrop) ═══
+// Exchange onto an assigned load, move onto an empty one (the source cleared), a partner asks its fee, cancel writes
+// nothing, a role without planning cannot drag. Judged by the fake ORDERS table, never by the toast.
+const asgSel = async (page, oid, part) => `#content .wi4 [data-asg-${part}="${oid}"]${part === 'src' ? '' : ''}`;
+async function asgDrop(page, S, src, dst, answer) {
+  const r = await htmlDrag(page, await asgSel(page, src, 'src'), await asgSel(page, dst, 'dst'));
+  const dlg = page.locator('#modalOverlay.open #_wiAsgOk');
+  try { await dlg.waitFor({ state: 'visible', timeout: 4000 }); } catch (_) { return { r, dialog: null }; }
+  const text = await modalText(page);
+  await shot(page, `asgdrag-dialog-${src}-${dst}`);
+  if (answer) await answer(page);
+  else await dlg.click();
+  for (let i = 0; i < 4; i++) { if (!(await confirmIfAsked(page, 800))) break; }
+  await settle(page, S); await page.waitForTimeout(300);
+  return { r, dialog: text };
+}
+async function scnAsgDrag(browser, origin) {
+  const scn = 'asgdrag';
+  {
+    const { page, S } = await openBoard(browser, origin);
+    const n = await page.evaluate(() => ({ src: document.querySelectorAll('#content .wi4 [data-asg-src]').length, dst: document.querySelectorAll('#content .wi4 [data-asg-dst]').length }));
+    ok(scn, 'dispatcher: assigned boxes are draggable, every load is a target', n.src > 5 && n.dst > n.src, n);
+    const res = await asgDrop(page, S, 'recWiE008', 'recWiE009');
+    ok(scn + '.swap', 'the dialog names both loads and says «Ανταλλαγή»', !!res.dialog && /Ανταλλαγή/.test(res.dialog) && !/recWi|#\d/.test(res.dialog), res);
+    ok(scn + '.swap', 'the table: E009 has T008, E008 has T009', link(fld(S, 'recWiE009', 'Truck')) === 'recWiT008' && link(fld(S, 'recWiE008', 'Truck')) === 'recWiT009',
+      { e8: fld(S, 'recWiE008', 'Truck'), e9: fld(S, 'recWiE009', 'Truck'), w: writes(S).map(w => [w.k, w.id]) });
+    ok(scn + '.swap', 'target written before source', (() => { const w = patches(S).map(x => x.id); return w.indexOf('recWiE009') > -1 && w.indexOf('recWiE009') < w.indexOf('recWiE008'); })(), patches(S).map(x => x.id));
+    ok(scn + '.swap', 'no page errors', !S.pageErrors.length, S.pageErrors);
+    await shot(page, 'asgdrag-swap');
+    await page.context().close();
+  }
+  {
+    const { page, S } = await openBoard(browser, origin);
+    const res = await asgDrop(page, S, 'recWiE007', 'recWiE003');
+    ok(scn + '.move', 'the dialog says «Μετακίνηση» and «ΠΡΟΣ ΑΝΑΘΕΣΗ»', !!res.dialog && /Μετακίνηση/.test(res.dialog) && /ΠΡΟΣ ΑΝΑΘΕΣΗ/.test(res.dialog), res);
+    ok(scn + '.move', 'the table: E003 has T007 (Assigned), E007 has no vehicle and is Pending',
+      link(fld(S, 'recWiE003', 'Truck')) === 'recWiT007' && fld(S, 'recWiE003', 'Status') === 'Assigned' && !link(fld(S, 'recWiE007', 'Truck')) && fld(S, 'recWiE007', 'Status') === 'Pending',
+      { e3: [fld(S, 'recWiE003', 'Truck'), fld(S, 'recWiE003', 'Status')], e7: [fld(S, 'recWiE007', 'Truck'), fld(S, 'recWiE007', 'Status')] });
+    ok(scn + '.move', 'no page errors', !S.pageErrors.length, S.pageErrors);
+    await page.context().close();
+  }
+  {
+    const { page, S } = await openBoard(browser, origin);
+    const res = await asgDrop(page, S, 'recWiE002', 'recWiE004', async pg => {
+      await pg.locator('#modalBody [data-fee="dR"]').fill('');
+      await pg.locator('#_wiAsgOk').click();
+      const err = await pg.locator('#_wiAsgErr').textContent();
+      ok(scn + '.partner', 'an empty fee is refused in the dialog, nothing written', /κόμιστρο/.test(err || '') && !writes(S).length, { err, w: writes(S).length });
+      await pg.locator('#modalBody [data-fee="dR"]').fill('1234');
+      await pg.locator('#_wiAsgOk').click();
+    });
+    ok(scn + '.partner', 'the dialog asks the export fee', !!res.dialog && /Κόμιστρο εξαγωγής/.test(res.dialog), res);
+    ok(scn + '.partner', 'the table: E004 has partner P001 and fee 1234, E002 cleared',
+      link(fld(S, 'recWiE004', 'Partner')) === 'recWiP001' && Number(fld(S, 'recWiE004', 'Partner Rate')) === 1234 && !link(fld(S, 'recWiE002', 'Partner')),
+      { e4: [fld(S, 'recWiE004', 'Partner'), fld(S, 'recWiE004', 'Partner Rate')], e2: fld(S, 'recWiE002', 'Partner') });
+    ok(scn + '.partner', 'no page errors', !S.pageErrors.length, S.pageErrors);
+    await page.context().close();
+  }
+  {
+    const { page, S } = await openBoard(browser, origin);
+    const res = await asgDrop(page, S, 'recWiE008', 'recWiE009', pg => pg.locator('#_wiAsgNo').click());
+    ok(scn + '.cancel', 'cancel: the dialog opened and nothing was written', !!res.dialog && !writes(S).length, writes(S));
+    await page.context().close();
+  }
+  {
+    const { page, S } = await openBoard(browser, origin, { role: 'warehouse' });
+    const n = await page.evaluate(() => document.querySelectorAll('#content .wi4 [data-asg-src]').length);
+    ok(scn + '.role', 'warehouse (planning view): no box is draggable', n === 0 && !writes(S).length, n);
+    await page.context().close();
+  }
+}
 async function scnUnassigned(browser, origin) {
   {
     const { page } = await openBoard(browser, origin);
@@ -1705,8 +2020,9 @@ async function scnUnassigned(browser, origin) {
     }), null, { mutate });
     ok(scn, 'E003 drawn matched to I007 on both boards, the unmatch reports success', res.off.r.ok && res.on.r.ok && res.off.r.v === true && res.on.r.v === true, { v1: res.off.r, v4: res.on.r });
     ok(scn, 'v4 writes = v1 writes (table, record, fields)', JSON.stringify(res.on.w) === JSON.stringify(res.off.w), { v1: res.off.w, v4: res.on.w });
-    ok(scn, 'the table says so: match cleared, I007 keeps its own truck T014 and status', !fld(res.on.S, 'recWiE003', 'Matched Import ID') &&
-      link(fld(res.on.S, 'recWiI007', 'Truck')) === 'recWiT014' && fld(res.on.S, 'recWiI007', 'Status') === 'Assigned', res.on.w);
+    // owner 24/11 «πάντα» (replaces 8/11 #10): the import loses its own truck too; the export keeps none.
+    ok(scn, 'the table says so: match cleared, I007 loses its own truck T014, back to Pending', !fld(res.on.S, 'recWiE003', 'Matched Import ID') &&
+      !link(fld(res.on.S, 'recWiI007', 'Truck')) && fld(res.on.S, 'recWiI007', 'Status') === 'Pending', res.on.w);
     const sent = S => S.costs.filter(c => !/^GET /.test(c));
     ok(scn, 'P&L: the export\'s trip only read (no trip → nothing sent to /costs)', !sent(res.on.S).length && !sent(res.off.S).length && res.on.S.costs.some(c => /^GET \/costs\/rt\?/.test(c)), { v1: res.off.S.costs, v4: res.on.S.costs });
     ok(scn, 'no page errors', !res.on.errs.length && !res.off.errs.length, { v1: res.off.errs, v4: res.on.errs });
@@ -1714,7 +2030,8 @@ async function scnUnassigned(browser, origin) {
   {
     // E003 waits alone on a trip of its own (cleared earlier, no vehicle); the
     // own-truck import I007 was matched after that and rides its own trip. The
-    // unmatch must leave I007's truck and trip alone (review 8/11).
+    // unmatch takes I007's leg off ITS trip first, then its truck (owner 24/11
+    // «πάντα», replacing the 8/11 #10 exception); E003's trip is not touched.
     const scn = 'unassigned.unmatchOwnTrip';
     const mutate = db => { db[T.ORDERS].find(r => r.id === 'recWiE003').fields['Matched Import ID'] = 'recWiI007'; };
     const rts = [{ id: 78, code: 'RT-E', status: 'open', ct_rt_legs: [{ order_id: 9103, direction: 'EXPORT' }] },
@@ -1724,8 +2041,8 @@ async function scnUnassigned(browser, origin) {
       return r && r.importId === 'recWiI007' ? _wiRemoveImport(r.id).then(v => ({ ok: true, v })) : { ok: false, importId: r && r.importId };
     }); }, null, { mutate });
     ok(scn, 'the unmatch reports success on both boards', res.off.r.ok && res.on.r.ok && res.off.r.v === true && res.on.r.v === true, { v1: res.off.r, v4: res.on.r });
-    ok(scn, 'nothing sent to /costs: I007 stays on its own trip', [res.on.S, res.off.S].every(S => !S.costs.some(c => !/^GET /.test(c))), { v1: res.off.S.costs, v4: res.on.S.costs });
-    ok(scn, 'the table says so: match cleared, I007 keeps T014', !fld(res.on.S, 'recWiE003', 'Matched Import ID') && link(fld(res.on.S, 'recWiI007', 'Truck')) === 'recWiT014'
+    ok(scn, 'I007\'s leg leaves its own trip and nothing else is sent to /costs', [res.on.S, res.off.S].every(S => { const w = S.costs.filter(c => !/^GET /.test(c)); return w.length === 1 && w[0] === 'DELETE /costs/rt/79/legs?order_id=9135'; }), { v1: res.off.S.costs, v4: res.on.S.costs });
+    ok(scn, 'the table says so: match cleared, I007 has no truck', !fld(res.on.S, 'recWiE003', 'Matched Import ID') && !link(fld(res.on.S, 'recWiI007', 'Truck'))
       && JSON.stringify(res.on.w) === JSON.stringify(res.off.w), { v1: res.off.w, v4: res.on.w });
     ok(scn, 'no page errors', !res.on.errs.length && !res.off.errs.length, { v1: res.off.errs, v4: res.on.errs });
   }
@@ -1744,6 +2061,37 @@ async function scnUnassigned(browser, origin) {
     ok(scn, 'E003 drawn matched to I004 on both boards, the unmatch reports success', res.off.r.ok && res.on.r.ok && res.off.r.v === true && res.on.r.v === true, { v1: res.off.r, v4: res.on.r });
     ok(scn, 'the import\'s leg leaves the export\'s waiting trip (DELETE …/legs?order_id=9132)', [res.on.S, res.off.S].every(S => S.costs.includes('DELETE /costs/rt/77/legs?order_id=9132')), { v1: res.off.S.costs, v4: res.on.S.costs });
     ok(scn, 'v4 writes = v1 writes; the match cleared', JSON.stringify(res.on.w) === JSON.stringify(res.off.w) && !fld(res.on.S, 'recWiE003', 'Matched Import ID'), { v1: res.off.w, v4: res.on.w });
+    ok(scn, 'no page errors', !res.on.errs.length && !res.off.errs.length, { v1: res.off.errs, v4: res.on.errs });
+  }
+  // Code review high of #332 (24/11, pre_existing): I007 rides its own truck
+  // T014 on its own trip 79, and is dragged onto E008 (truck T008, trip 80).
+  // Its leg leaves trip 79 BEFORE the export's vehicle is written on it —
+  // otherwise rt_sync_from_order copies T008 onto trip 79 and the pair ends on
+  // two live trips (GI-MUV7FNKE / B-77). A payroll line on trip 79: refused,
+  // nothing written.
+  const ownTrips = ledger => [{ id: 80, code: 'RT-E8', status: 'open', ledger_entry: null, ct_rt_legs: [{ order_id: 9108, direction: 'EXPORT' }] },
+    { id: 79, code: 'RT-I7', status: 'open', ledger_entry: ledger, ct_rt_legs: [{ order_id: 9135, direction: 'IMPORT' }] }];
+  const toE008 = async page => `#wi-ci-${await rowOf(page, 'recWiE008')}`;
+  {
+    const scn = 'unassigned.matchOwnTrip';
+    const res = await twin(browser, origin, scn, async (page, S) => { S.rts = ownTrips(null); S.rtsLive = true; return htmlDrag(page, '#wi-imp-recWiI007', await toE008(page)); });
+    ok(scn, 'source and target found on both boards', res.off.r.ok && res.on.r.ok, { v1: res.off.r, v4: res.on.r });
+    const order = S => { const d = S.log.findIndex(x => x.k === 'rtleg' && x.path === '/costs/rt/79/legs?order_id=9135');
+      const p = S.log.findIndex(x => x.k === 'patch' && x.id === 'recWiI007' && x.fields && 'Truck' in x.fields); return { d, p }; };
+    ok(scn, 'DELETE /costs/rt/79/legs?order_id=9135 BEFORE the PATCH of I007\'s vehicle, on both boards',
+      [res.on.S, res.off.S].every(S => { const o = order(S); return o.d >= 0 && o.p > o.d; }), { v1: order(res.off.S), v4: order(res.on.S) });
+    ok(scn, 'v4 writes = v1 writes (table, record, fields)', JSON.stringify(res.on.w) === JSON.stringify(res.off.w), { v1: res.off.w, v4: res.on.w });
+    ok(scn, 'final ORDERS table identical', res.on.db === res.off.db);
+    ok(scn, 'the table says so: E008 matched to I007, I007 on T008', fld(res.on.S, 'recWiE008', 'Matched Import ID') === 'recWiI007' && link(fld(res.on.S, 'recWiI007', 'Truck')) === 'recWiT008', res.on.w);
+    ok(scn, 'trip 79 left empty and cancelled', [res.on.S, res.off.S].every(S => S.rts.find(t => t.id === 79).status === 'cancelled'));
+    ok(scn, 'no page errors', !res.on.errs.length && !res.off.errs.length, { v1: res.off.errs, v4: res.on.errs });
+  }
+  {
+    const scn = 'unassigned.matchOwnTripPayroll';
+    const res = await twin(browser, origin, scn, async (page, S) => { S.rts = ownTrips({ id: 5, expenses: null }); S.rtsLive = true; return htmlDrag(page, '#wi-imp-recWiI007', await toE008(page)); });
+    ok(scn, 'source and target found on both boards', res.off.r.ok && res.on.r.ok, { v1: res.off.r, v4: res.on.r });
+    ok(scn, 'nothing written: no ORDERS write, no leg DELETE', !res.on.w.length && !res.off.w.length && [res.on.S, res.off.S].every(S => !S.log.some(x => x.k === 'rtleg')), { v1: res.off.w, v4: res.on.w });
+    ok(scn, 'the refusal is said, in words (no RT code)', [res.on, res.off].every(x => x.toasts.some(t => /μισθοδοσίας/.test(t) && /ΔΕΝ έγινε/.test(t) && !/RT-/.test(t))), { v1: res.off.toasts, v4: res.on.toasts });
     ok(scn, 'no page errors', !res.on.errs.length && !res.off.errs.length, { v1: res.off.errs, v4: res.on.errs });
   }
 }
@@ -2056,7 +2404,8 @@ async function scnMenu(browser, origin) {
       const mem = m.items.filter(i => i.member);
       ok(scn, 'groupage ×3: one «▸» line per member (box icon + chevron), each with its own «Άνοιγμα παραγγελίας»', mem.length === 3 && mem.every(i => i.icon)
         && memberSubs.length === 3 && memberSubs.every(s => /^Άνοιγμα παραγγελίας/.test((s.items[0] || {}).label || '')), { mem, subs: memberSubs.map(s => s.items.map(i => i.label)) });
-      ok(scn, 'relabels: «Groupage εξαγωγών…», «Εκτύπωση / WhatsApp…»', top.some(i => /^Groupage εξαγωγών/.test(i.label)) && top.concat(subItems).some(i => /^Εκτύπωση \/ WhatsApp/.test(i.label)), top.map(i => i.label));
+      // «Groupage εξαγωγών…» left the board with PR #322 (owner 15/11, decision 3): a groupage opens in the form.
+      ok(scn, 'relabels: «Άνοιγμα στη φόρμα», «Εκτύπωση / WhatsApp…»', top.some(i => /^Άνοιγμα στη φόρμα$/.test(i.label) && /^_wiGroupOpen\(\d+\)/.test(i.onclick || '')) && top.concat(subItems).some(i => /^Εκτύπωση \/ WhatsApp/.test(i.label)), top.map(i => i.label));
     }
     await page.keyboard.press('Escape'); await page.waitForTimeout(150);
     if (m.how === 'plane') {
@@ -2765,18 +3114,11 @@ async function scnKeys(browser, origin) {
   await page.keyboard.press('ArrowDown');
   ok('keys', 'with the command palette open nothing acts', (await st()).focus === f0);
   await page.evaluate(() => { const p = document.getElementById('cmdk-overlay'); if (p) { p.style.display = 'none'; if (p.dataset.rig) p.remove(); } });
-  // core/ui.js is shared on purpose: Weekly National's ⋯ menu gets the same
-  // keys — Esc closes it, ← under it leaves WNATL.week (F1).
-  await page.evaluate(() => navigate('weekly_natl')); await page.waitForTimeout(2500);
-  const wn = await page.evaluate(() => ({ btn: !!document.querySelector('#content .wk-more-t'), week: typeof WNATL !== 'undefined' ? WNATL.week : null }));
-  if (wn.btn) {
-    await page.click('#content .wk-more-t'); await page.waitForTimeout(100);
-    await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(600);
-    const wl = await page.evaluate(() => ({ week: WNATL.week, open: !document.querySelector('#content .wk-more-m').hidden }));
-    await page.keyboard.press('Escape'); await page.waitForTimeout(100);
-    const we = await page.evaluate(() => { const t = document.querySelector('#content .wk-more-t'); return { open: !document.querySelector('#content .wk-more-m').hidden, exp: t.getAttribute('aria-expanded'), focus: document.activeElement === t }; });
-    ok('keys', 'Weekly National ⋯: ← under it leaves WNATL.week, Esc closes it and focuses ⋯', wl.week === wn.week && wl.open && !we.open && we.exp === 'false' && we.focus, { wn, wl, we });
-  } else ok('keys', 'Weekly National renders its ⋯ menu in the rig', false, wn);
+  // Weekly National's menu and the arrow keys: since national v5 went on for everyone (28537f32, 28/10, WN_V5 'on')
+  // the old board with its ⋯ (.wk-more-t) is never drawn. v5's ✈ menu (role=menu, → under it changes no week, Esc
+  // closes it; ← is checked inside a submenu) is checked in its own rig, tests/critics/wn5-board-rig.js, against a
+  // /plan/board this rig does not stub. The old board stays in the code as the rollback (config.js WN_V5 'pilot'/'off'):
+  // no rig drives its keys any more; the shared wk-more key handling is still checked through «Προβολή» above.
   // Off the page: a v4 key must never act on another page.
   await page.evaluate(() => navigate('dashboard')); await page.waitForTimeout(1200);
   const errs0 = S.pageErrors.length;
@@ -3069,7 +3411,9 @@ async function scnSaveFail(browser, origin) {
     // The form's create, as orders_intl does it: the record exists, then the
     // pending match is consumed (the rig does not type the whole order form).
     S.fail.patch = {}; S.log = [];
-    S.db[T.ORDERS].push({ id: 'recWiNEW901', fields: { Type: 'International', Direction: 'Import', Status: 'Pending', 'Loading DateTime': '2026-10-08T05:00:00.000Z', 'Delivery DateTime': '2026-10-10T07:00:00.000Z', 'Total Pallets': 4 } });
+    // 'Order No' as the base gives every order (orders.id): since PR #333 (24/11) a match reads the import's own
+    // trip first and refuses an order with no number (as recWiNEW902 above).
+    S.db[T.ORDERS].push({ id: 'recWiNEW901', fields: { Type: 'International', Direction: 'Import', Status: 'Pending', 'Order No': 9903, 'Loading DateTime': '2026-10-08T05:00:00.000Z', 'Delivery DateTime': '2026-10-10T07:00:00.000Z', 'Total Pallets': 4 } });
     await page.evaluate(() => _wiConsumePendingMatch('recWiNEW901', { Direction: 'Import' }));
     await page.evaluate(() => { if (typeof closeModal === 'function') closeModal(); });
     await page.waitForTimeout(500); await settle(page, S, 1500);
@@ -3510,8 +3854,8 @@ async function scnStyles(browser, origin) {
     C.menu = await menuStyles(page);
     C.danger = await page.evaluate(([tok]) => eval(tok)('--danger'), [TOKEN_JS]);
     await page.evaluate(() => _wiCtxClose());
-    const r23 = await rowOf(page, 'recWiE023'), r24 = await rowOf(page, 'recWiE024'), r14 = await rowOf(page, 'recWiI014');
-    for (const h of [`_wiPanelGroupBuild(${r7},false)`, `_wiPanelGroupBuild(${r14},true)`, `_wiPanelRota(${r23})`, `_wiPanelJoinLoad(${r24})`]) {
+    const r23 = await rowOf(page, 'recWiE023');
+    for (const h of [`_wiPanelRota(${r23})`]) {   // the group windows went 15/11
       await page.evaluate(x => { try { (0, eval)(x); } catch (e) { /* the twin decides */ } }, h); await page.waitForTimeout(350);
       C['panel ' + h] = await cap(page, '#wi-panel');
       await page.evaluate(() => { if (typeof _wiPanelClose === 'function') _wiPanelClose(); }); await page.waitForTimeout(150);
@@ -3768,8 +4112,10 @@ async function scnOffline(browser, origin) {
     const r = await page.evaluate(() => (WINTL._syncLog || {}).recWiE007 || null);
     const ev = await evs(page);
     const ticks = ev.filter(e => e.k === 'toast' && /✓/.test(String(e.a[0]))).map(e => String(e.a[0]));
-    ok(scn, 'logged «Χωρίς σύνδεση — … μπήκε σε αναμονή, δεν είναι ακόμη στη βάση», never «η ανάθεση γράφτηκε»', st === 'err' && !!r && /Χωρίς σύνδεση/.test(r.msg), r);
-    ok(scn, 'no ✓ toast, no downstream sync, zero PATCHes at the facade (queued only)', !ticks.length && !ev.some(e => e.k === 'sync') && !patches(S).length, { ticks, p: patches(S) });
+    // T8 (owner 27/11/2026): nothing is queued offline any more; the save is refused at once and said
+    // («Δεν υπάρχει σύνδεση: αυτή η αλλαγή δεν στάλθηκε», core/api.js), the row says it was not written.
+    ok(scn, 'refused and logged «ΔΕΝ γράφτηκε», never «η ανάθεση γράφτηκε» (T8: no queue)', st === 'err' && !!r && /ΔΕΝ γράφτηκε/.test(r.msg), r);
+    ok(scn, 'no ✓ toast, no downstream sync, zero PATCHes at the facade (refused in the browser)', !ticks.length && !ev.some(e => e.k === 'sync') && !patches(S).length, { ticks, p: patches(S) });
     await page.context().setOffline(false);
     await page.context().close();
   }
@@ -3784,7 +4130,7 @@ async function scnOffline(browser, origin) {
     const st = await syncSettled(page, 'recWiE006', 30000);
     const r = await page.evaluate(() => (WINTL._syncLog || {}).recWiE006 || null);
     const ev = await evs(page);
-    ok(scn, 'the match is logged «Χωρίς σύνδεση — … μπήκε σε αναμονή», not «Αποθηκεύτηκε»', st === 'err' && !!r && /Χωρίς σύνδεση/.test(r.msg), r);
+    ok(scn, 'the match is refused and logged «ΔΕΝ γράφτηκε», not «Αποθηκεύτηκε» (T8: no queue)', st === 'err' && !!r && /ΔΕΝ γράφτηκε/.test(r.msg), r);
     ok(scn, 'no downstream sync for it, zero PATCHes at the facade', !ev.some(e => e.k === 'sync') && !patches(S).length, patches(S));
     await page.context().setOffline(false);
     await page.context().close();
@@ -4747,7 +5093,9 @@ async function scnVs(browser, origin) {
     await vsOpenForm(page);
     const l0 = S.log.length;
     const ev = await vsSubmit(page, S);
-    const op = S.log.slice(l0).filter(x => x.k === 'patch' && x.tid === T.ORDERS && x.id === VS.O && x.fields && 'Direction' in x.fields);
+    // The form's own PATCH: since T208 (30/11) an edit sends only what changed, so it is the one that carries the
+    // 'Veroia Switch' (always sent, the plan_bridge_on_order anchor), no longer the one that carries 'Direction'.
+    const op = S.log.slice(l0).filter(x => x.k === 'patch' && x.tid === T.ORDERS && x.id === VS.O && x.fields && 'Veroia Switch' in x.fields);
     ok(scn, 'the form saved the order', op.length === 1 && op[0].status === 200, op.map(x => x.status));
     ok(scn, 'no cross-dock in the order\'s PATCH (it already has one)', op[0] && !('Cross-dock Date' in op[0].fields) && !('VS CD Date' in op[0].fields), op[0] && Object.keys(op[0].fields));
     const cdw = S.log.slice(l0).filter(x => x.k === 'patch' && x.id === VS.CD);
@@ -4769,7 +5117,7 @@ async function scnVs(browser, origin) {
     ok(scn, 'both delivery dates moved one day in the form', moved.every(Boolean), moved);
     const l1 = S.log.length;
     await vsSubmit(page, S);
-    const op2 = S.log.slice(l1).filter(x => x.k === 'patch' && x.tid === T.ORDERS && x.id === VS.O && x.fields && 'Direction' in x.fields);
+    const op2 = S.log.slice(l1).filter(x => x.k === 'patch' && x.tid === T.ORDERS && x.id === VS.O && x.fields && 'Veroia Switch' in x.fields);
     ok(scn, 'still no cross-dock in the order\'s PATCH', op2[0] && !('Cross-dock Date' in op2[0].fields) && !('VS CD Date' in op2[0].fields), op2[0] && op2[0].fields);
     const trig = S.log.slice(l1).filter(x => x.k === 'trigger' && x.name === '028 cross-dock');
     ok(scn, 'the cross-dock moved ONCE (7/10 → 8/10)', trig.length === 1 && vsRow(S, T.ORDERS, VS.O)['VS CD Date'] === '2026-10-08', [trig, vsRow(S, T.ORDERS, VS.O)['VS CD Date']]);
@@ -4862,7 +5210,7 @@ async function scnVs(browser, origin) {
       date: scnDate, keys: scnKeys, search: scnSearch, savefail: scnSaveFail, presence: scnPresence, conflict: scnConflict, fallback: scnFallback, styles: scnStyles,
       twins: scnTwins, queue: scnQueue, unread: scnUnread,
       print: scnPrint, shift: scnShift, late: scnLate, offline: scnOffline, quiet: scnQuiet, natmissing: scnNatMissing, paper: scnPaper, done: scnDone, twoday: scnTwoDay, w1440: scnW1440, parity: scnParity,
-      vs: scnVs, v5: scnV5, v5err: scnV5Err, vsnote: scnVsNote, vsform: scnVsForm, del428: scnDel428, numbers: scnNumbers, rotaweek: scnRotaWeek, unassigned: scnUnassigned };
+      vs: scnVs, v5: scnV5, v5err: scnV5Err, vsnote: scnVsNote, vsform: scnVsForm, del428: scnDel428, numbers: scnNumbers, rotaweek: scnRotaWeek, unassigned: scnUnassigned, dqueue: scnDqueue, asgdrag: scnAsgDrag };
     // A watchdog per scenario: one missing locator or one write that never
     // settles fails THAT scenario, closes its pages, and the run goes on.
     const WATCHDOG_MS = 360000;

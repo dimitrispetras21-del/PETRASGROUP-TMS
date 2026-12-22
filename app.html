@@ -7,10 +7,12 @@
   <meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Petras Group TMS</title>
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=1795180000">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=1795180000">
 <!-- DM Sans 600/700: το TRIP PnL (Figma 28/8) ζητά πραγματικά SemiBold/Bold
      ποσά — χωρίς αυτά ο browser συνθέτει faux-bold απ' το 500. -->
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=DM+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/style.css?v=1794580000">
+<link rel="stylesheet" href="assets/style.css?v=1796950000">
 <link rel="stylesheet" href="assets/route-diagram.css?v=1794420000">
 </head>
 <body>
@@ -105,41 +107,46 @@
   crossorigin="anonymous"
   defer></script>
 <!-- 1. Config (credentials, table IDs, role matrix) -->
-<script src="config.js?v=1794490000"></script>
+<script src="config.js?v=1797540000"></script>
 <!-- 1b. Session streak: BEFORE auth.js, because a page auth.js turns away runs no script after it -->
 <script src="core/session-streak.js?v=1791464457"></script>
 <!-- 2. Core: constants → auth → api → utils → ui → entity → router -->
 <script src="core/dkv-parser.js?v=1794030000"></script>
 <script src="core/constants.js?v=1793820000"></script>
 <script src="core/auth.js?v=1791464457"></script>
-<script src="core/api.js?v=1793482508"></script>
+<script src="core/api.js?v=1796820000"></script>
 <!-- 2a. National v5 (F4α): the one client of /plan/* — inert at load, used only by the v5 board (FEATURES.WN_V5). -->
-<script src="core/plan-api.js?v=1794540000"></script>
+<script src="core/plan-api.js?v=1797321000"></script>
 <!-- 2b. National v5 F5 (FE-1): PlanConfig.load() = has day L happened (GET /plan/config); inert at load. -->
 <script src="core/plan-config.js?v=1793550000"></script>
 <!-- F36: the login window over the page (core/api.js opens it on a 401) and the new-version reload that waits for open forms. -->
 <script src="core/relogin.js?v=1793482508"></script>
 <script src="core/sw-update.js?v=1793482508"></script>
+<!-- T188: the page read again when someone else changed it or the user comes back to the tab, never over an open form; inert at load. -->
+<script src="core/fresh-on-return.js?v=1795800000"></script>
 <script src="core/countries.js?v=1788767479"></script>
 <script src="core/utils.js?v=1793482508"></script>
 <!-- The printed week (owner 10/11): pure, plain rows in and HTML out; the board modules feed it. -->
-<script src="core/week-paper.js?v=1794580000"></script>
-<script src="core/tms-week.js?v=1794690000"></script>
+<script src="core/week-paper.js?v=1797530000"></script>
+<script src="core/tms-week.js?v=1797970000"></script>
   <script src="core/share-helpers.js?v=1790108919"></script>
 <script src="core/ui.js?v=1792010591"></script>
-<script src="core/entity.js?v=1793500300"></script>
+<script src="core/entity.js?v=1795720000"></script>
 <script src="core/data-helpers.js?v=1791230000"></script>
-<script src="core/plain-ref.js?v=1794460000"></script>
-<script src="core/form-helpers.js?v=1794310000"></script>
+<script src="core/plain-ref.js?v=1796400000"></script>
+<script src="core/form-helpers.js?v=1797010000"></script>
 <script src="core/scan-helpers.js?v=1790625635"></script>
 <script src="core/doc-text.js?v=1790625635"></script>
 <script src="core/scan-engine-v2.js?v=1790625635"></script>
 <script src="core/doc-viewer.js?v=1790625635"></script>
-<script src="core/order-docs.js?v=1794470000"></script>
-<script src="core/stops-helpers.js?v=1794680000"></script>
+<script src="core/order-docs.js?v=1794700000"></script>
+<script src="core/stops-helpers.js?v=1794750000"></script>
+<script src="core/load-group.js?v=1794740000"></script>
+<script src="core/loc-hours.js?v=1797010000"></script>
+<script src="core/load-plan.js?v=1794770000"></script>
 <script src="core/vs-dates.js?v=1791757438"></script>
 <script src="core/pa-helpers.js?v=1791147854"></script>
-<script src="core/router.js?v=1792003704"></script>
+<script src="core/router.js?v=1795800000"></script>
 <script src="core/icons.js?v=1791745808"></script>
 <script src="core/command-palette.js?v=1791745808"></script>
 <script src="core/metrics.js?v=1792620991"></script>
@@ -150,15 +157,16 @@
 <script src="core/command-center.js?v=1790658873"></script>
 <script src="core/ai-chat.js?v=1793187358"></script>
 <script src="core/pallet-feed.js?v=1794160000"></script>
-<script src="core/rt-feed.js?v=1794460000"></script>
+<script src="core/rt-feed.js?v=1794740000"></script>
 <script src="core/relay.js?v=1792092833"></script>
 <!-- 2b. Weekly International v4 (TECH_DESIGN §a.1): pure logic + presence client. Inert while FEATURES.WI_V2 is 'off'. -->
-<script src="core/wi4-logic.js?v=1794600000"></script>
+<script src="core/wi4-logic.js?v=1794770000"></script>
 <script src="core/wi4-presence.js?v=1791699986"></script>
 <!-- 2c. Weekly National v5 (F4α): pure rules of the v5 board (no DOM, no Date.now) — inert at load. -->
-<script src="core/wn5-logic.js?v=1794430000"></script>
-<script src="core/wn5-labels.js?v=1794310000"></script>
+<script src="core/wn5-logic.js?v=1796950000"></script>
+<script src="core/wn5-labels.js?v=1796600000"></script>
 <script src="core/plan-ids.js?v=1793820000"></script>
+<script src="core/load-board.js?v=1797437000"></script>
 <!-- 2d. Route diagram (owner 8/11): one shared vertical route of an order / RT for Weekly National v5 and the
      two week panels. Pure (no fetch); the adapters read WN5L at call time. route-diagram-column.js = the DOM of
      the 400px column beside the week cards on wide screens (owner 8/11), shared by the two week panels. -->
@@ -168,47 +176,50 @@
 <!-- 3. Modules -->
 <script src="modules/preorder.js?v=1793185134"></script>
 <script src="modules/dashboard.js?v=1792009610"></script>
-<script src="modules/weekly_intl.js?v=1794690000"></script>
-<script src="modules/weekly_intl_v2.js?v=1794690000"></script>
-<script src="modules/wi4_actions.js?v=1794600000"></script>
-<script src="modules/weekly_natl.js?v=1793048102"></script>
-  <script src="modules/daily_ramp.js?v=1793213921"></script>
-  <script src="modules/costs.js?v=1794530000"></script>
-  <script src="modules/payroll.js?v=1791230000"></script>
+<script src="modules/weekly_intl.js?v=1797970000"></script>
+<script src="modules/weekly_intl_v2.js?v=1797970000"></script>
+<script src="modules/wi4_actions.js?v=1794720000"></script>
+<script src="core/driver-queue.js?v=1796810000"></script>
+<script src="modules/wi4_driver_queue.js?v=1797970000"></script>
+<script src="modules/weekly_natl.js?v=1794720000"></script>
+  <script src="modules/daily_ramp.js?v=1797550000"></script>
+  <script src="modules/costs.js?v=1797110000"></script>
+  <script src="modules/payroll.js?v=1796600000"></script>
   <script src="modules/payroll_print.js?v=1791230000"></script>
   <script src="modules/expenses.js?v=1792092833"></script>
   <script src="modules/expenses_import.js?v=1794030000"></script>
-  <script src="modules/maintenance.js?v=1793185189"></script>
-  <script src="modules/orders_intl.js?v=1794680000"></script>
-<script src="modules/orders_natl.js?v=1794190000"></script>
+  <script src="modules/maintenance.js?v=1797550000"></script>
+  <script src="modules/orders_intl.js?v=1797010000"></script>
+  <script src="modules/orders_intl_group.js?v=1795770000"></script>
+<script src="modules/orders_natl.js?v=1796010000"></script>
 <!-- 3a. Weekly National v5 (F4α): inert while FEATURES.WN_V5 is 'off' (one seam line in modules/weekly_natl.js). -->
-<script src="modules/weekly_natl_v5.js?v=1794690000"></script>
-<script src="modules/wn5_actions.js?v=1794540000"></script>
-<script src="modules/wn5_assign.js?v=1794440000"></script>
-<script src="modules/wn5_veroia.js?v=1794310000"></script>
-<script src="modules/wn5_forms.js?v=1794310000"></script>
-<script src="modules/wn5_sheet.js?v=1794250000"></script>
+<script src="modules/weekly_natl_v5.js?v=1797970000"></script>
+<script src="modules/wn5_actions.js?v=1796950000"></script>
+<script src="modules/wn5_assign.js?v=1796320000"></script>
+<script src="modules/wn5_veroia.js?v=1796800000"></script>
+<script src="modules/wn5_forms.js?v=1796500000"></script>
+<script src="modules/wn5_sheet.js?v=1795690000"></script>
 <script src="modules/wn5_handover.js?v=1794350000"></script>
-<script src="modules/wn5_edit.js?v=1793820000"></script>
-<script src="modules/wn5_compose.js?v=1794540000"></script>
+<script src="modules/wn5_edit.js?v=1796800000"></script>
 <script src="modules/wn5_road.js?v=1793960000"></script>
+<script src="modules/wn5_loads.js?v=1797437000"></script>
   <script src="modules/orders_hub.js?v=1792529441"></script>
-  <script src="modules/orders_catalog.js?v=1793780000"></script>
-  <script src="modules/orders_noprice_view.js?v=1794460000"></script>
+  <script src="modules/orders_catalog.js?v=1797550000"></script>
+  <script src="modules/orders_noprice_view.js?v=1797550000"></script>
   <script src="modules/orders_invoice_ops.js?v=1794460000"></script>
-  <script src="modules/orders_week_view.js?v=1794370000"></script>
-  <script src="modules/orders_invoicing_view.js?v=1794460000"></script>
+  <script src="modules/orders_week_view.js?v=1797550000"></script>
+  <script src="modules/orders_invoicing_view.js?v=1797550000"></script>
 
 <script src="modules/locations.js?v=1793820000"></script>
 <script src="modules/locations_map.js?v=1788704486"></script>
-<script src="modules/daily_ops.js?v=1792786966"></script>
+<script src="modules/daily_ops.js?v=1797550000"></script>
 <script src="modules/pallet_upload.js?v=1788600711"></script>
 <script src="modules/pallet_ledger.js?v=1794140000"></script>
 <script src="modules/pallets_week.js?v=1794370000"></script>
 <script src="modules/performance.js?v=1793187358"></script>
 <script src="modules/ceo_dashboard.js?v=1792102843"></script>
 <script src="modules/metrics_audit.js?v=1793213921"></script>
-<script src="modules/audit_trail.js?v=1794470000"></script>
+<script src="modules/audit_trail.js?v=1796000000"></script>
 <script src="modules/notifications.js?v=1791978903"></script>
 
 <!-- 4. Global error handlers + Init -->
@@ -268,6 +279,11 @@ function init() {
   atPresenceStart(); // Multi-user presence tracking
 }
 init();
+
+// T188 (26/11), T218 (30/11): other users' changes reach the open page (POST /changes every 30 s while visible): busy
+// pages show the count and wait for ↻, the others redraw after 2 min idle; a return after 5 min away draws the page
+// again; never over a form (core/fresh-on-return.js).
+if (typeof tmsFreshWatch === 'function') tmsFreshWatch();
 
 // Register Service Worker for offline mode + auto-update
 if ('serviceWorker' in navigator) {

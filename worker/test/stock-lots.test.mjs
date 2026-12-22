@@ -110,11 +110,12 @@ test('PERMISSIONS: stock_lots per role (owner "*", management GET, accountant GE
   assert.equal(PERMISSIONS.warehouse['*'], undefined);
 });
 
-test('PERMISSIONS: orders / national_orders rows identical to the live Worker (0880e779)', () => {
+test('PERMISSIONS: orders / national_orders rows identical to the live Worker (0880e779), plus the accountant\'s national DELETE (T162)', () => {
   const rows = (role) => ({ star: PERMISSIONS[role]['*'], orders: PERMISSIONS[role].orders, national_orders: PERMISSIONS[role].national_orders });
   assert.deepEqual(rows('owner'), { star: ['GET', 'POST', 'PATCH', 'DELETE'], orders: undefined, national_orders: undefined });
   assert.deepEqual(rows('management'), { star: ['GET'], orders: ['GET', 'POST', 'PATCH'], national_orders: undefined });
-  assert.deepEqual(rows('accountant'), { star: ['GET'], orders: ['GET', 'PATCH'], national_orders: ['GET', 'PATCH'] });
+  // T162 (owner, email 4/12/2026 «Και Accountant»): the accountant deletes a national order too
+  assert.deepEqual(rows('accountant'), { star: ['GET'], orders: ['GET', 'PATCH'], national_orders: ['GET', 'PATCH', 'DELETE'] });
   assert.deepEqual(rows('dispatcher'), { star: undefined, orders: ['GET', 'POST', 'PATCH', 'DELETE'], national_orders: ['GET', 'POST', 'PATCH', 'DELETE'] });
   assert.deepEqual(rows('warehouse'), { star: undefined, orders: ['GET'], national_orders: ['GET'] });
 });

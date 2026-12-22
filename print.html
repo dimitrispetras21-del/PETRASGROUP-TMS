@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <title>Petras Group — Εκτύπωση</title>
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=1795180000">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=1795180000">
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -237,6 +239,14 @@ body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   #doc{padding:6px 10px;max-width:none}
   .stop-card{page-break-inside:avoid}
   .sig-table{page-break-inside:avoid}
+  /* owner 22/12: a driver sheet with one loading and one delivery fits one A4 page.
+     Only the gaps between the blocks shrink on paper; text sizes stay as they are. */
+  .doc-header{padding-bottom:12px;margin-bottom:12px}
+  .vb,.route2,.rate2,.chk,.contact2{margin-bottom:8px}
+  .cargo,.meta{margin-bottom:10px}
+  .cmr-keep{margin:-4px 0 10px}
+  .tl{margin:2px 0 10px}
+  .notes-box{margin:8px 0}
 }
 </style>
 </head>
@@ -246,6 +256,8 @@ body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 
 <script src="core/share-helpers.js?v=1787730518"></script>
 <script src="core/countries.js"></script>
+<script src="core/load-group.js?v=1794740000"></script>
+<script src="core/loc-hours.js?v=1797010000"></script>
 <script>
 // Airtable token REMOVED (S-1 remediation, 2026-07-13). This page now reads
 // through the Cloudflare Worker with the logged-in user's JWT, same as core/api.js.
@@ -414,6 +426,24 @@ function hasTime(s){
   var t=String(s).split('T')[1]; if(!t)return false;
   t=t.slice(0,5); return t!=='00:00'&&t!=='12:00';
 }
+// Owner 10/12: the sheet says the place's hours ON THE STOP'S DAY («Ωράριο Κυρ
+// 13/12: 06:00–18:00»), not the whole week, read by core/loc-hours.js — the same
+// reader the order form fills its «Ώρα» with. {label, val, hot} or null (the
+// place has no hours). A text LocHours cannot read, or a stop without a date,
+// prints the stored text whole, so a hand-written value is never dropped. One
+// producer for the paper card and the WhatsApp text.
+function hoursLine(hours,dt){
+  if(!hours)return null;
+  var L=LBL||LBL_EN, lang=(L===LBL_GR)?'el':'en';
+  // core/loc-hours.js not loaded = the whole text, logged (the sheet still prints)
+  if(typeof LocHours==='undefined'){
+    if(!window.__locHoursMissing){window.__locHoursMissing=true;printLogError(new Error('LocHours not loaded'),'print: hoursLine');}
+    return {label:L.hours,val:String(hours),hot:false};
+  }
+  var h=LocHours.on(hours,dt);
+  if(!h)return {label:L.hours,val:String(hours),hot:false};
+  return {label:L.hours+' '+LocHours.dayName(h,lang)+' '+h.date,val:LocHours.say(h,lang),hot:h.closed};
+}
 // «Κατά CMR» (owner 7/10, Παντελής): the order's temperature is the one its
 // CMR states — no number. The same rule as OrdersCommon.tempText in the app
 // (this page loads no core JS). The flag wins over any figure, the order's or
@@ -458,7 +488,8 @@ function buildCard(num,loc,dtLabel,dt,pals,palType,showDetails,goods,pe,gw,temp,
   var withTime=hasTime(dt);
   var dtLbl=dtLabel==='delivery'?(withTime?L.dtDel:L.dtDelDateOnly):(withTime?L.dtLoad:L.dtLoadDateOnly);
   h+='<div class="f"><b>'+dtLbl+'</b><span class="big">'+escHtml(fmtDT(dt))+'</span></div>';
-  if(loc.hours)h+='<div class="f"><b>'+L.hours+'</b><span>'+escHtml(loc.hours)+'</span></div>';
+  var hl=hoursLine(loc.hours,dt);
+  if(hl)h+='<div class="f"><b>'+escHtml(hl.label)+'</b><span'+(hl.hot?' class="hot"':'')+'>'+escHtml(hl.val)+'</span></div>';
   if(loc.days)h+='<div class="f"><b>'+L.days+'</b><span>'+escHtml(loc.days)+'</span></div>';
   h+='<div class="f"><b>'+L.pal+'</b><span>'+escHtml(pals||'—')+' × '+escHtml(palType||'EUR')+'</span></div>';
   if(showDetails){
@@ -758,12 +789,17 @@ async function loadAll(){
     var htmlArr=[]; _waArr=[];
     var isGroup=items.length>1;
     if(isGroup) htmlArr.push(buildCoverDoc(items));
+    // Owner 17/12: a partner's group order is ONE sheet — carrier, agreed rate, every loading and delivery in
+    // order — not a cover plus one sheet per order. generatePDF still runs for each order: it fills the
+    // per-order WhatsApp texts that stand in if the group text fails (below).
+    var coverOnly=isGroup&&computeIsPartner(items[0].orderRec.fields);
     for(var ii=0;ii<items.length;ii++){
       orderStops=items[ii].stops; // generatePDF/buildLoadHTML/etc. read this module global
       // A group's per-order docs are all bare (no toolbar) — the cover carries
       // the ONE Print/WhatsApp toolbar for the whole packet. Single order: same
       // as before (toolbar on its one and only document).
-      htmlArr.push(generatePDF(items[ii].orderRec, isGroup));
+      var docH=generatePDF(items[ii].orderRec, isGroup);
+      if(!coverOnly) htmlArr.push(docH);
     }
     // Owner 7/10: a group is ONE WhatsApp text (waGroupBuild), not one per order.
     // If it fails, the per-order texts generatePDF built stay — never an empty
@@ -776,6 +812,10 @@ async function loadAll(){
       try{ _waArr=[waGroupBuild(items)]; }
       catch(e){ _waArr=perOrder; window.__waGroupFailed=true; printLogError(e,'print: waGroupBuild'); }
     }
+    // The PDF's file name (pdfFileTitle). The carrier is the first order's, as on the group cover.
+    var f0=items[0].orderRec.fields, isP0=computeIsPartner(f0);
+    window._pdfTitle=pdfFileTitle(pdfCarrierOf(f0,isP0),items.map(function(it){var r=it.orderRec.fields['Reference'];return (r&&/[^\/\\:*?"<>|\s]/.test(r))?r:ordNoOf(it.orderRec);}),isP0);
+    document.title=window._pdfTitle;
     renderDocs(htmlArr);
   }catch(err){
     document.getElementById('loading').innerHTML='<span style="color:#DC2626">Error: '+escHtml(err.message)+'</span>';
@@ -843,6 +883,10 @@ function dtKey(s){
 // e = the routeStops entry, oi = the order's index in items, si = its stop index.
 // The ONLY ordering of a group: the WhatsApp text and the paper cover both read
 // it, so the phone and the paper can never disagree on the sequence.
+// 16/11 (113 «Load Seq»): the order the form sets per point comes FIRST, per
+// side, when every point of that side has a place and no two share it
+// (LoadGroup.seqUsable, the one rule the form and the board use). A Veroia /
+// summary / flat entry has no place, so that side keeps the rule above as it was.
 function groupRoute(items,isPartner,isExport){
   var loads=[],dels=[];
   items.forEach(function(it,oi){
@@ -857,7 +901,13 @@ function groupRoute(items,isPartner,isExport){
       return ka<kb?-1:ka>kb?1:(a.oi-b.oi)||(a.si-b.si);
     });
   }
-  return isExport?{loads:byDate(loads),dels:dels}:{loads:loads,dels:byDate(dels)};
+  function seqOf(x){return x.e.sf?x.e.sf['Load Seq']:null;}
+  // core/load-group.js not loaded = the old order, logged (a driver still gets a sheet)
+  var LG=typeof LoadGroup!=='undefined'?LoadGroup:null;
+  if(!LG&&typeof printLogError==='function')printLogError(new Error('LoadGroup not loaded'),'print: groupRoute');
+  var ls=LG?LG.sortBySeq(loads,seqOf):null;
+  var ds=LG?LG.sortBySeq(dels,seqOf):null;
+  return {loads:ls||(isExport?byDate(loads):loads),dels:ds||(isExport?dels:byDate(dels))};
 }
 
 var WA_EMO=['1️⃣','2️⃣','3️⃣','4️⃣','5️⃣','6️⃣','7️⃣','8️⃣','9️⃣','🔟'];
@@ -876,6 +926,13 @@ function waStopLines(lines,emo,x,tag,pal,after){
   lines.push(emo+' '+fmtDT(x.dt)+(tag?' · '+tag:'')+(pal?' · *'+pal+'*':''));
   lines.push(x.name);
   if(x.addr)lines.push(x.addr);
+  // Owner 10/12: the place's hours ON THE STOP'S DAY (hoursLine) and delivery
+  // days travel with the stop on the phone too, as the paper card prints them
+  // (buildCard). Only stops resolved from a location carry x.loc; the Veroia
+  // cross-dock and summary-only stops print as before.
+  var lc=x.loc||{}, L=LBL||LBL_EN, hl=hoursLine(lc.hours,x.dt);
+  if(hl)lines.push((hl.hot?'⚠️ ':'🕒 ')+hl.label+': '+(hl.hot?'*'+hl.val+'*':hl.val));
+  if(lc.days)lines.push('📅 '+L.days+': '+lc.days);
   if(x.lat&&x.lng){
     // Pantelis 7/10: drivers type the coordinates into the truck's GPS unit,
     // which takes numbers, not a link. Inside the URL they were glued to
@@ -1073,6 +1130,31 @@ function vehLineOf(f,isPartner){
     :(function(){var d=allDrivers.find(function(r){return f['Driver']&&r.id===f['Driver'][0];}),tk=allTrucks.find(function(r){return f['Truck']&&r.id===f['Truck'][0];}),tr=allTrailers.find(function(r){return f['Trailer']&&r.id===f['Trailer'][0];});
       return [(d&&d.fields['Full Name']),[(tk&&tk.fields['License Plate']),(tr&&tr.fields['License Plate'])].filter(Boolean).join(' / ')].filter(Boolean).join(' · ');})();
 }
+// Owner 25/11: «Save as PDF» names the file after document.title, which was the
+// fixed «Petras Group — Εκτύπωση» for every sheet — a folder of identical
+// names. The title is now «<carrier> - <Reference>»: the partner's company, or
+// for the own fleet the driver AND the truck plate (owner's choice, 25/11).
+// Reference is the client's order number ('Order Number' does not exist);
+// 'Order No' / the record id stand in only when it is empty, so a title is
+// never blank. A group lists every member's reference (the packet is one PDF).
+function pdfCarrierOf(f,isPartner){
+  if(isPartner){
+    var p=allPartners.find(function(r){return f['Partner']&&r.id===f['Partner'][0];});
+    return (p&&p.fields['Company Name'])||'';
+  }
+  var d=allDrivers.find(function(r){return f['Driver']&&r.id===f['Driver'][0];}),
+      tk=allTrucks.find(function(r){return f['Truck']&&r.id===f['Truck'][0];});
+  return [(d&&d.fields['Full Name']),(tk&&tk.fields['License Plate'])].filter(Boolean).join(' ');
+}
+function pdfFileTitle(carrier,refs,isPartner){
+  // Characters no file system accepts (Windows is the strictest) become a space.
+  var clean=function(s){return String(s==null?'':s).replace(/[\/\\:*?"<>|\u0000-\u001F]/g,' ').replace(/\s+/g,' ').trim();};
+  var who=clean(carrier)||(isPartner?'Partner Assignment Order':'Εντολή Οδηγού');
+  var seen={}, list=(refs||[]).map(clean).filter(function(r){return r&&!seen[r]&&(seen[r]=1);});
+  var refTxt=list.length>3?list.slice(0,3).join(', ')+' +'+(list.length-3):list.join(', ');
+  // A trailing dot or space is dropped by Windows; keep the name tidy.
+  return (refTxt?who+' - '+refTxt:who).slice(0,150).replace(/[.\s]+$/,'');
+}
 function generatePDF(orderRec, bare){ // bare (Wave 3): no toolbar — docs 2..N of a group
   var f=orderRec.fields;
   var isExport=leg==='export';
@@ -1101,7 +1183,13 @@ function generatePDF(orderRec, bare){ // bare (Wave 3): no toolbar — docs 2..N
   // simulated Veroia-Switch leg above) goes between loading and unloading,
   // in the timeline order the driver actually visits them, numbered on from
   // the loadings — buildCard increments _stopSeq as each function is called.
-  var cdHTML=buildCrossdockHTML(f);
+  // Owner 8/12: with Veroia Switch ON that stop IS the Veroia card above (the
+  // export loading / the import delivery), so printing it again listed Veroia
+  // twice — «1 LOADING Veroia, 2 CROSS-DOCK Veroia» on a partner's order whose
+  // job is one pickup, Veroia → client. Every Cross-dock row in the database
+  // belongs to a VS order (193 of 193, 8/12), and the WhatsApp text
+  // (routeStops) already lists Veroia once: the paper now says the same.
+  var cdHTML=veroiaSwitch?'':buildCrossdockHTML(f);
   // Owner 21/10: the deliveries are numbered from 1 again, as in the WhatsApp
   // text («ΠΑΡΑΔΟΣΗ 2» on the phone = card 2 here), not on from the loadings.
   _stopSeq=0;
@@ -1348,7 +1436,16 @@ function buildCoverDoc(items){
   var truck=allTrucks.find(function(r){return f0['Truck']&&r.id===f0['Truck'][0];})||{};
   var trailer=allTrailers.find(function(r){return f0['Trailer']&&r.id===f0['Trailer'][0];})||{};
   var df=driver.fields||{}, tf=truck.fields||{}, trf=trailer.fields||{};
-  var vbHTML=isPartner?'':'<div class="vb">'+
+  // Owner 17/12: the partner's cover named no carrier at all (no company, no plates) and its signature box read
+  // «Οδηγός · —», so the first page of the packet a partner receives did not say the load is his. The cover now
+  // names the carrier as each order's sheet does (Company Name, plates), from the first member that has one.
+  var pRec=items.map(function(it){return it.orderRec.fields;}).find(function(f){return f['Partner']&&f['Partner'][0];})||{};
+  var pf=(allPartners.find(function(r){return pRec['Partner']&&r.id===pRec['Partner'][0];})||{}).fields||{};
+  var vbHTML=isPartner?'<div class="vb">'+
+    '<div class="c"><div class="k">Carrier</div><div class="v">'+escHtml(pf['Company Name']||'—')+'</div></div>'+
+    '<div class="c"><div class="k">Truck / Trailer</div><div class="v">'+escHtml(pRec['Partner Truck Plates']||'—')+'</div></div>'+
+    '<div class="c"><div class="k">VAT</div><div class="v">'+escHtml(pf['VAT Number']||'—')+'</div></div>'+
+  '</div>':'<div class="vb">'+
     '<div class="c"><div class="k">Οδηγός</div><div class="v">'+escHtml(df['Full Name']||'—')+'</div></div>'+
     '<div class="c"><div class="k">Φορτηγό</div><div class="v">'+escHtml(tf['License Plate']||'—')+'</div></div>'+
     '<div class="c"><div class="k">Τρέιλερ</div><div class="v">'+escHtml(trf['License Plate']||'—')+'</div></div>'+
@@ -1386,7 +1483,9 @@ function buildCoverDoc(items){
   // client) was the smallest text on the page the driver reads there.
   var tags=items.map(function(it,i){
     var stk=stockLotText(it.orderRec.fields,isPartner);
-    return 'ΠΑΡΑΓΓΕΛΙΑ '+String.fromCharCode(65+i)+' · '+escHtml(ordNoOf(it.orderRec))+' · '+escHtml(lastNameOf(it))+(stk?'<span class="stk">'+(isPartner?'From stock · ':'Απόθεμα · ')+escHtml(stk)+'</span>':'');
+    // the Reference too (owner 17/12): a partner's cover is now his only sheet, and he loads by it
+    var ref=it.orderRec.fields['Reference'];
+    return 'ΠΑΡΑΓΓΕΛΙΑ '+String.fromCharCode(65+i)+' · '+escHtml(ordNoOf(it.orderRec))+' · '+escHtml(lastNameOf(it))+(ref?' · Ref '+escHtml(ref):'')+(stk?'<span class="stk">'+(isPartner?'From stock · ':'Απόθεμα · ')+escHtml(stk)+'</span>':'');
   });
   // Timeline: groupRoute's loadings, then its deliveries, each under its own
   // heading and numbered from 1 (buildCard increments _stopSeq) — the same
@@ -1415,7 +1514,11 @@ function buildCoverDoc(items){
   if(OFFICE_EMAIL)contactBits.push('<span><b>Email:</b> '+escHtml(OFFICE_EMAIL)+'</span>');
   if(INVOICE_EMAIL)contactBits.push('<span><b>Invoicing:</b> '+escHtml(INVOICE_EMAIL)+'</span>');
   var contactHTML=contactBits.length?'<div class="contact2">'+contactBits.join('')+'</div>':'';
-  var sigsHTML='<div class="sigs2">'+
+  // a partner signs as the carrier, in English, as on its order sheets; a driver as before
+  var sigsHTML=isPartner?'<div class="sigs2">'+
+    '<div class="s"><div class="who">PETRAS GROUP / VERMION FRESH SA</div><div class="role">Authorized Signatory</div><div class="line">Signature &amp; Date</div></div>'+
+    '<div class="s"><div class="who">'+escHtml(pf['Company Name']||'CARRIER')+'</div><div class="role">Authorized Signatory</div><div class="line">Signature &amp; Date</div></div>'+
+  '</div>':'<div class="sigs2">'+
     '<div class="s"><div class="who">VERMION FRESH SA / PETRAS GROUP</div><div class="role">Dispatcher</div><div class="line">Υπογραφή &amp; Ημερομηνία</div></div>'+
     '<div class="s"><div class="who">'+escHtml(df['Full Name']||'—')+'</div><div class="role">Οδηγός · Παραλαβή εντολής</div><div class="line">Υπογραφή &amp; Ημερομηνία</div></div>'+
   '</div>';
@@ -1441,7 +1544,23 @@ function buildCoverDoc(items){
     '</div>'+
   '</div>';
 
-  return pbarHTML+hdHTML+vbHTML+routeHTML+chipsHTML+metaHTML+tlHTML+chkHTML+contactHTML+sigsHTML;
+  // The agreed rate of the whole truck (owner 17/12): the sum of the members' partner rates — the rate is
+  // usually typed on one member only. «—» when none has one, never 0.
+  var rateHTML='';
+  if(isPartner){
+    var rates=items.map(function(it){return parseFloat(it.orderRec.fields['Partner Rate']);}).filter(function(v){return !isNaN(v);});
+    rateHTML='<div class="rate2">'+
+      '<div><div class="k">Agreed Rate — '+legLabel+'</div><div class="amt">'+escHtml(rates.length?eur(rates.reduce(function(a,b){return a+b;},0)):'—')+'</div></div>'+
+      '<div class="terms"><div class="k">Payment</div>30 days after CMR<br><small>Original CMR + delivery note required</small></div>'+
+    '</div>';
+  }
+  // Each order's notes, as its own sheet printed them: a partner's cover is his only sheet (owner 17/12)
+  var notesHTML=isPartner?items.map(function(it,i){
+    var n=it.orderRec.fields['Notes']||''; if(!n) return '';
+    var urgent=/urgent|προσοχή|attention|critical|must|fragile|εύθραυστ|χειριστεί|χειρισμ|ασφαλ/i.test(n);
+    return '<div class="notes-box'+(urgent?' urgent':'')+'"><b>'+(urgent?'⚠ ':'')+'Notes '+String.fromCharCode(65+i)+':</b> '+escHtml(n)+'</div>';
+  }).join(''):'';
+  return pbarHTML+hdHTML+vbHTML+routeHTML+rateHTML+chipsHTML+metaHTML+tlHTML+notesHTML+chkHTML+contactHTML+sigsHTML;
 }
 
 // Wave 3 (Π1): assemble one or many documents. Group mode: page-break between
@@ -1500,7 +1619,7 @@ function renderDocs(htmlArr){
   if(shBtn&&window.attachShareMenu){
     attachShareMenu(shBtn,{
       title:window._shTitle||'PETRAS GROUP',
-      fileName:window._shTitle||'petras-doc',
+      fileName:window._pdfTitle||window._shTitle||'petras-doc', // same name as «Save as PDF»
       getText:function(){return _waArr.join('\n\n————————\n\n');},
       // Το PDF ΕΙΝΑΙ αυτή η σελίδα: ο Worker την αποδίδει με τα ΙΔΙΑ params.
       pdfUrl:function(){return PROXY_URL+'/print/pdf'+location.search;},

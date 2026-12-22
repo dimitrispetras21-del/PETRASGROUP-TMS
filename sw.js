@@ -7,7 +7,7 @@
 //   - Offline banner via postMessage to all clients
 // ═══════════════════════════════════════════════════════════
 
-const SW_VERSION = '1794690000';
+const SW_VERSION = '1797970000';
 
 // Το vendor/leaflet/* ΔΕΝ μπαίνει στο APP_SHELL επίτηδες: το pre-cache στο
 // install θα κατέβαζε 228 KB σε κάθε χρήστη, ακυρώνοντας το lazy loading της
@@ -30,6 +30,8 @@ const APP_SHELL = [
   // F36: app.html loads both on every page; the login window and the reload that waits for open forms.
   '/PETRASGROUP-TMS/core/relogin.js',
   '/PETRASGROUP-TMS/core/sw-update.js',
+  // T188: app.html loads it on every page; the re-read on a return to the tab.
+  '/PETRASGROUP-TMS/core/fresh-on-return.js',
   '/PETRASGROUP-TMS/core/auth.js',
   '/PETRASGROUP-TMS/core/router.js',
   '/PETRASGROUP-TMS/core/utils.js',
@@ -47,10 +49,16 @@ const APP_SHELL = [
   // Weekly International v4 (TECH_DESIGN §a.1): app.html loads all four on
   // every page. A WRONG path here fails cache.addAll and with it the whole SW
   // update, so tests/sw-app-shell.test.js checks every entry exists on disk.
+  // The load rules (16/11): wi4-logic.js and the board read them on every page — offline without it the board breaks.
+  '/PETRASGROUP-TMS/core/load-group.js',
+  // Owner 10/12: the order form fills a stop's hours from its place (orders_intl.js) on every page.
+  '/PETRASGROUP-TMS/core/loc-hours.js',
+  '/PETRASGROUP-TMS/core/load-plan.js',
   '/PETRASGROUP-TMS/core/wi4-logic.js',
   '/PETRASGROUP-TMS/core/week-paper.js',
   '/PETRASGROUP-TMS/core/wi4-presence.js',
   '/PETRASGROUP-TMS/core/wn5-logic.js',
+  '/PETRASGROUP-TMS/core/load-board.js',
   '/PETRASGROUP-TMS/core/wn5-labels.js',
   '/PETRASGROUP-TMS/core/plan-ids.js',
   '/PETRASGROUP-TMS/core/ai-chat.js',
@@ -59,20 +67,23 @@ const APP_SHELL = [
   '/PETRASGROUP-TMS/modules/weekly_intl.js',
   '/PETRASGROUP-TMS/modules/weekly_intl_v2.js',
   '/PETRASGROUP-TMS/modules/wi4_actions.js',
+  '/PETRASGROUP-TMS/core/driver-queue.js',
+  '/PETRASGROUP-TMS/modules/wi4_driver_queue.js',
   '/PETRASGROUP-TMS/modules/weekly_natl.js',
   '/PETRASGROUP-TMS/modules/weekly_natl_v5.js',
   '/PETRASGROUP-TMS/modules/wn5_actions.js',
   '/PETRASGROUP-TMS/modules/wn5_assign.js',
   '/PETRASGROUP-TMS/modules/wn5_veroia.js',
-  '/PETRASGROUP-TMS/modules/wn5_compose.js',
   '/PETRASGROUP-TMS/modules/wn5_forms.js',
   '/PETRASGROUP-TMS/modules/wn5_sheet.js',
   '/PETRASGROUP-TMS/modules/wn5_handover.js',
   '/PETRASGROUP-TMS/modules/wn5_edit.js',
   '/PETRASGROUP-TMS/modules/wn5_road.js',
+  '/PETRASGROUP-TMS/modules/wn5_loads.js',
   '/PETRASGROUP-TMS/modules/daily_ramp.js',
   '/PETRASGROUP-TMS/modules/daily_ops.js',
   '/PETRASGROUP-TMS/modules/orders_intl.js',
+  '/PETRASGROUP-TMS/modules/orders_intl_group.js',
   '/PETRASGROUP-TMS/modules/orders_natl.js',
   // One «Παραγγελίες» page since 28/9/2026: the two modules above no longer
   // draw a list — without these the dispatchers' main screen fails offline.
@@ -93,10 +104,6 @@ const APP_SHELL = [
 ];
 
 // ── Helpers ──────────────────────────────────────────────
-
-function isAirtableAPI(url) {
-  return url.hostname === 'api.airtable.com';
-}
 
 function isStaticAsset(url) {
   return url.hostname === 'fonts.googleapis.com'
@@ -145,44 +152,7 @@ self.addEventListener('fetch', e => {
   } catch (_) {}
   const url = new URL(e.request.url);
 
-  // ── 1. Airtable API: network-first, cache GET responses ──
-  if (isAirtableAPI(url)) {
-    if (e.request.method !== 'GET') return; // POST/PATCH/DELETE pass through
-    e.respondWith(
-      fetch(e.request)
-        .then(res => {
-          if (res.ok) {
-            // Store cache timestamp as a custom header in cached response
-            const headers = new Headers(res.headers);
-            headers.set('X-Cache-Timestamp', String(Date.now()));
-            const cachedRes = new Response(res.clone().body, {
-              status: res.status,
-              statusText: res.statusText,
-              headers: headers
-            });
-            caches.open(SW_VERSION).then(cache => cache.put(e.request, cachedRes));
-          }
-          notifyClients({ type: 'SW_ONLINE' });
-          return res;
-        })
-        .catch(() => {
-          notifyClients({ type: 'SW_OFFLINE' });
-          return caches.match(e.request).then(cached => {
-            if (cached) {
-              const cacheTs = cached.headers.get('X-Cache-Timestamp');
-              if (cacheTs) {
-                const ageMs = Date.now() - parseInt(cacheTs, 10);
-                notifyClients({ type: 'SW_CACHE_AGE', ageMs });
-              }
-            }
-            return cached;
-          });
-        })
-    );
-    return;
-  }
-
-  // ── 2. Static assets (fonts, images): cache-first ──
+  // ── 1. Static assets (fonts, images): cache-first ──
   if (isStaticAsset(url)) {
     e.respondWith(
       caches.match(e.request).then(cached => {
@@ -199,7 +169,7 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // ── 3. App shell / other: network-first, cache fallback ──
+  // ── 2. App shell / other: network-first, cache fallback ──
   e.respondWith(
     fetch(e.request)
       .then(res => {

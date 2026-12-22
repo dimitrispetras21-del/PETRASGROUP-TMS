@@ -43,7 +43,8 @@ const EXPECT = {
   rt: { PATCH: ROLES },
   // the delete-type acts (decision 41 (b)): their dry run too
   'rt-clear': { POST: DESK },
-  delete: { POST: DESK },
+  // delete is the v5 national order's own delete: + accountant (owner, email 4/12/2026 «Και Accountant», ops T162)
+  delete: { POST: [...DESK, 'accountant'] },
   'vs-day': { POST: ROLES },
   'vs-place': { POST: ROLES },
   'local-loading': { POST: ROLES },
@@ -56,7 +57,16 @@ const EXPECT = {
   transfer: { POST: ROLES },
   // 102 «Σύνθεση φορτίων» (owner 2/11, E3): read, create, change and delete a draft - every role that writes on the
   // board; its realize is resource legs (above), as POST /plan/legs
-  drafts: { GET: ROLES, POST: ROLES, PATCH: ROLES }
+  drafts: { GET: ROLES, POST: ROLES, PATCH: ROLES },
+  // 121 / 123 / 124 the national load board: every role reads it. Its writes (send, the loads and «δεν υπάρχουν», the
+  // undo of a join) were owner + dispatcher (E1, 5/12); the owner opened them to every role on 8/12 (wave 5)
+  loads: { GET: ROLES },
+  'loads-send': { POST: ROLES },
+  'loads-apply': { POST: ROLES },
+  'loads-unjoin': { POST: ROLES },
+  // 127 the local driver of a local board load (owner 6/12): given in the Weekly's ΤΟΠΙΚΑ panel, so the same roles as
+  // 'local-loading', which it calls per point
+  'loads-local': { POST: ROLES }
 };
 
 test('PLAN_PERMS equals the plan\'s table, cell by cell (nothing more, nothing less)', () => {
@@ -141,7 +151,12 @@ const REQ = {
   'transfer POST': ['POST', '/plan/transfer', { rt_id: 5, dry_run: true }],
   'drafts GET': ['GET', '/plan/drafts?point=3'],
   'drafts POST': ['POST', '/plan/drafts', { side: 'KATHODOS', point_location_id: 3, day: '2026-11-04', request_id: 'r' }],
-  'drafts PATCH': ['PATCH', '/plan/drafts/7', { version: 1, day: '2026-11-05' }]
+  'drafts PATCH': ['PATCH', '/plan/drafts/7', { version: 1, day: '2026-11-05' }],
+  'loads GET': ['GET', '/plan/loads?from=2026-12-07'],
+  'loads-send POST': ['POST', '/plan/loads/send', { order_id: 5, sent: true, expect: false }],
+  'loads-apply POST': ['POST', '/plan/loads/apply', { request_id: 'r', expect: { 'gone:41': null }, set: { 'gone:41': 2 } }],
+  'loads-unjoin POST': ['POST', '/plan/loads/unjoin', { rt_id: 9, side: 'ANODOS' }],
+  'loads-local POST': ['POST', '/plan/loads/local', { rt_id: 9, side: 'ANODOS', driver_id: 4, truck_id: 7, request_id: 'r' }]
 };
 // every route of the two families is refused to an unknown role and needs a token (the table test above covers the
 // resource / method cells; these are the remaining paths of the same resources)
@@ -177,7 +192,9 @@ test('every refused (role, route) → 403 in the /plan/* shape, before any DB ca
       }
     }
   }
-  assert.equal(refused, 9, 'refused cells of the table (3 delete-type resources × 3 roles, decision 41)');
+  // 3 delete-type resources × 3 roles (decision 41), minus the accountant's order delete (owner 4/12/2026, T162).
+  // The load board's three writes (9 cells under E1, 5/12) are open to every role since 8/12 (wave 5).
+  assert.equal(refused, 8, 'refused cells of the table');
 });
 
 test('an unknown role (forged or stale JWT role) is refused everywhere', async () => {

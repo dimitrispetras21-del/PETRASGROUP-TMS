@@ -29,7 +29,7 @@ const parts = [
   fn('columnToLabel'), fn('fieldsToColumns'), fn('filterFieldMap'), fn('toAirtableRecord'),
   lift(/\/\/ src\/lib\/formula-translate\.js[\s\S]*?(?=\/\/ src\/lib\/facade-links\.js)/, 'formula-translate section'),
   fn('preResolveLinkTerms'), fn('resolveLinksOnWrite'),
-  fn('authorizeWrite'), fn('refuseReadOnly'), fn('buildWriteRow'), fn('buildWriteRows'),
+  fn('authorizeWrite'), fn('refuseReadOnly'), fn('applyServerStamps'), fn('buildWriteRow'), fn('buildWriteRows'),
   fn('invoiceMarkError'), fn('invoiceNeedsBefore'),
   // one mapper for the stock (057), relay (060) and national v5 (071/072)
   // families: all five tables
@@ -200,8 +200,8 @@ test('ledger reads: only the month read names a 060 column; the pending queue st
   // so a Worker-before-060 deploy cannot break that queue too.
   const pending = lift(/select: "id,driver_id,entry_date,date_end,rt_id,rt_code[^"]*"/, 'pending select');
   assert.strictEqual(pending, 'select: "id,driver_id,entry_date,date_end,rt_id,rt_code,route_text,route_legs,advance,expenses"');
-  // the driver card reads every view column (select *), so relay_info arrives there
-  assert.match(lift(/const params = new URLSearchParams\(\{ select: "\*", driver_id: `eq\.\$\{recId\}`[^\n]*/, 'driver card select'), /select: "\*"/);
+  // the driver card reads every view column (select *), so relay_info arrives there; since T6 (4/12/2026) in pages
+  assert.match(lift(/const p = scope\(new URLSearchParams\(\{ select: "\*", order: "entry_date\.desc,id\.desc"[^\n]*/, 'driver card select'), /select: "\*"/);
   assert.match(src, /import \{ validateNewEntry, validatePatch, localLineLockError, localLineCancelError \} from "\.\/ledger-rules\.mjs";/);
 });
 

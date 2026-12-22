@@ -10,7 +10,8 @@
 //   ASG   the joining side carries NO assignment — not even the load's own
 //         truck (P1, coordinator 9/10: an assigned import already has its own
 //         round trip; joined, it left two live RTs — the 7/10 GI-MUV7FNKE
-//         class); _wiImpGroup: at most one side assigned, that side the load
+//         class). (_wiImpGroup and the board's group windows went 15/11: a
+//         groupage is built in the form.)
 //   INH   one inheritance builder for match and join (truck / partner / none)
 //   DND   the dragged import travels in the drag data; none = ignored (S9)
 //   CHK   the board-side refusals and their words (Cancelled, rota leg,
@@ -43,6 +44,8 @@ const { OrdersStock, OrdersCommon } = require(path.join(ROOT, 'core/orders-commo
 const PLAIN = [one('_wiOrdTxt'), one('_wiCliTxt'), one('_wiErrList'), many('_wiJoinVeh')].join('\n');
 function load(parts, extra) {
   const ctx = Object.assign({ console, OrdersStock, OrdersCommon, getLinkedId, orderClientName, PlainRef: require(path.join(ROOT, 'core/plain-ref.js')), _fhLocationsMap: {},
+    LoadGroup: require(path.join(ROOT, 'core/load-group.js')),   // the load rules (16/11)
+    LoadPlan: require(path.join(ROOT, 'core/load-plan.js')),     // the truck's capacity by pallet type (17/11)
     WINTL: { rows: [], data: { exports: [], imports: [], trucks: [], partners: [], stock: null } } }, (extra && extra.ctx) || {});
   vm.createContext(ctx);
   const names = parts.map(p => p.name).filter(Boolean);
@@ -54,7 +57,7 @@ const F = (name, kind) => ({ name, src: (kind || many)(name) });
 const rec = (id, f) => ({ id, fields: Object.assign({ Type: 'International', Direction: 'Import', Status: 'Pending' }, f && f.Reference ? { 'Client Name': 'K' + f.Reference } : {}, f) });
 const impRow = (id, ids, extra) => Object.assign({ id, type: 'import', orderId: ids[0], orderIds: ids, matchedTo: null, truckId: '', partnerId: '' }, extra || {});
 
-const PAL33 = () => [{ src: line(/const WI_PAL_CAP=\d+;\n/, 'WI_PAL_CAP') }, F('_wiPalOver', one), F('_wiRecsPals', one)];
+const PAL33 = () => [F('_wiPalCap', one), F('_wiPalOver', one), F('_wiRecsPals', one)];
 
 test('PAL: the sum the dispatcher reads — load, joiner, total against 33', () => {
   const c = load([...PAL33(), F('_wiJoinPalText')]);
@@ -80,26 +83,10 @@ test('ASG: what an order is assigned to, in words — any of truck, partner, tra
     'Η K473 έχει ήδη ανάθεση (φορτηγό TRK-27) — πρώτα «Καθαρισμός ανάθεσης» σε αυτήν, μετά πρόσθεσέ τη στο φορτίο');
 });
 
-test('ASG: _wiImpGroup — at most one side assigned, and that side is the load; both = the menu\'s row is the load', async () => {
-  const joins = [];
-  const c = load([F('_wiImpGroup', asyncMany), F('_wiAssignLbl'), F('_wiRecOf', one)], { ctx: {
-    _wiPieceIn: () => [], _wiRefuse() {}, _wiLoadRecs: r => r.orderIds.map(id => c.WINTL.data.imports.find(x => x.id === id)),
-    _wiImpJoin: async (l, e, x) => { joins.push([l, e, x]); return true; } } });
-  c.WINTL.data.imports = [rec('recA', { Truck: ['recT27'] }), rec('recB', {}), rec('recC', { Driver: ['recD9'] }), rec('recG1', { 'Group ID': 'GI-G' }), rec('recG2', { 'Group ID': 'GI-G' })];
-  c.WINTL.rows = [impRow(1, ['recA']), impRow(2, ['recB']), impRow(3, ['recC']), impRow(4, ['recG1', 'recG2'])];
-  await c._wiImpGroup(1, 2); await c._wiImpGroup(2, 1); await c._wiImpGroup(1, 3); await c._wiImpGroup(2, 4);
-  assert.deepStrictEqual(plain(joins), [
-    ['recA', null, 'recB'],    // the assigned side is the load
-    ['recA', null, 'recB'],    // whichever row the menu was opened on
-    ['recA', null, 'recC'],    // both assigned: the menu's row is the load, the other is refused by _wiJoinCheck
-    ['recG1', null, 'recB'],   // neither assigned: the existing group is the load
-  ]);
-});
-
 test('INH: one inheritance — own truck, partner, or nothing (the match and the join use it)', () => {
   const c = load([F('_wiInhOf')]);
   assert.deepStrictEqual(plain(c._wiInhOf({ truckId: 'recT27', trailerId: '', driverId: 'recD27' })),
-    { Truck: ['recT27'], Trailer: [], Driver: ['recD27'], 'Is Partner Trip': false, Status: 'Assigned', Partner: [], 'Partner Truck Plates': '' });
+    { Truck: ['recT27'], Trailer: [], Driver: ['recD27'], 'Is Partner Trip': false, Status: 'Assigned', Partner: [], 'Partner Truck Plates': '', 'Partner Rate': null });
   assert.deepStrictEqual(plain(c._wiInhOf({ partnerId: 'recP1', partnerPlates: 'AB-1' })),
     { Partner: ['recP1'], 'Is Partner Trip': true, 'Partner Truck Plates': 'AB-1', Status: 'Assigned', Truck: [], Trailer: [], Driver: [] });
   assert.deepStrictEqual(plain(c._wiInhOf({ truckId: '', partnerId: '' })), {}, 'no vehicle: nothing to inherit, no Status');
@@ -194,22 +181,24 @@ test('CHK: an import that fits joins; every refusal says why, with the numbers',
   assert.match(c._wiJoinCheck(R(8), R(3), R(8)), /κομμάτι αποθέματος μόνο του — δεν γίνεται επικεφαλής ομάδας/);
 });
 
-test('P33: one constant, one question with the numbers, the red sum, the toast tail', async () => {
+test('P33: one rule, one question with the numbers, the toast tail', async () => {
   const asked = [];
   let answer = false;
-  const c = load([...PAL33(), F('_wiJoinPalText'), F('_wiPalSumText', one), F('_wiPalNote', one), F('_wiPalCandNote'), F('_wiPalConfirm', asyncMany)],
+  const c = load([...PAL33(), F('_wiJoinPalText'), F('_wiPalNote', one), F('_wiPalConfirm', asyncMany)],
     { ctx: { escapeHtml: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
       confirmAction: async (msg, opts) => { asked.push([msg, plain(opts)]); return answer; } } });
-  assert.strictEqual(c._wiPalOver(33), false); assert.strictEqual(c._wiPalOver(34), true); assert.strictEqual(c._wiPalOver(undefined), false);
-  assert.strictEqual(c._wiPalSumText(24), '24p / 33p');
-  assert.strictEqual(c._wiPalSumText(33), '33p / 33p');
-  assert.strictEqual(c._wiPalSumText(35), '35p / 33p · > 33');
-  assert.strictEqual(c._wiPalNote(33), '');
-  assert.strictEqual(c._wiPalNote(35), ' (35 π. — πάνω από 33)');
+  const P = (n, t) => [rec('recP', Object.assign({ 'Total Pallets': n }, t ? { 'Pallet Type': t } : {}))];
+  assert.strictEqual(c._wiPalOver(P(33)), false); assert.strictEqual(c._wiPalOver(P(34)), true); assert.strictEqual(c._wiPalOver(undefined), false);
+  assert.strictEqual(c._wiPalNote(P(33)), '');
+  assert.strictEqual(c._wiPalNote(P(35)), ' (35 π. — πάνω από 33)');
+  // the capacity follows the pallet type (core/load-plan.js, owner 17/11): 26 industrial, 32 for 20 EUR + 4 industrial
+  assert.strictEqual(c._wiPalCap(P(26, 'Industrial')), 26);
+  assert.strictEqual(c._wiPalOver(P(27, 'Industrial')), true, '27 industrial is over (was «≤ 33»)');
+  assert.strictEqual(c._wiPalNote(P(27, 'Industrial')), ' (27 π. — πάνω από 26)');
+  assert.strictEqual(c._wiPalCap([...P(20, 'EUR'), ...P(4, 'Industrial')]), 32);
+  assert.strictEqual(c._wiPalOver([...P(29, 'EUR'), ...P(4, 'Industrial')]), true, '33 with 4 industrial is over 32');
   const L = [rec('recI461', { Reference: '461', 'Total Pallets': 12 }), rec('recI463', { Reference: '463', 'Total Pallets': 12 })];
   const X = [rec('recI471', { Reference: '471', 'Total Pallets': 11 })], S = [rec('recI470', { Reference: '470', 'Total Pallets': 8 })];
-  assert.strictEqual(c._wiPalCandNote(L, S), '', 'within 33: no note');
-  assert.strictEqual(c._wiPalCandNote(L, X), '<br><small class="wi-stk-warn">K461, K463 = 24 π. + K471 = 11 π. = 35 &gt; 33</small>', 'past 33: the sum, amber');
   // within 33: nothing asked
   assert.strictEqual(await c._wiPalConfirm(L, [S]), true);
   assert.strictEqual(asked.length, 0, 'within 33 nothing is asked');
@@ -225,37 +214,109 @@ test('P33: one constant, one question with the numbers, the red sum, the toast t
   asked.length = 0;
   await c._wiPalConfirm(L, [S, [rec('recI472', { Reference: '472', 'Total Pallets': 4 })]]);
   assert.match(asked[0][0], /^Σύνολο 24 \+ 8 \+ 4 = 36 παλέτες — πάνω από 33\. Να μπει;/);
+  // a mixed load asks against ITS capacity: 24 EUR + 9 industrial = 33 > 30
+  asked.length = 0;
+  await c._wiPalConfirm(L, [[rec('recI473', { Reference: '473', 'Total Pallets': 9, 'Pallet Type': 'Industrial' })]]);
+  assert.strictEqual(asked[0][0], 'Σύνολο 24 + 9 = 33 παλέτες — πάνω από 30. Να μπει;\n\nK461, K463 = 24 π. + K473 = 9 π. = 33 > 30');
+  assert.deepStrictEqual(asked[0][1], { title: 'Πάνω από 30 παλέτες', confirmLabel: 'Να μπει' });
   // the app's modal, never the browser's
   assert.doesNotMatch(asyncMany('_wiPalConfirm'), /window\.confirm|[^A-Za-z_.]confirm\(/);
 });
 
 test('P33: no 33 decides anything outside the shared rule — candidates, sums, joins', () => {
-  // Every decision about 33 goes through WI_PAL_CAP / _wiPalOver (αρχή 3).
+  // Every decision about the capacity goes through _wiPalCap / _wiPalOver (αρχή 3), and they ask core/load-plan.js.
   // Display colours (_wi2PalCls) and comments are not decisions.
   const code = WI.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
   assert.doesNotMatch(code, /<=\s*33\b/, 'no «≤ 33» filter left');
-  for (const fn of ['_wiJoinCheck', '_wiImpGroupCands', '_wiExpGroupCands', '_wiPanelGroupSum', '_wiPanelGroupBuild', '_wiPanelJoinLoad', '_wiJoinPalText'])
+  for (const fn of ['_wiJoinCheck', '_wiJoinPalText'])
     assert.doesNotMatch(many(fn).split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n'), /\b33\b/, fn + ' has no 33 of its own');
-  for (const fn of ['_wiImpJoin', '_wiPanelGroupGo', '_wiPanelJoinGo'])
+  for (const fn of ['_wiImpJoin'])
     assert.doesNotMatch(asyncMany(fn).split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n'), /\b33\b/, fn + ' has no 33 of its own');
-  assert.doesNotMatch(many('_wiPanelGroupSum'), /disabled/, 'the running sum never disables a box');
   assert.doesNotMatch(code, /όριο 33 παλέτες/, 'no «όριο 33» refusal text left');
-  // the stock panel keeps its warning, on the same constant
-  assert.match(many('_wiStockPanel'), /free=X==null\?null:WI_PAL_CAP-X;/);
+  // the stock panel keeps its warning, on the same rule; no 33 of the file's own is left
+  assert.match(many('_wiStockPanel'), /cap=IR==null\?null:_wiPalCap\(IR\), free=X==null\?null:cap-X;/);
+  assert.doesNotMatch(code, /WI_PAL_CAP|[<>]=?\s*33\b|\b33\s*-/, 'no fixed 33 left in the code');
+  assert.match(one('_wiPalCap'), /LoadPlan\.tally\(/);
   // the one question is asked by every write path that can pass 33
   assert.match(asyncMany('_wiImpJoin'), /pal=palOk\?'over':await _wiPalConfirm\(lr0,\[xr0\]\)/);
-  assert.match(asyncMany('_wiPanelGroupGo'), /_wiPalConfirm\(_wiLoadRecs\(me\),rows\.map\(_wiLoadRecs\)\)/);
-  assert.match(asyncMany('_wiPanelGroupGo'), /const pal=await _wiPalConfirm\(adds\[0\],adds\.slice\(1\)\)/);
-  assert.match(asyncMany('_wiPanelJoinGo'), /_wiPalConfirm\(/);
 });
 
-test('P33: export «Ομαδοποίηση» candidates — no capacity filter, lots still out', () => {
-  const c = load([F('_wiIsPiece', one), F('_wiIsLot', one), F('_wiRecOf', one), F('_wiLotHeld'), F('_wiExpGroupCands')]);
-  c.WINTL.data.exports = [rec('recE1', { Direction: 'Export', 'Total Pallets': 33 }), rec('recE2', { Direction: 'Export', 'Total Pallets': 33 }),
-    rec('recE3', { Direction: 'Export', 'Total Pallets': 2 }), rec('recE4', { Direction: 'Export', 'Total Pallets': 5 })];
-  c.WINTL.rows = [{ id: 1, type: 'export', orderIds: ['recE1'], saved: false }, { id: 2, type: 'export', orderIds: ['recE2'], saved: false },
-    { id: 3, type: 'export', orderIds: ['recE3'], saved: true }, { id: 4, type: 'export', orderIds: ['recE4'], saved: false }];
-  assert.deepStrictEqual(plain(c._wiExpGroupCands(c.WINTL.rows[0]).map(r => r.id)), [2, 4], '33 + 33 offered; an assigned one is not');
+// LSQ (owner 15/11 «οκ»): an import dropped on a truck's load goes LAST in the load's order (113 «Load Seq»),
+// loadings after the highest loading place, deliveries after the highest delivery place — each side only when the
+// load's places are usable (the form's seqUsable: all set, none twice); else nothing is written. Read back.
+function seqWorld(stops, opts = {}) {
+  // the form's rule lives in core/load-group.js since 16/11 (one source with the driver sheet and the week's route)
+  const seqUsable = require('../core/load-group.js').seqUsable;
+  const db = JSON.parse(JSON.stringify(stops)), patches = [], toasts = [], logged = [];
+  const ctx = load([F('_wiJoinLoadSeq', asyncMany)], { ctx: {
+    IntlGroup: { _seqUsable: seqUsable }, F: { STOP_PARENT_ORDER: 'Order', STOP_TYPE: 'Stop Type', STOP_NUMBER: 'Stop Number', STOP_LOAD_SEQ: 'Load Seq' },
+    TABLES: { ORDER_STOPS: 'tblS' }, _wiQuietOpt: () => ({ quiet: true }),
+    stopsLoad: async (oid) => { if (opts.readFails) throw new Error('down'); return db.filter(x => x.oid === oid).map(x => ({ id: x.id, fields: x.fields })); },
+    atPatch: async (t, id, f) => { patches.push([id, f['Load Seq']]); if (!opts.dropSeq) db.find(x => x.id === id).fields['Load Seq'] = f['Load Seq']; return { id, fields: f }; },
+    atGetOne: async (t, id) => ({ id, fields: db.find(x => x.id === id).fields }),
+    showErrorToast: (m) => toasts.push(m), logError: (e) => logged.push(String(e && e.message || e)) } });
+  return { ctx, patches, toasts, logged, db };
+}
+const st = (id, oid, type, no, seq) => ({ id, oid, fields: { 'Stop Type': type, 'Stop Number': no, ...(seq == null ? {} : { 'Load Seq': seq }) } });
+const LOADRECS = [rec('recL1'), rec('recL2')], JOIN = [rec('recX1'), rec('recX2')];
+
+test('LSQ: the joiner goes last — its loadings after the highest loading place, its deliveries after the highest delivery place', async () => {
+  const w = seqWorld([
+    st('s1', 'recL1', 'Loading', 1, 2), st('s2', 'recL2', 'Loading', 1, 1), st('s3', 'recL1', 'Unloading', 1, 1), st('s4', 'recL2', 'Unloading', 1, 2),
+    st('s5', 'recL1', 'Cross-dock', 1, null),                                    // no place in the form: never counted
+    st('x1', 'recX1', 'Loading', 2, null), st('x2', 'recX1', 'Loading', 1, null), st('x3', 'recX2', 'Loading', 1, 7), // a place from another group is replaced
+    st('x4', 'recX1', 'Unloading', 1, null), st('x5', 'recX1', 'Cross-dock', 1, null)]);
+  await w.ctx._wiJoinLoadSeq(LOADRECS, JOIN);
+  assert.deepStrictEqual(plain(w.patches), [['x2', 3], ['x1', 4], ['x3', 5], ['x4', 3]], 'by joiner order, then stop number; no cross-dock');
+  assert.deepStrictEqual(w.toasts, []);
+});
+
+test('LSQ: a side whose places are missing or repeated gets nothing — the form shows the old order with «!»', async () => {
+  const w = seqWorld([
+    st('s1', 'recL1', 'Loading', 1, 1), st('s2', 'recL2', 'Loading', 1, null),   // one loading without a place
+    st('s3', 'recL1', 'Unloading', 1, 1), st('s4', 'recL2', 'Unloading', 1, 1),  // two deliveries share place 1
+    st('x1', 'recX1', 'Loading', 1, null), st('x2', 'recX1', 'Unloading', 1, null)]);
+  await w.ctx._wiJoinLoadSeq(LOADRECS, [rec('recX1')]);
+  assert.deepStrictEqual(w.patches, [], 'nothing written');
+  assert.deepStrictEqual(w.toasts, [], 'nothing to say: the form says it');
+  const u = seqWorld([st('s1', 'recL1', 'Loading', 1, 1), st('s3', 'recL1', 'Unloading', 1, 1), st('x1', 'recX1', 'Loading', 1, null), st('x2', 'recX1', 'Unloading', 1, null)]);
+  await u.ctx._wiJoinLoadSeq([rec('recL1')], [rec('recX1')]);
+  assert.deepStrictEqual(plain(u.patches), [['x1', 2], ['x2', 2]], 'a load of one order with places: the sides are counted apart');
+});
+
+test('LSQ: a place the server did not keep is said, and logged; a failed read writes nothing and says so', async () => {
+  const w = seqWorld([st('s1', 'recL1', 'Loading', 1, 1), st('s3', 'recL1', 'Unloading', 1, 1), st('x1', 'recX1', 'Loading', 1, null)], { dropSeq: true });
+  await w.ctx._wiJoinLoadSeq([rec('recL1')], [rec('recX1')]);
+  assert.strictEqual(w.toasts.length, 1);
+  assert.match(w.toasts[0], /η θέση ενός σημείου της στη σειρά ΔΕΝ γράφτηκε/);
+  assert.doesNotMatch(w.toasts[0], /rec[A-Za-z0-9]/, 'no record code in the message (owner 8/11)');
+  assert.strictEqual(w.logged.length, 1);
+  const r = seqWorld([st('s1', 'recL1', 'Loading', 1, 1), st('x1', 'recX1', 'Loading', 1, null)], { readFails: true });
+  await r.ctx._wiJoinLoadSeq([rec('recL1')], [rec('recX1')]);
+  assert.deepStrictEqual(r.patches, []);
+  assert.match(r.toasts[0], /τα σημεία της δεν διαβάστηκαν/);
+  const n = seqWorld([st('s1', 'recL1', 'Loading', 1, 1), st('x1', 'recX1', 'Loading', 1, null)]);
+  delete n.ctx.IntlGroup;
+  await n.ctx._wiJoinLoadSeq([rec('recL1')], [rec('recX1')]);
+  assert.deepStrictEqual(n.patches, [], 'without the form (flag off) nothing is written');
+});
+
+test('LSQ: a load member whose points come back empty (a failed read) stops the write; a joiner groupage keeps its own order', async () => {
+  const w = seqWorld([st('s1', 'recL1', 'Loading', 1, 2), st('x1', 'recX1', 'Loading', 1, null)]);   // recL2: no stops read
+  await w.ctx._wiJoinLoadSeq(LOADRECS, [rec('recX1')]);
+  assert.deepStrictEqual(w.patches, [], 'never a place counted without a member');
+  assert.match(w.toasts[0], /τα σημεία της δεν διαβάστηκαν/);
+  const g = seqWorld([st('s1', 'recL1', 'Loading', 1, 1), st('s2', 'recL1', 'Unloading', 1, 1),
+    st('a1', 'recX1', 'Loading', 1, 1), st('a2', 'recX1', 'Loading', 2, 3), st('b1', 'recX2', 'Loading', 1, 2),
+    st('a3', 'recX1', 'Unloading', 1, null), st('b2', 'recX2', 'Unloading', 1, null)]);
+  await g.ctx._wiJoinLoadSeq([rec('recL1')], JOIN);
+  assert.deepStrictEqual(plain(g.patches), [['a1', 2], ['b1', 3], ['a2', 4], ['a3', 2], ['b2', 3]], 'A1, B1, A2 kept; deliveries without places by member');
+});
+
+test('LSQ: the join writes the places after its own read-back, before the ✓', () => {
+  const j = asyncMany('_wiImpJoin');
+  assert.ok(j.indexOf('await _wiJoinLoadSeq(L.recs,X.recs)') > j.indexOf('if(errs.length)'), 'only once every member landed');
+  assert.ok(j.indexOf('await _wiJoinLoadSeq(L.recs,X.recs)') < j.lastIndexOf('toast(escapeHtml('), 'before the success toast');
 });
 
 test('DOCS: a stalled index read is dropped after 25 s; the next call asks again; a failed transport is not cached', async () => {

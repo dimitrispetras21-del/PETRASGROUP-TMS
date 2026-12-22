@@ -22,9 +22,10 @@ const V5 = [
   { file: 'modules/wn5_veroia.js', globals: ['WN5Hub'], after: 'modules/wn5_assign.js' },
   { file: 'modules/wn5_forms.js', globals: ['WN5Form'], after: 'modules/wn5_veroia.js' },
   { file: 'modules/wn5_edit.js', globals: ['WN5Edit'], after: 'modules/wn5_handover.js' },
-  // «Σύνθεση φορτίων» (owner 2/11, shared drafts 102): after the modules it calls at run time
-  { file: 'modules/wn5_compose.js', globals: ['WN5Compose'], after: 'modules/wn5_edit.js' },
   { file: 'core/plan-ids.js', globals: ['PlanIds'], after: 'core/wn5-labels.js' },
+  // the national load board (BUILD-PROPOSAL wave 1, behind FEATURES.WN_LOADS): the engine, then the sheet
+  { file: 'core/load-board.js', globals: ['LoadBoard'], after: 'core/plan-ids.js' },
+  { file: 'modules/wn5_loads.js', globals: ['WN5Loads'], after: 'modules/wn5_road.js' },
 ];
 
 function loadV5() {
@@ -57,6 +58,8 @@ function loadV5() {
   ctx.window = ctx;
   vm.createContext(ctx);
   vm.runInContext(read('config.js'), ctx, { filename: 'config.js' });
+  // core/load-plan.js loads before the v5 files in app.html (WN5L.CAP = LoadPlan.capacity, 17/11)
+  vm.runInContext(read('core/load-plan.js'), ctx, { filename: 'core/load-plan.js' });
   const added = {};
   for (const f of V5) {
     const before = new Set(Object.keys(ctx));

@@ -121,3 +121,25 @@ test('National v5, Wed 30/12/2026: the tab after W53 says W2; in January the tab
   assert.ok(tj.some(x => x.set === 0 && x.label === 'W52'), JSON.stringify(tj));
   assert.ok(tj.some(x => x.set === 1 && x.label === 'W53'), JSON.stringify(tj));
 });
+
+// 22/12/2026: added after this branch was written; the next-week queue and the driver queue counted without the year.
+test('«loads of the next week that load now»: in W53 the read asks for W2, only for loadings inside W53', async () => {
+  const ctx = intl(2026, 12, 29);
+  ctx.render();
+  let asked = '';
+  Object.assign(ctx, {
+    TABLES: { ORDERS: 'orders' }, didFail: () => false,
+    toLocalDate: ymd, safeFetch: (f) => Promise.resolve(f()), atGetAll: (_t, o) => { asked = o.filterByFormula; return []; },
+  });
+  vm.runInContext(fnIn(WI, '_wiCrossWeekIncoming'), ctx);
+  await ctx._wiCrossWeekIncoming(ctx.WINTL.week);
+  assert.match(asked, /\{Week Number\}=2,/);
+  assert.match(asked, /IS_AFTER\(\{Loading DateTime\},'2026-12-25'\),IS_BEFORE\(\{Loading DateTime\},'2027-01-02'\)/);
+});
+
+test('driver queue: W53 opened in January is the week of 26/12/2026', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'modules/wi4_driver_queue.js'), 'utf8').match(/\nconst _weekStart = .*\n/)[0];
+  const ctx = ctxAt(2027, 1, 4);
+  ctx.window = { WI_INTERNAL: { WINTL: { week: 53, year: 2026 } } };
+  assert.strictEqual(vm.runInContext(src + '\n_weekStart(53)', ctx), '2026-12-26');
+});

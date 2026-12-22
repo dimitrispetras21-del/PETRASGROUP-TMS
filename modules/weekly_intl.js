@@ -894,7 +894,9 @@ function _wiBuildRows(){
       driverLabel: label(WINTL.data.drivers,driverId),
       partnerLabel:label(WINTL.data.partners,partnerId),
       partnerPlates:f['Partner Truck Plates']||'',
-      partnerRate:  f['Partner Rate']?String(f['Partner Rate']):'',
+      // the load's one fee (decision 4, 16/11): the first member in the load's order that carries one
+      partnerRate:  (()=>{ const x=(r.type==='export'?expById:impById)[_wiRateMemberId(r)];
+        return x&&x.fields['Partner Rate']?String(x.fields['Partner Rate']):''; })(),
       // Read back from the matched import (owner 22/10, order 585): the save
       // writes it there, but the row started empty, so the field showed blank
       // after every reload and the next save demanded it again.
@@ -1189,7 +1191,7 @@ function _wiPaint(){
       const el=document.getElementById('wi-crossweek-in');
       if(!el||!ok||!recs.length) return;
       const names=recs.slice(0,3).map(r=>_wiClean(_fhLocationsMap[getLinkedId(r.fields['Loading Location 1'])]||'')).filter(Boolean).join(' · ');
-      el.outerHTML=`<span class="entity-count-chip" style="background:var(--accent-light);color: var(--accent-text);border-color:transparent" title="Πλάνο W${week+1} με φόρτωση ΜΕΣΑ σε αυτή την εβδομάδα — δες τη W${week+1} για ανάθεση. ${names}">↦ ${recs.length} φορτών${recs.length>1?'ουν':'ει'} τώρα · πλάνο W${week+1}</span>`;
+      el.outerHTML=`<span class="entity-count-chip" style="background:var(--accent-light);color: var(--accent-text);border-color:transparent" title="Πλάνο W${_wiWeekLabel(week+1)} με φόρτωση ΜΕΣΑ σε αυτή την εβδομάδα — δες τη W${_wiWeekLabel(week+1)} για ανάθεση. ${names}">↦ ${recs.length} φορτών${recs.length>1?'ουν':'ει'} τώρα · πλάνο W${_wiWeekLabel(week+1)}</span>`;
     }).catch(e => console.warn('cross-week incoming:', e));
   }
 }
@@ -1199,7 +1201,7 @@ function _wiPaint(){
 // instead of counting zero (unknown ≠ empty, §d.2a). safeFetch never rejects.
 function _wiCrossWeekIncoming(week){
   const ws2=_wiWeekStart(week), we2=new Date(ws2); we2.setDate(ws2.getDate()+6);
-  const f2=`AND({Type}='International',{Direction}='Export',{Week Number}=${week+1},IS_AFTER({Loading DateTime},'${toLocalDate(new Date(ws2.getTime()-86400000))}'),IS_BEFORE({Loading DateTime},'${toLocalDate(new Date(we2.getTime()+86400000))}'))`;
+  const f2=`AND({Type}='International',{Direction}='Export',{Week Number}=${_wiWeekLabel(week+1)},IS_AFTER({Loading DateTime},'${toLocalDate(new Date(ws2.getTime()-86400000))}'),IS_BEFORE({Loading DateTime},'${toLocalDate(new Date(we2.getTime()+86400000))}'))`;
   // «Loading Summary» is an Airtable formula the Worker never had (ORDERS map:
   // «DERIVED fields intentionally absent»), so the facade dropped it silently
   // and the chip's tooltip listed no names for 95 loads in a week (audit 6/9).
@@ -1400,8 +1402,6 @@ function _wiImpRowHTML(row,impNo){
   // ordered by _wiGrpOrder (item 1, owner 8/9): GI- suffix when the group has
   // been reordered by drag, else Loading DateTime — same rule the standalone
   // export GRP pill already uses, just with the import fallback field.
-  // Draggable=true (item 2): GI groups reorder the same way GRP groups do
-  // (_wiSegDrop/_wiSaveSegOrder generalized on row.type — see their comments).
   const segOn=_wiSegOn()&&row.orderIds.length>1;
   const members=segOn?_wiGrpOrder(row.orderIds.map(id=>data.imports.find(r=>r.id===id)).filter(Boolean),'Loading DateTime'):null;
 
@@ -2242,22 +2242,24 @@ function _wi2Date(oid,field,iso,txt,cls,title){
   return `<span class="wi2-date wk3-ld${cls||''}" title="${title||''} — κλικ για αλλαγή" onclick="_wk3PickDate(event,'${oid}','${field}','${iso||''}')">${txt||'—'}</span>`;
 }
 // Contract §8: unknown ≠ 0. A Total Pallets the facade never returned (NULL
-// disappears from fields) renders «—», never «0p». Fill colour x/33:
-// normal <30 · orange ≥30 · red >33.
-function _wi2PalCls(n){ return n>33?' over':n>=30?' hi':''; }
+// disappears from fields) renders «—», never «0p». Fill colour x/cap, cap =
+// the truck's capacity for the pallet types (core/load-plan.js, owner 17/11:
+// 33 euro, 26 industrial): normal · orange from cap−3 · red over cap.
+function _wi2PalCls(n,cap){ return n>cap?' over':n>=cap-3?' hi':''; }
+function _wi2PalTip(n,cap){ return n>cap?`Πάνω από τη χωρητικότητα (${cap})`:n>=cap-3?`Κοντά στη χωρητικότητα (${cap})`:'Παλέτες'; }
 function _wi2Pal(f){
   if(!f||!('Total Pallets' in f)||f['Total Pallets']===''||f['Total Pallets']==null)
     return `<span class="wi2-pal na" title="Οι παλέτες δεν έχουν καταγραφεί">—</span>`;
-  const n=+f['Total Pallets'];
-  return `<span class="wi2-pal${_wi2PalCls(n)}" title="${n>33?'Πάνω από τη χωρητικότητα (33)':n>=30?'Κοντά στη χωρητικότητα (33)':'Παλέτες'} · ${n}/33">${n} p</span>`;
+  const n=+f['Total Pallets'], cap=_wiPalCap([{fields:f}]);
+  return `<span class="wi2-pal${_wi2PalCls(n,cap)}" title="${_wi2PalTip(n,cap)} · ${n}/${cap}">${n} p</span>`;
 }
 // Group: partial sums are declared («2 στάσεις χωρίς παλέτες»), not hidden.
 function _wi2PalGroup(exps){
   const known=exps.filter(e=>('Total Pallets' in e.fields)&&e.fields['Total Pallets']!==''&&e.fields['Total Pallets']!=null);
   const miss=exps.length-known.length;
   if(!known.length) return `<span class="wi2-pal na" title="Οι παλέτες δεν έχουν καταγραφεί σε κανένα μέλος">—</span>`;
-  const n=known.reduce((s,e)=>s+(+e.fields['Total Pallets']),0);
-  return `<span class="wi2-pal${_wi2PalCls(n)}" title="Σύνολο ομάδας · ${n}/33${miss?` · ${miss} ${miss===1?'στάση':'στάσεις'} χωρίς παλέτες`:''}">${n} p${miss?'<span class="na">+?</span>':''}</span>`;
+  const n=known.reduce((s,e)=>s+(+e.fields['Total Pallets']),0), cap=_wiPalCap(known);
+  return `<span class="wi2-pal${_wi2PalCls(n,cap)}" title="Σύνολο ομάδας · ${n}/${cap}${miss?` · ${miss} ${miss===1?'στάση':'στάσεις'} χωρίς παλέτες`:''}">${n} p${miss?'<span class="na">+?</span>':''}</span>`;
 }
 // «ΕΠΕΙΓΟΝ» gap (frame: «2 με παράδοση εντός 48h»): own round trip without
 // import whose delivery falls within two days — or already passed.
@@ -2279,7 +2281,7 @@ function _wi2LegendHTML(){
     <span><b>Εισαγωγή:</b> ΚΕΝΟ ΓΥΡΙΣΜΑ = δικός γύρος χωρίς φορτίο επιστροφής (κόκκινο = επείγον, παράδοση εντός 48h) · navy κελί = συνεργάτης, δεν αναμένεται σκέλος · ανοιχτό κελί = σύρε εισαγωγή εδώ</span>
     <span><b>Σήματα:</b> VS = Veroia Switch · PE = ανταλλαγή παλετών · ! = υψηλό ρίσκο / καθυστέρηση · ①② = σειρά στάσεων · ↤/↦ = φόρτωση σε άλλη εβδομάδα · ⚠ φόρτωση χωρίς ανάθεση (μόνο τρέχουσα)</span>
     <span><b>Sync:</b> ⟳ γράφεται · ✓ γράφτηκε · ⚠ ΔΕΝ γράφτηκε (μένει ορατό)</span>
-    <span><b>Παλέτες:</b> — = δεν καταγράφηκαν · πορτοκαλί ≥30 · κόκκινο >33 (χωρητικότητα 33)</span>
+    <span><b>Παλέτες:</b> — = δεν καταγράφηκαν · πορτοκαλί = 3 ή λιγότερες ελεύθερες · κόκκινο = πάνω από τη χωρητικότητα (${LoadPlan.capacity({})} EUR, ${LoadPlan.capacity({ind:Infinity})} βιομηχανικές, λιγότερες σε μείξη)</span>
     <span><b>Σκέλη Βέροιας:</b> — = δεν υπάρχει εθνικό σκέλος · κάρτα = Veroia Switch (ο μεταφορέας συμπληρώνεται στο Weekly National)</span>
     <span><b>Οδηγοί:</b> επιστροφή Χ → επόμενη αναχώρηση Χ+2 (⚡Χ+1 μόνο κατ' εξαίρεση)</span>${_wiStockOn()?`
     <span><b>Απόθεμα:</b> ΑΠ = κομμάτι από απόθεμα · → ΑΠΟΘΗΚΗ = παρτίδα · λωρίδα ΑΠΟΘΕΜΑ = υπόλοιπο/σύνολο παλέτες ανά αποθήκη (πορτοκαλί &gt;21η ή «κλείσιμο;» · κόκκινο = κομμάτια κινούνται χωρίς παραλαβή στην αποθήκη)</span>`:''}
@@ -2448,8 +2450,8 @@ function _wiSameDayConflict(row){
 function _wiGrpOrder(exps,fallbackField){
   if(exps.length<2) return exps;
   const ff=fallbackField||'Delivery DateTime';
-  const gid=String(exps.find(e=>e.fields['Group ID'])?.fields['Group ID']||'');
-  const seq=(gid.split('|')[1]||'').split(',').filter(Boolean);
+  // the list of the member that has one (16/11): a member left with the base only by a stopped save has none
+  const seq=LoadGroup.orderList(exps);
   if(seq.length){
     const pos=id=>{const k=seq.indexOf(id);return k<0?99:k;};
     return [...exps].sort((a,b)=>pos(a.id)-pos(b.id));
@@ -2517,14 +2519,13 @@ function _wiSegTipHTML(o,kind){
   const when=iso?`${_wk3D(_wiFmt(iso))}${time?' · '+time:''}`:'—';
   return `<div class="wk3-segtip"><b>${client}</b>${ref?`<span>Ref ${ref}</span>`:''}<span>${when}</span><span>${pal}</span></div>`;
 }
-// Ένα τμήμα του πλακάτ: κλικ = φόρμα ΤΗΣ ΠΑΡΑΓΓΕΛΙΑΣ (item 2, ΟΧΙ της
-// ομάδας) — γι' αυτό stopPropagation, αλλιώς θα έφτανε στο onclick της
-// .wk3-leg που ανοίγει την Καρτέλα Ρότας. Δεξί κλικ = μενού παραγγελίας
+// Ένα τμήμα του πλακάτ: κλικ = η φόρμα από ΑΥΤΗ την παραγγελία (item 2) —
+// stopPropagation, αλλιώς θα έφτανε και στο onclick της .wk3-leg. Δεξί κλικ = μενού παραγγελίας
 // (_wiSegCtx, item 3) — ίδιο stopPropagation ώστε δεξί κλικ ΕΚΤΟΣ τμήματος
 // να συνεχίσει να φτάνει στο μενού ομάδας (_wiCtx/_wiImpCtx, ανέγγιχτα).
-// Σύρσιμο μόνο όταν draggable (εξαγωγές ΚΑΙ εισαγωγές ομαδοποίησης, item 2,
-// owner 8/9 — βλ. σχόλιο _wiSegDrop).
-function _wiSegHTML(o,kind,isImportSide,idx,total,rowId,draggable){
+// dropTarget: an import may be dropped on the tile (see _wiSegDrop). The tile
+// itself is no longer dragged (owner 15/11: the order is set in the form).
+function _wiSegHTML(o,kind,isImportSide,idx,total,rowId,dropTarget){
   const pos=idx===0?'first':(idx===total-1?'last':'mid');
   const cls=_wiSegCls(o.fields,kind);
   const compact=total>=3;
@@ -2536,12 +2537,8 @@ function _wiSegHTML(o,kind,isImportSide,idx,total,rowId,draggable){
   const body=compact
     ?`<div class="wk3-segtop">${dateHTML}${pals}</div><div class="wi2-name">${ap}${pl.name}</div>`
     :`<div class="wi2-name">${ap}${pl.name}</div><div class="wi2-meta">${dateHTML}<span class="wi2-sub">${pl.sub||''}</span></div>`;
-  const drag=draggable?`draggable="true"
-    ondragstart="event.stopPropagation();_wiSegDragStart(event,${rowId},'${o.id}')"
-    ondragover="event.preventDefault();event.stopPropagation();_wiSegDragOver(event,${rowId},'${o.id}')"
-    ondragleave="event.stopPropagation();this.classList.remove('dragover')"
-    ondrop="event.stopPropagation();_wiSegDrop(event,${rowId},'${o.id}')"
-    ondragend="event.stopPropagation();_wiSegDragEnd(event)"`:'';
+  const drag=dropTarget?`ondragover="event.preventDefault();event.stopPropagation()"
+    ondrop="event.stopPropagation();_wiSegDrop(event,${rowId},'${o.id}')"`:'';
   return `<div class="wk3-seg${cls?' '+cls:''}" data-pos="${pos}" data-order-id="${o.id}" ${drag}
     onclick="event.stopPropagation();_wk3Edit('${o.id}')"
     oncontextmenu="event.stopPropagation();_wiSegCtx(event,${rowId},'${o.id}',${isImportSide?'true':'false'})">
@@ -2565,8 +2562,8 @@ function _wiSegTotalsHTML(list){
 // «+N» (owner 28/9): the row keeps ONE line of tiles on the common grid —
 // _wi2FitSegs hides the tiles that do not fit and counts them here; a click
 // opens the whole group in place (all tiles, all their actions), again to close.
-function _wiSegPillWrap(rowId,list,kind,isImportSide,draggable,totalsHTML){
-  const segs=list.map((o,idx)=>_wiSegHTML(o,kind,isImportSide,idx,list.length,rowId,draggable)).join('');
+function _wiSegPillWrap(rowId,list,kind,isImportSide,dropTarget,totalsHTML){
+  const segs=list.map((o,idx)=>_wiSegHTML(o,kind,isImportSide,idx,list.length,rowId,dropTarget)).join('');
   const more=`<div class="wk3-seg wk3-segmore off" data-pos="last" role="button" tabindex="0" title="Όλα τα μέλη της ομάδας" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="event.stopPropagation();_wi2SegToggle(this)" oncontextmenu="event.preventDefault();event.stopPropagation()"></div>`;
   // Keyed by the member set (sorted ids), not rowId: row ids are rebuilt per
   // week, and a reorder keeps the same members.
@@ -2752,13 +2749,9 @@ function _wiRowHTML(row,i){
     // grid (load/arrow/del) and a 4th sibling would overflow that grid
     // instead of sitting in
     // the delivery column where the classic card's own «×» lived.
-    // draggable=true (item 2, owner 8/9): GI segments reorder from inside a
-    // matched export row exactly like the standalone GI- row does.
-    //
     // Item 3 (owner 9/9): a small grip drags the WHOLE matched group onto a
-    // DIFFERENT export — a separate draggable element from the segment tiles
-    // above (those reorder via _wiSegDragStart, item 5, and must keep working
-    // independently) and from the standalone-row drag it mimics
+    // DIFFERENT export — a separate draggable element (the segment tiles above
+    // are not dragged) and from the standalone-row drag it mimics
     // (_wiImpDragStart/_wiDropOnRow/_wiSaveImportMatch — same functions; the
     // `true` 3rd arg lifts the "already matched" guard that exists for every
     // OTHER caller, since a matched import never renders its own row —
@@ -2827,7 +2820,7 @@ function _wiRowHTML(row,i){
   <div id="wi-row-${row.id}" data-row-id="${row.id}" class="${rowCls}">
     <div class="wk3-num">${isPre?'P':i+1}${isGroup?`<button class="wk3-grpb" title="Groupage ×${exps.length} — κλικ: μέλη ομάδας (βάση: το πρώτο-παραδιδόμενο)" onclick="event.stopPropagation();_wiToggleGroup(${row.id})">×${exps.length}</button>`:''}<span class="wi-sync" id="wi-sync-${row.id}"></span></div>
     <div class="wk3-feed l" title="${vsExp?'Εθνικό σκέλος προς Βέροια — φόρτωση από τον αρχικό πελάτη. Ο μεταφορέας συμπληρώνεται στο Weekly National.':'Χωρίς εθνικό σκέλος — δεν είναι Veroia Switch'}">${feedL}${vsExp?_wi2Carrier(pid):''}</div>
-    <div class="wk3-leg${isGroup?' grp':''}" style="cursor:pointer" title="${isGroup?'Κλικ: καρτέλα ρότας ομάδας · δεξί κλικ: groupage/ρότα':'Κλικ: άνοιγμα φόρμας παραγγελίας · δεξί κλικ: groupage/ρότα'}" oncontextmenu="_wiCtx(event,${row.id})" onclick="event.stopPropagation();${isGroup?`_wiRota(${row.id})`:`_wk3Edit('${pid}')`}">${isPre?loadCard:`${loadCard}<span class="wi2-arrow">→</span>${delCard}`}</div>
+    <div class="wk3-leg${isGroup?' grp':''}" style="cursor:pointer" title="${isGroup?'Κλικ: το groupage στη φόρμα · δεξί κλικ: μενού':'Κλικ: άνοιγμα φόρμας παραγγελίας · δεξί κλικ: μενού'}" oncontextmenu="_wiCtx(event,${row.id})" onclick="event.stopPropagation();${isGroup?`_wiGroupOpen(${row.id})`:`_wk3Edit('${pid}')`}">${isPre?loadCard:`${loadCard}<span class="wi2-arrow">→</span>${delCard}`}</div>
     ${row.hasSplitLegs
       // Wave 3: the parent no longer executes — no assign popover, no print
       // (nothing to hand a driver for a row that is not itself moving). The
@@ -3059,7 +3052,7 @@ async function _wiUnmatchRow(rowId){
     {title:'Αφαίρεση ταιριάσματος',confirmLabel:'Αφαίρεση'}))) return;
   const grp=_wiImpGroupRowOf(row.importId), expOid=row.orderIds[0], impId=row.importId;
   try{
-    await _wiRemoveImport(rowId);
+    if((await _wiRemoveImport(rowId))===null) return;   // T195: refused before any write, the pieces stay as they are
     let exp=null; try{ exp=await atGetOne(TABLES.ORDERS,expOid); }catch(e){ exp=null; }
     if(exp&&String(exp.fields?.['Matched Import ID']||'')===impId) return;   // the unmatch failed: its own ⚠ says so
     const left=[], kept=[];
@@ -3078,6 +3071,7 @@ async function _wiUnmatchRow(rowId){
         left.push(pid);
       }catch(e){ kept.push(pid+': '+((e&&e.message)||e)); }
     }
+    if(left.length) await _wiClearSeqOf(left);   // no group = no place in a load (16/11)
     if(grp&&left.length){
       grp.orderIds=(grp.orderIds||[grp.orderId]).filter(id=>!left.includes(id));
       if(left.includes(grp.orderId)) grp.orderId=grp.orderIds[0];
@@ -3234,6 +3228,10 @@ async function _wiLiveOrders(ids){
   }
   return out;
 }
+// A partner fee on any of these records: the save or the clear is about to remove it, and says so.
+const WI_FEE_GONE=' · το κόμιστρο του συνεργάτη σβήστηκε';
+const WI_FEE_KEPT=' · το κόμιστρο του συνεργάτη έμεινε, έλεγξέ το';
+function _wiHadFee(recs){ return recs.some(r=>Number(r?.fields?.['Partner Rate'])>0); }
 // One message for the three actions, so the warning cannot drift between them
 // (αρχή 3). `what` = the action in one line; the list names every executing
 // order the action touches (ONE confirm per user action, not per order).
@@ -3260,7 +3258,28 @@ async function _wiPlanPatch(oid,fields){
   if(!(await _wiExecutingLive(oid))) return fields;
   const {Status,...rest}=fields; return rest;
 }
-async function _wiGiGroup(impId, knownRec){
+// A board row's orders in the order of their load: the Group ID list, else the day (_wiGiSortRecs for an import load,
+// _wiGrpOrder for an export one). Ids the board does not hold stay at the end, as they came.
+function _wiLoadOrderIds(type,ids){
+  const cache=type==='import'?WINTL.data.imports:WINTL.data.exports;
+  const recs=(ids||[]).map(id=>cache.find(r=>r.id===id)).filter(Boolean);
+  const ord=(type==='import'?_wiGiSortRecs(recs):_wiGrpOrder(recs)).map(r=>r.id);
+  return ord.concat((ids||[]).filter(id=>!ord.includes(id)));
+}
+// One partner fee per truck (owner 15/11, decision 4): the fee and its partner row go on ONE member of a load, the
+// first in its order. On every member, ct_v_rt_costs (one partner row per order) counted the truck's fee once per
+// order. The others get the partner without a fee, as the order form does for a new member.
+// The member that already holds a fee keeps it (code review 16/11): a reorder must not move the fee to a second
+// member while the first keeps its own. The row shows that same member's fee (_wiBuildRows).
+function _wiRateMemberId(row){
+  if((row.orderIds||[]).length<2) return (row.orderIds||[])[0];
+  const cache=row.type==='import'?WINTL.data.imports:WINTL.data.exports;
+  const ids=_wiLoadOrderIds(row.type,row.orderIds);
+  // a cancelled member is not on the truck: never the one that carries its fee
+  const live=ids.filter(id=>cache.find(r=>r.id===id)?.fields?.['Status']!=='Cancelled');
+  return live.find(id=>cache.find(r=>r.id===id)?.fields?.['Partner Rate'])||live[0]||ids[0]||row.orderIds[0];
+}
+async function _wiGiGroup(impId, knownRec, withCancelled){
   let gid='';
   try{
     const rec = knownRec || await atGetOne(TABLES.ORDERS, impId);
@@ -3268,7 +3287,9 @@ async function _wiGiGroup(impId, knownRec){
   }catch(e){ gid=''; }
   if(gid.indexOf('GI-')!==0) return { lead: impId, members: [impId] };
   try{
-    const sibs = await atGetAll(TABLES.ORDERS, { filterByFormula: `{Group ID}='${gid}'` }, true) || [];
+    // by the BASE of the Group ID (core/load-group.js, 16/11): a groupage save that stopped half-way leaves some
+    // members with the base only, and they are the same load
+    const sibs = await LoadGroup.readMembers(gid, true, !!withCancelled);
     if(!sibs.length) return { lead: impId, members: [impId] };
     const sorted=_wiGiSortRecs(sibs);
     return { lead: sorted[0].id, members: sorted.map(s=>s.id) };
@@ -3318,6 +3339,28 @@ async function _wiSaveImportMatch(rowId,impId){
   // never silently onto a wider or narrower set than the server confirms.
   const giGroup = await _wiGiGroup(impId, importRec);
   const matchImpId = giGroup.lead;
+  // T195 (27/11): the import-side lock check above reads a field the Worker does not serve («Matched Export ID»;
+  // an import holds no pointer to its export), so a second export could match an import that already rode with
+  // another (#700 and #759 both on #770, 19/11; #620 and #621 on #598, 30/10). The exports are asked instead.
+  // Exports of this row (a groupage row) and of the row the grip moves the import FROM are the board's own.
+  {
+    const own=new Set([...(row.orderIds||[row.orderId])]);
+    const ids=[...new Set([impId,...(giGroup.members||[])])];
+    // by membership: an export's pointer may name any member of the group, not only the lead the grip drags
+    const fromRow=WINTL.rows.find(r=>r.type==='export'&&r.id!==rowId&&r.importId&&ids.includes(r.importId));
+    if(fromRow) (fromRow.orderIds||[fromRow.orderId]).forEach(id=>own.add(id));
+    let pts=null;
+    try{ pts=await atGetAll(TABLES.ORDERS,{filterByFormula:ids.length>1?`OR(${ids.map(id=>`{Matched Import ID}='${id}'`).join(',')})`:`{Matched Import ID}='${ids[0]}'`,fields:['Matched Import ID','Order No']},false); }catch(e){ pts=null; }
+    if(!pts){ _wiRefuse('Δεν διαβάστηκε αν η εισαγωγή είναι ήδη ταιριασμένη — δεν άλλαξε τίποτα· δοκίμασε ξανά','match refused'); return; }
+    const foreign=pts.filter(p=>!own.has(p.id));
+    if(foreign.length){
+      _wiRefuse('Η εισαγωγή είναι ήδη ταιριασμένη με άλλη εξαγωγή (#'+foreign.map(p=>p.fields?.['Order No']||p.id).join(', #')+') — πρώτα «Αφαίρεση ταιριάσματος» εκεί','match race');
+      // reload only when the board does not show that export with this import (RC1 8/10: no spinner for nothing)
+      const shown=WINTL.rows.some(r=>r.type==='export'&&r.importId&&ids.includes(r.importId)&&(r.orderIds||[r.orderId]).some(id=>foreign.some(p=>p.id===id)));
+      if(!shown) await renderWeeklyIntl();
+      return;
+    }
+  }
   // Φ1: a piece never rides a partner (WI_PIECE_OWN_ONLY, B-05) — a loose
   // piece or a group holding one dropped on a partner export, before any write.
   if(row.partnerId&&(_wiPieceIn([impId,...giGroup.members]).length||(importRec&&_wiIsPiece(importRec.fields)))){
@@ -3326,6 +3369,7 @@ async function _wiSaveImportMatch(rowId,impId){
 
   // Lock check: verify export doesn't already have a matched import on server
   let expMatchRead;   // the export's match as this read saw it (undefined = not read)
+  let sameGiGroup = false;   // the server's match names this same GI group (read below)
   try {
     const exportRec = await atGetOne(TABLES.ORDERS, row.orderIds[0]);
     const existingExpMatch = exportRec.fields?.['Matched Import ID'];
@@ -3343,14 +3387,13 @@ async function _wiSaveImportMatch(rowId,impId){
     // it forces the dispatcher through an explicit unmatch+rematch, which is
     // exactly the two-step sequence that stripped a live sibling's assignment
     // on 8/9 (GI-MTRB928Y/307+308, audit_log 14:10:21–31 UTC).
-    let sameGiGroup = false;
     if (existingExpMatch && existingExpMatch !== matchImpId) {
       try {
         const existingImpRec = await atGetOne(TABLES.ORDERS, existingExpMatch);
         ghostMatch = !existingImpRec;
         if (existingImpRec) {
           const oldGid = existingImpRec.fields?.['Group ID'] || '';
-          sameGiGroup = !!oldGid && oldGid.indexOf('GI-') === 0 && oldGid === (importRec?.fields?.['Group ID'] || '');
+          sameGiGroup = !!oldGid && oldGid.indexOf('GI-') === 0 && LoadGroup.sameLoad(oldGid, importRec?.fields?.['Group ID']);
         }
       } catch (_) { ghostMatch = false; }
     }
@@ -3384,7 +3427,8 @@ async function _wiSaveImportMatch(rowId,impId){
   // assignment cleanup + RT leg detach) before this function's own writes
   // begin. Not reachable from the ordinary drag — an already-matched import
   // never renders its own row to drag FROM — only from the new grip.
-  const oldExpRow=WINTL.rows.find(r=>r.type==='export'&&r.id!==rowId&&r.importId===matchImpId);
+  // by membership (review 27/11): the old export's pointer may name a member that is not the group's lead
+  const oldExpRow=WINTL.rows.find(r=>r.type==='export'&&r.id!==rowId&&r.importId&&[matchImpId,...(giGroup.members||[])].includes(r.importId));
   // v4 (§g.4): the first export PATCH below carries _expect, so it CAN answer
   // 409 — and on the grip path that answer would come after the old export's
   // unmatch was already written, leaving the group matched to nothing. The
@@ -3401,13 +3445,74 @@ async function _wiSaveImportMatch(rowId,impId){
   // first and the _expect PATCH may still 409 — the group matched to nothing
   // (review 11/10). v4 only; v1 keeps today's best-effort path.
   if(oldExpRow&&_wiV2Active()&&expMatchRead===undefined){ _wiRefuse('Δεν διαβάστηκε η εξαγωγή — δοκίμασε ξανά','match refused'); return; }
-  if(oldExpRow&&!(await _wiRemoveImport(oldExpRow.id))){
+  if(oldExpRow&&!(await _wiRemoveImport(oldExpRow.id,{keepOwn:true}))){
     // The old match did not fully come off (a member is still on the old trip):
     // writing this export's vehicle onto it now would copy it onto the old
     // trip and its export. _wiRemoveImport already said why, in Greek.
     toast('Το νέο ταίριασμα ΔΕΝ έγινε — το παλιό δεν αφαιρέθηκε πλήρως','warn');
     return;
   }
+
+  // An import on a live trip of its OWN (its own truck since 033, or a solo
+  // trip «Καθαρισμός ανάθεσης» left behind) leaves it BEFORE the export's
+  // vehicle is written below (code review high of #332, 24/11). Written as it
+  // was, rt_sync_from_order copied the export's truck onto the import's old
+  // trip and rtOnOrderSaved, finding a live leg, never attached the import to
+  // the export's trip: one pair on two live trips (GI-MUV7FNKE / B-77 class,
+  // Worker 409). Same rule and same function as the join (_wiImpJoin) and the
+  // rota (_wiRotAdd): first the leg, then the vehicle; refused = nothing written.
+  // Only when the export has a vehicle: a match before the assignment (owner
+  // 8/11 #10) moves no trip, the import keeps its own. Here, after the grip's
+  // unmatch: an inherited vehicle has left with its leg by then (keepOwn), and
+  // what is still on a trip is the import's own.
+  // Not when the server already names this group on this export (the 8/9
+  // re-confirmation, sameGiGroup): the group then rides the export's trip,
+  // which _wiOwnRtFree would refuse as «with other orders» (review high 24/11).
+  let ownFreedNote='', ownFreed=false;
+  const sameMatch=expMatchRead===matchImpId||sameGiGroup;
+  if((row.truckId||row.partnerId)&&!sameMatch){
+    // A member off this week's board is read, so the message can name it.
+    const mRecs=[];
+    for(const id of giGroup.members){
+      let r=_wiRecOf(id)||(id===impId&&importRec)||null;
+      if(!r){ try{ r=await atGetOne(TABLES.ORDERS,id); }catch(_){ r=null; } }
+      mRecs.push(r||{id,fields:{}});
+    }
+    const own=await _wiOwnRtFree(mRecs);
+    if(!own.ok){
+      // The grip has already taken the group off its old export: say so, and
+      // reload so the board shows the group matched to nothing.
+      const tail=own.wrote?' · έλεγξε την εισαγωγή':(oldExpRow?' · το παλιό ταίριασμα αφαιρέθηκε, η εισαγωγή κρατά το δικό της όχημα':' · δεν γράφτηκε τίποτα');
+      // What to do next (coordinator 24/11): a payroll line on the import's
+      // own trip is usually the empty line of its own driver — «Καθαρισμός
+      // ανάθεσης» on the import takes the driver off and the DB drops that
+      // empty line (011 dl_sync_from_rt); a line with amounts stays for the owner.
+      // Owner only: a dispatcher's retry is refused again on the cost read
+      // (403, COSTS_PERMS) — for them the message already says «ζήτα από τον owner».
+      const isOwner=typeof ROLE!=='undefined'&&ROLE==='owner';
+      const next=isOwner&&/μισθοδοσίας/.test(own.msg)&&!own.wrote?' · πρώτα «Καθαρισμός ανάθεσης» στην εισαγωγή και ξανά το ταίριασμα, ή ζήτα από τον owner':'';
+      _wiRefuse(`${own.msg} · το ταίριασμα ΔΕΝ έγινε${tail}${next}`,'match refused');
+      if(own.wrote||oldExpRow) await renderWeeklyIntl();
+      return;
+    }
+    ownFreedNote=own.freed.map(x=>' · '+x).join('');
+    ownFreed=own.freed.length>0;
+  }
+  // The import left its own trip but the match did not land (409, error,
+  // queued offline): it still has its own vehicle and now rides no trip
+  // (review high 24/11). Said every time, never in silence. Its own trip comes
+  // back from that vehicle (rtOnOrderSaved, as any save does) ONLY when no
+  // member of the match landed or was queued: a matched import given a trip
+  // of its own again is the two-trip pair this step exists to prevent; such a
+  // one stays trip-less until the export's next save attaches it (N1).
+  let mTouched=false;   // a 'Matched Import ID' PATCH landed or was queued
+  const ownBack=()=>{
+    if(!ownFreed) return;
+    const back=!mTouched&&typeof rtOnOrderSaved==='function';
+    if(back) for(const id of giGroup.members) rtOnOrderSaved(id).catch(e=>console.warn('[wi match] own trip back:',e&&e.message));
+    toast(escapeHtml((back?'Το ταίριασμα δεν έγινε · η εισαγωγή κρατά το δικό της όχημα και ξαναπαίρνει δικό της δρομολόγιο'
+      :'Το ταίριασμα δεν ολοκληρώθηκε · η εισαγωγή είναι χωρίς δρομολόγιο ώσπου να αποθηκευτεί ξανά η εξαγωγή')+ownFreedNote),'warn');
+  };
 
   // Optimistic UI update
   const oldImp=row.importId;
@@ -3440,13 +3545,14 @@ async function _wiSaveImportMatch(rowId,impId){
       // _expect on the FIRST export PATCH only (§g.4): a 409 there writes nothing.
       const opt=orderId===row.orderIds[0]?_wiExpectOpt(orderId,['Matched Import ID']):undefined;
       const res=await atSafePatch(TABLES.ORDERS,orderId,{'Matched Import ID':matchImpId},opt||_wiQuietOpt());
-      if(res?.conflict){ if(_wiV2Active()) return WIV2.conflict(res,{slot:'wi-sync-'+rowId,slotOid:oid0,orderId,kind:'match',mine:{'Matched Import ID':matchImpId}}); _wiRefuse('Η εγγραφή άλλαξε από άλλον χρήστη — ανανέωση…','match race'); await renderWeeklyIntl(); return; }
+      if(res?.conflict){ ownBack(); if(_wiV2Active()) return WIV2.conflict(res,{slot:'wi-sync-'+rowId,slotOid:oid0,orderId,kind:'match',mine:{'Matched Import ID':matchImpId}}); _wiRefuse('Η εγγραφή άλλαξε από άλλον χρήστη — ανανέωση…','match race'); await renderWeeklyIntl(); return; }
       if(res?.error) throw new Error(res.error.message||res.error.type);
       // v4: offline, atPatch QUEUED it and echoed the body — not a write. Every
       // member is still queued (the loop goes on); no downstream sync for a
       // change that exists only in this browser (principle 2).
-      if(res?._offline&&_wiV2Active()){ matchOffline=true; continue; }
+      if(res?._offline&&_wiV2Active()){ matchOffline=true; mTouched=true; continue; }
       if(opt){ mExpSent=true; mExpChecked=res?._expectChecked; }
+      mTouched=true;
       _wiDataSet(orderId,{'Matched Import ID':matchImpId},res);
       // Central sync — matching link can affect downstream planning
       if (typeof syncOrderDownstream === 'function') {
@@ -3467,10 +3573,12 @@ async function _wiSaveImportMatch(rowId,impId){
     // v4 only (matchOffline is set only then): queued is not written — no ✓,
     // no inherited vehicle, no RT link for a match the base does not hold yet.
     _wiSync('wi-sync-'+rowId,'err','Χωρίς σύνδεση — το ταίριασμα μπήκε σε αναμονή, δεν είναι ακόμη στη βάση',oid0);
+    ownBack();
     return;
   }
   _wiSync('wi-sync-'+rowId, matchFailed?'err':'ok',
-    matchFailed?'Το ταίριασμα ΔΕΝ γράφτηκε στη βάση — ξαναπροσπάθησε ή κάνε Ανανέωση':'Αποθηκεύτηκε'+_wiExpectNote(mExpSent,mExpChecked),oid0);
+    matchFailed?'Το ταίριασμα ΔΕΝ γράφτηκε στη βάση — ξαναπροσπάθησε ή κάνε Ανανέωση'+ownFreedNote:'Αποθηκεύτηκε'+_wiExpectNote(mExpSent,mExpChecked)+ownFreedNote,oid0);
+  if(matchFailed) ownBack();
 
   // Ταίριασμα σε ΗΔΗ ανατεθειμένο export (owner 13/8): το import αναλαμβάνεται
   // από το ίδιο όχημα — κληρονομεί την ανάθεση στη βάση. Το κόμιστρο import
@@ -3485,22 +3593,29 @@ async function _wiSaveImportMatch(rowId,impId){
   // — the same defense _wiSaveFromPopover's GI- propagation already uses.
   if(!matchFailed && (row.truckId||row.partnerId)){
     const inh=_wiInhOf(row);   // one builder with the join (_wiImpJoin)
-    const giErrors=[];
+    const giErrors=[]; let feeGone=false;
     for(const memberId of giGroup.members){
       try{
         // Through _wiPlanPatch (13/9 audit): a sibling already In Transit keeps
         // its Status — this raw patch regressed it to Assigned (design 8/9:
         // execution beats planning); the vehicle correction still lands.
         const pp=await _wiPlanPatch(memberId,inh);
+        // a member of another week is not on this board: read for the message only
+        const own=_wiRecOf(memberId);
+        const hadFee=!row.partnerId&&_wiHadFee(own?[own]:(await _wiLiveOrders([memberId])).map(x=>({fields:x.f})));
         const ri=await atSafePatch(TABLES.ORDERS,memberId,pp,_wiQuietOpt());
         if(ri?.error) throw new Error(ri.error.message||ri.error.type);
         const fresh=await atGetOne(TABLES.ORDERS,memberId);
         const wrote=row.partnerId?getLinkedId(fresh?.fields?.['Partner'])===row.partnerId
           :getLinkedId(fresh?.fields?.['Truck'])===row.truckId;
         if(!wrote) throw new Error('η ανάγνωση πίσω δεν έδειξε την ανάθεση');
+        if(hadFee) feeGone=true;
         _wiDataSet(memberId,pp,fresh);
       }catch(err){ giErrors.push(memberId+': '+(err&&err.message||err)); }
     }
+    // as _wiBuildRows reads it: the row keeps living without a rebuild, and the popover offers this as the import's fee
+    row.partnerRateImp=row.partnerId&&_wiHadFee([_wiRecOf(matchImpId)])?String(_wiRecOf(matchImpId).fields['Partner Rate']):'';
+    if(feeGone) toast('Η εισαγωγή πήρε το φορτηγό της εξαγωγής'+WI_FEE_GONE);
     if(giErrors.length){
       const msg='Το ταίριασμα γράφτηκε αλλά η ανάθεση ΔΕΝ έφτασε σε όλα τα μέλη του groupage εισαγωγών — έλεγξε χειροκίνητα: '+_wiErrList(giErrors);
       reportError(msg,giErrors);
@@ -3529,12 +3644,14 @@ async function _wiSaveImportMatch(rowId,impId){
 
 // Did the export group pass anything on to its matched import (owner 8/11
 // #10)? true = a member has a vehicle (it was inherited), or a member's trip
-// holds a leg of the import (a cleared trip keeps its legs, _wiClear): the
-// unmatch then takes the full path — the leg leaves, the vehicle is cleared.
+// holds a leg of the import (a cleared trip keeps its legs, _wiClear).
 // false = no member has a vehicle and none rides with the import: the
-// import's own vehicle and trip stay. Every member read live (the board row
-// may be stale). Any failed read → true, today's path, whose own reads
+// import's vehicle and trip are its own. Every member read live (the board
+// row may be stale). Any failed read → true, the full path, whose own reads
 // (_wiRtLeave) refuse and say so rather than clear on a guess.
+// Since 24/11 only the whole-group MOVE asks this (_wiRemoveImport keepOwn):
+// owner «να το κρατά» — a group dragged to another export keeps its own truck;
+// a user unmatch («×») always clears.
 async function _wiExpPassedOn(expIds,impIds){
   const pgs=(impIds||[]).map(id=>Number(_wiRecOf(id)?.fields?.['Order No']));
   for(const oid of expIds||[]){
@@ -3551,13 +3668,27 @@ async function _wiExpPassedOn(expIds,impIds){
 // Returns true only when the unmatch fully landed (match cleared AND every
 // cleared member left its round trip) — a re-match must not write a new
 // vehicle onto a member that still sits on the old trip (review 4/10, P3-3).
-async function _wiRemoveImport(rowId){
+async function _wiRemoveImport(rowId,opts){
   const row=WINTL.rows.find(r=>r.id===rowId);
   if(!row){ toast('Η γραμμή δεν βρέθηκε','warn'); return false; }
   if(!row.importId){ toast('Δεν υπάρχει ταιριασμένη εισαγωγή','warn'); return false; }
   const impId=row.importId;
   const oid0=(row.orderIds&&row.orderIds[0])||row.orderId;   // the slot's order, at the start (P1, _wiSync)
+  // T195 (ValueDriven 27/11/2026): the exports are read LIVE before anything changes. A board drawn before someone
+  // else re-matched still named the old import (#759 → #770 on 20/11, 2½ h old): the unmatch wrote an export
+  // pointer that was already empty and then cleared an import that by then travelled with export #750, off its
+  // round trip. Nothing is written unless an export of this row still points at this import (or its group).
+  if(row._wiUnmatching) return null;   // a second «×» while the first one reads the server
+  row._wiUnmatching=true;
+  let live;
+  try{ live=await _wiUnmatchLiveCheck(row.orderIds||[row.orderId],impId); }finally{ row._wiUnmatching=false; }
+  if(!live.ok){
+    _wiRefuse(live.msg,'unmatch race');
+    if(live.stale&&typeof renderWeeklyIntl==='function') await renderWeeklyIntl();
+    return null;   // null = refused before any write (callers stop); false = written in part
+  }
   row.importId=null;
+  row.partnerRateImp='';   // the row is not rebuilt here: kept, the popover offered it as the next import's fee
 
   // Update import row UI. The match may name ANY member of an import group (A1): the
   // group's row, not only a row whose own id it is — else the group kept a stale
@@ -3586,14 +3717,9 @@ async function _wiRemoveImport(rowId){
   }
   _wiSync('wi-sync-'+rowId, ok?'ok':'err',
     ok?'Αφαιρέθηκε':'Η αφαίρεση ΔΕΝ γράφτηκε στη βάση — κάνε Ανανέωση',oid0); // T3
-  // A match may come before the assignment (owner 8/11 #10): when the export
-  // group passed nothing on (_wiExpPassedOn), the import's own vehicle and
-  // trip stay — before 8/11 this wiped them as if inherited.
-  const giAll = ok ? await _wiGiGroup(impId) : null;
-  const ownImp = ok && !(row.truckId||row.partnerId) && !(await _wiExpPassedOn(row.orderIds, giAll.members));
   if(ok){
     // Ξεταίριασμα = το import δεν ταξιδεύει πια με αυτό το όχημα (owner 13/8):
-    // καθαρίζεται η κληρονομημένη ανάθεσή του για να μην μείνει ορφανή.
+    // καθαρίζεται η ανάθεσή του, κληρονομημένη ή δική του (owner 24/11).
     //
     // GI- group fix (owner 8/9 defect item 3, GI-MTRB928Y/307+308): «η ομάδα
     // εισαγωγών ταιριάζει ως σύνολο» ισχύει και στο ξεταίριασμα — clearing
@@ -3602,33 +3728,55 @@ async function _wiRemoveImport(rowId){
     // unmatched/unassigned while Postgres still had one member Assigned).
     // The group ties or breaks TOGETHER: every live member gets cleared,
     // never a subset — read back is skipped here (same as the pre-existing
-    // single-id clear) since this is a best-effort inherit-cleanup, not the
+    // single-id clear) since this is a best-effort cleanup, not the
     // authoritative match write above.
-    const giGroup = ownImp ? { members: [] } : giAll;   // ownImp: see above
-    const clearErrors=[], keptExecuting=[];
-    for(const memberId of giGroup.members){
+    //
+    // A user unmatch clears always, whoever gave the import its vehicle (owner
+    // 24/11, «πάντα»): the assignment stays on the export only. The whole-group
+    // MOVE to another export (opts.keepOwn, _wiSaveImportMatch) keeps the
+    // import's OWN vehicle and trip when the old export passed nothing on
+    // (owner 24/11, «να το κρατά»; the 8/11 #10 rule, now for the move only).
+    // A member already In Transit / Delivered keeps both (below), and a leg
+    // that cannot leave its trip keeps the vehicle (_wiRtLeave).
+    const giAll = await _wiGiGroup(impId);
+    const ownImp = !!(opts&&opts.keepOwn) && !(row.truckId||row.partnerId) && !(await _wiExpPassedOn(row.orderIds, giAll.members));
+    const giGroup = ownImp ? { members: [] } : giAll;
+    const clearErrors=[], keptExecuting=[], off=[]; let feeGone=false;
+    const liveImp=await _wiLiveOrders(giGroup.members);
+    // One member holds the fee of the WHOLE import load (_wiRateMemberId): while any member stays with the partner
+    // (executing, unread, or its leg could not leave) the fee stays where it is.
+    let feeStays=liveImp.some(x=>x.st===null||WI_EXECUTING.includes(x.st));
+    for(const m of liveImp){
       try{
-        if(await _wiExecutingLive(memberId)){ keptExecuting.push(memberId); continue; }
-        // Leg OFF the export's round trip FIRST, vehicle second — whatever
+        // asked again right before its own leg: a member set to In Transit while the ones before it left keeps both
+        if(WI_EXECUTING.includes(m.st)||await _wiExecutingLive(m.id)){ feeStays=true; keptExecuting.push(m.id); continue; }
+        // Leg OFF its round trip (the export's, or the import's own) FIRST, vehicle second — whatever
         // decides above that this member is cleared (see _wiRtLeave: the other
         // order wiped the export's truck and the driver's payroll line, 30/9).
         // A failed leg removal leaves this member's assignment untouched.
-        const leave=await _wiRtLeave(memberId);
-        if(!leave.ok){ clearErrors.push(memberId+': '+leave.msg+' — η ανάθεσή του ΔΕΝ καθαρίστηκε'); continue; }
+        const leave=await _wiRtLeave(m.id,{exportPgs:live.pgs});
+        if(!leave.ok){ feeStays=true; clearErrors.push(m.id+': '+leave.msg+' — η ανάθεσή του ΔΕΝ καθαρίστηκε'); continue; }
+        off.push(m);
+      }catch(err){ feeStays=true; clearErrors.push(m.id+': '+(err&&err.message||err)); }
+    }
+    for(const m of off){
+      try{
         const clr={
           'Truck':[],'Trailer':[],'Driver':[],'Partner':[],
           'Is Partner Trip':false,'Partner Truck Plates':'','Status':'Pending',
+          ...(feeStays?{}:{'Partner Rate':null}),   // else the import's next partner inherits it
         };
-        const rc=await atSafePatch(TABLES.ORDERS,memberId,clr);
+        const rc=await atSafePatch(TABLES.ORDERS,m.id,clr);
         if(rc?.error) throw new Error(rc.error.message||rc.error.type);
-        _wiDataSet(memberId,clr,rc);
-      }catch(err){ clearErrors.push(memberId+': '+(err&&err.message||err)); }
+        if(!feeStays&&_wiHadFee([{fields:m.f}])) feeGone=true;
+        _wiDataSet(m.id,clr,rc);
+      }catch(err){ clearErrors.push(m.id+': '+(err&&err.message||err)); }
     }
     if(clearErrors.length) reportError('Το ταίριασμα αφαιρέθηκε αλλά η ανάθεση ΔΕΝ καθαρίστηκε σε όλα τα μέλη του groupage εισαγωγών — έλεγξε χειροκίνητα: '+_wiErrList(clearErrors),clearErrors);
     if(keptExecuting.length) toast(keptExecuting.length+(keptExecuting.length===1?' παραγγελία είναι ήδη σε μεταφορά/παραδόθηκε — κρατά':' παραγγελίες είναι ήδη σε μεταφορά/παραδόθηκαν — κρατούν')+' όχημα και κατάσταση','warn');
     // Invalidate cache so next load is fresh
     if(typeof atClearCache==='function') atClearCache(TABLES.ORDERS);
-    toast('Το ταίριασμα αφαιρέθηκε ✓');
+    toast('Το ταίριασμα αφαιρέθηκε ✓'+(feeGone?WI_FEE_GONE:feeStays&&_wiHadFee(liveImp.map(x=>({fields:x.f})))?WI_FEE_KEPT:''));
     // P&L feed (5/9, N2): each cleared member's leg already left the export's
     // round trip in the loop above (_wiRtLeave), before its vehicle — the
     // former trailing rtOnImportUnmatched pass ran AFTER the clear, which is
@@ -3637,6 +3785,26 @@ async function _wiRemoveImport(rowId){
     return clearErrors.length===0;
   }
   return false;
+}
+
+// T195: does an export of this row still point at this import (or a member of its group), read live? Also returns
+// the exports' order numbers, so _wiRtLeave can tell this row's round trip from another export's. A failed read
+// refuses: an unmatch that cannot see the server writes nothing.
+async function _wiUnmatchLiveCheck(orderIds,impId){
+  let members=[impId];
+  try{ members=(await _wiGiGroup(impId,null,true)).members||[impId]; }catch(e){ members=[impId]; }   // cancelled members too
+  const pgs=[]; let points=false;
+  for(const id of (orderIds||[]).filter(Boolean)){
+    let rec=null;
+    try{ rec=await atGetOne(TABLES.ORDERS,id); }catch(e){ rec=null; }
+    // a deleted export answers 404 here: the board reloads, so a retry does not fail the same way for ever
+    if(!rec) return {ok:false,stale:true,msg:'Η εξαγωγή δεν διαβάστηκε — δεν άλλαξε τίποτα· ανανέωση…'};
+    const f=rec.fields||{};
+    if(Number(f['Order No'])) pgs.push(Number(f['Order No']));
+    if(members.includes(String(f['Matched Import ID']||''))) points=true;
+  }
+  if(!points) return {ok:false,stale:true,msg:'Το ταίριασμα άλλαξε από άλλον χρήστη στο μεταξύ — δεν άλλαξε τίποτα· ανανέωση…'};
+  return {ok:true,pgs};
 }
 
 /* ── SAVE ASSIGNMENT ───────────────────────────────────────────────── */
@@ -3879,7 +4047,7 @@ async function _wiSaveFromPopoverRun(rowId,st){
     const g0=String(a0?.fields?.['Group ID']||'');
     if(g0.indexOf('GI-')===0){
       let sibs=null;
-      try{ sibs=await atGetAll(TABLES.ORDERS,{filterByFormula:`{Group ID}='${g0}'`},false); }catch(e){ sibs=null; }
+      try{ sibs=await LoadGroup.readMembers(g0,false); }catch(e){ sibs=null; }   // by base (16/11)
       if(!Array.isArray(sibs)){ toast('Η ομάδα εισαγωγών δεν διαβάστηκε — η ανάθεση σε συνεργάτη δεν έγινε','warn'); return; }
       if(sibs.some(x=>_wiIsPiece(x.fields))){ toast(WI_PIECE_OWN_ONLY,'warn'); return; }
     }
@@ -3918,11 +4086,13 @@ async function _wiSaveFromPopoverRun(rowId,st){
   // Stamp Assigned At only on first assignment (preserve for accurate assignment-speed metric)
   const isFirstAssignment = !row.saved;
   const assignedAtStamp = isFirstAssignment ? { 'Assigned At': new Date().toISOString() } : {};
+  // Own truck = no partner fee, on every order this save writes (owner 11/12 + 22/12, orders 159, 926, 929: the old
+  // fee stayed behind the switch).
   const fields=isPartner
     ?{'Partner':[row.partnerId],'Is Partner Trip':true,
       'Partner Truck Plates':row.partnerPlates||'','Status':'Assigned',
       'Truck':[],'Trailer':[],'Driver':[], ...assignedAtStamp}
-    :{'Truck':[row.truckId],'Trailer':row.trailerId?[row.trailerId]:[],'Driver':row.driverId?[row.driverId]:[],'Is Partner Trip':false,'Status':'Assigned','Partner':[],'Partner Truck Plates':'', ...assignedAtStamp};
+    :{'Truck':[row.truckId],'Trailer':row.trailerId?[row.trailerId]:[],'Driver':row.driverId?[row.driverId]:[],'Is Partner Trip':false,'Status':'Assigned','Partner':[],'Partner Truck Plates':'','Partner Rate':null, ...assignedAtStamp};
   // Save to export orders (with export rate)
   const expFields={...fields};
   if(isPartner) expFields['Partner Rate']=row.partnerRate?parseFloat(row.partnerRate):null;
@@ -3936,11 +4106,15 @@ async function _wiSaveFromPopoverRun(rowId,st){
   // the ✓ may claim about the conflict check (§g.3) — sent, and answered.
   let asgOffline=false, expSent=false, expChecked;
   const asgIds=[...row.orderIds].concat(row.importId&&!row.orderIds.includes(row.importId)?[row.importId]:[]);
+  let feeGone=!isPartner&&_wiHadFee(asgIds.map(_wiRecOf));   // read before the writes, for the toast
+  const rateId=_wiRateMemberId(row);
   for(const orderId of row.orderIds){
     try{
       // _expect on the primary order's PATCH only (§g.4): group members and the
       // matched import follow without it, and a 409 here writes nothing.
-      const pp=await _wiPlanPatch(orderId,expFields);
+      // The fee only on the load's first member (_wiRateMemberId); a fee another member still holds from before
+      // 16/11 is left as it is (no data is changed here — counted for the owner).
+      const pp=await _wiPlanPatch(orderId,orderId===rateId?expFields:{...fields});
       const opt=orderId===row.orderIds[0]?_wiExpectOpt(orderId,['Truck','Trailer','Driver','Partner','Partner Truck Plates','Is Partner Trip']):undefined;
       const res=await atSafePatch(TABLES.ORDERS,orderId,pp,opt||_wiQuietOpt());
       // A 409 answers before anything is written (only the first order carries
@@ -3993,7 +4167,7 @@ async function _wiSaveFromPopoverRun(rowId,st){
     WIV2._noteAttempt(oid0,attempt());
     return;
   }
-  // Owner audit fix: import groupage (_wiImpGroup, Group ID prefix 'GI-') has
+  // Owner audit fix: import groupage (Group ID prefix 'GI-') has
   // no propagation path of its own — unlike the export row.orderIds loop
   // above, a saved import row's OTHER Group ID members never got this
   // assignment written to THEIR OWN record, so the screen showed the group as
@@ -4026,9 +4200,10 @@ async function _wiSaveFromPopoverRun(rowId,st){
         'Truck':fields['Truck'],'Trailer':fields['Trailer'],'Driver':fields['Driver'],
         'Partner':fields['Partner'],'Is Partner Trip':fields['Is Partner Trip'],
         'Partner Truck Plates':fields['Partner Truck Plates'],'Status':fields['Status'],
+        ...(isPartner?{}:{'Partner Rate':null}),   // a partner's fee stays on the load's one member (decision 4, 16/11)
       };
       try{
-        const siblings=await atGetAll(TABLES.ORDERS,{filterByFormula:`{Group ID}='${gid}'`},true)||[];
+        const siblings=await LoadGroup.readMembers(gid,true);   // by base (16/11)
         const sibErrors=[];
         for(const sib of siblings){
           if(written.includes(sib.id)) continue; // already written above
@@ -4039,6 +4214,7 @@ async function _wiSaveFromPopoverRun(rowId,st){
             const wrote=isPartner?getLinkedId(fresh?.fields?.['Partner'])===row.partnerId
               :getLinkedId(fresh?.fields?.['Truck'])===row.truckId;
             if(!wrote) throw new Error('η ανάγνωση πίσω δεν έδειξε την ανάθεση');
+            if(!isPartner&&_wiHadFee([sib])) feeGone=true;
           }catch(e){ sibErrors.push(sib.id+': '+(e&&e.message||e)); }
         }
         if(sibErrors.length) reportError('Η ανάθεση γράφτηκε αλλά ΔΕΝ έφτασε σε όλα τα μέλη του groupage εισαγωγών — έλεγξε χειροκίνητα: '+_wiErrList(sibErrors,siblings),sibErrors);
@@ -4076,7 +4252,7 @@ async function _wiSaveFromPopoverRun(rowId,st){
   // v4 sent _expect: a Worker that did not confirm the check (or one not yet
   // asked) is said with the ✓, never assumed (§g.3, principle 5 — unknown =
   // closed). v1 sends no _expect and keeps today's words.
-  toast((row.saved?'Ενημερώθηκε ✓':'Αποθηκεύτηκε ✓')+_wiExpectNote(expSent,expChecked));
+  toast((row.saved?'Ενημερώθηκε ✓':'Αποθηκεύτηκε ✓')+(feeGone?WI_FEE_GONE:'')+_wiExpectNote(expSent,expChecked));
 
   // Sync Veroia Switch → NAT_LOADS. The sync reads the order itself (WP-A):
   // this list used to ask for the order WITHOUT the cross-dock, so every truck
@@ -4098,15 +4274,17 @@ async function _wiSaveFromPopoverRun(rowId,st){
   }
 
   await renderWeeklyIntl();
+  // true = the assignment is in the base. Every other way out (refused, cancelled, failed, queued offline) gives
+  // undefined: the dragged assignment (_wiAsgDrop) writes its second load only after this.
+  return true;
 }
 
 async function _wiCreatePartnerAssignments(row){
   // Build list of all orders (export + import) with their rates
   const assignments = [];
 
-  for(const orderId of row.orderIds){
-    assignments.push({ orderId, rate: row.partnerRate });
-  }
+  // one partner row per load, on the member that carries the fee (_wiRateMemberId, decision 4)
+  assignments.push({ orderId: _wiRateMemberId(row), rate: row.partnerRate });
   if(row.importId && !row.orderIds.includes(row.importId)){
     assignments.push({ orderId: row.importId, rate: row.partnerRateImp });
   }
@@ -4130,6 +4308,135 @@ async function _wiDeletePartnerAssignments(orderIds){
   for(const oid of orderIds){
     try { await paDelete({ parentType: 'order', parentId: oid }); }
     catch(err) { console.warn('PA delete failed:', oid, err.message); }
+  }
+}
+
+/* ── DRAG THE ASSIGNMENT ONTO ANOTHER LOAD (owner 8/12/2026) ──────────────
+   The box in the middle of a row (truck · driver, or partner) is dragged onto
+   another load's box. Owner's answers 8/12: onto a load that has an assignment
+   the two EXCHANGE them; onto one without, the assignment moves and the source
+   is left «ΠΡΟΣ ΑΝΑΘΕΣΗ»; a partner that lands on a load asks its fee again,
+   the old fee offered (the fee is the load's, agreed per load).
+   No write path of its own (principle 3): each side is written by the
+   popover's save (_wiSaveFromPopover) or by «Καθαρισμός» (_wiClear), so the
+   RT, the GI- group, the partner rows and the VS sync follow exactly as when
+   the dispatcher does it by hand. Each order keeps its own round trip
+   (rt-feed finds an RT by its legs, never by truck): an exchange moves the
+   vehicles between the two trips, a move empties the source's trip.
+   The target is written first; if it is refused, cancelled or fails nothing
+   else is written and the source keeps its assignment. If the target lands
+   and the source does not, the toast says so in words — the board then shows
+   the same vehicle on both, which is the truth of the base. */
+const WI_ASG_KEYS=['truckId','truckLabel','trailerId','trailerLabel','driverId','driverLabel','partnerId','partnerLabel','partnerPlates','partnerRate','partnerRateImp'];
+function _wiAsgOf(row){ const a={}; WI_ASG_KEYS.forEach(k=>{ a[k]=row&&row[k]!=null?row[k]:''; }); return a; }
+function _wiAsgSet(row,a){ WI_ASG_KEYS.forEach(k=>{ row[k]=a&&a[k]!=null?a[k]:''; }); }
+function _wiAsgTxt(a){
+  const lbl=(list,id,l)=>l||((WINTL.data[list]||[]).find(x=>x.id===id)||{}).label||'';
+  if(a.partnerId) return [lbl('partners',a.partnerId,a.partnerLabel)||'συνεργάτης',a.partnerPlates].filter(Boolean).join(' · ');
+  return [[lbl('trucks',a.truckId,a.truckLabel),lbl('trailers',a.trailerId,a.trailerLabel)].filter(Boolean).join(' · '),lbl('drivers',a.driverId,a.driverLabel)].filter(Boolean).join(' · ')||'όχημα';
+}
+function _wiAsgLoadTxt(row){
+  const oid=(row.orderIds&&row.orderIds[0])||row.orderId;
+  const rec=WINTL.data.exports.find(x=>x.id===oid)||WINTL.data.imports.find(x=>x.id===oid);
+  const n=(row.orderIds||[]).length;
+  return _wiOrdTxt(rec,'φορτίο')+(n>1?` (+${n-1})`:'');
+}
+// The fees a partner needs on a row: its own leg, and an export's matched import (as the popover asks them).
+function _wiAsgFees(row,a,key){
+  if(!a||!a.partnerId) return [];
+  const f=[{k:key+'R',lbl:row.type==='import'?'Κόμιστρο εισαγωγής €':'Κόμιστρο εξαγωγής €',v:a.partnerRate||''}];
+  if(row.type!=='import'&&row.importId) f.push({k:key+'I',lbl:'Κόμιστρο εισαγωγής €',v:a.partnerRateImp||''});
+  return f;
+}
+// One dialog: what each load gets, and the fee of every partner that lands. Resolves the fees, or null (cancel).
+function _wiAsgDialog(lines,groups,okLabel){
+  return new Promise(resolve=>{
+    let done=false;
+    const overlay=document.getElementById('modalOverlay');
+    const fin=v=>{ if(done) return; done=true; mo.disconnect(); closeModal(); resolve(v); };
+    const mo=new MutationObserver(()=>{ if(!overlay.classList.contains('open')) fin(null); });
+    let body=`<div style="font-size:14px;line-height:1.7">${lines.map(l=>`<div>${escapeHtml(l)}</div>`).join('')}</div>`;
+    groups.forEach(g=>{
+      body+=`<div style="margin-top:14px;font-size:13px;font-weight:600">${escapeHtml(g.title)}</div><div style="display:flex;gap:10px;margin-top:6px">`
+        +g.fees.map(x=>`<label style="display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--text-mid)">${escapeHtml(x.lbl)}<input class="wi-pop-inp" type="number" step="0.01" min="0" data-fee="${x.k}" value="${escapeHtml(String(x.v))}" style="width:130px"></label>`).join('')+'</div>';
+    });
+    openModal('Ανάθεση σε άλλο φορτίο','<div id="_wiAsgBox">'+body+'<div id="_wiAsgErr" style="margin-top:10px;font-size:12px;color:var(--danger,#B91C1C)"></div></div>',
+      `<button class="btn btn-ghost" id="_wiAsgNo">Ακύρωση</button><button class="btn btn-primary" id="_wiAsgOk">${escapeHtml(okLabel)}</button>`);
+    mo.observe(overlay,{attributes:true,attributeFilter:['class']});
+    document.getElementById('_wiAsgNo').onclick=()=>fin(null);
+    const ok=document.getElementById('_wiAsgOk');
+    ok.onclick=()=>{
+      // The popover's rule (_wiSaveFromPopover): a fee must be written; 0 is a fee.
+      const out={}; let miss=false;
+      document.querySelectorAll('#modalBody [data-fee]').forEach(el=>{ const v=String(el.value||'').trim(); if(v===''||!(parseFloat(v)>=0)) miss=true; out[el.dataset.fee]=v; });
+      if(miss){ document.getElementById('_wiAsgErr').textContent='Γράψε το κόμιστρο του συνεργάτη (υποχρεωτικό, όπως στην ανάθεση).'; return; }
+      fin(out);
+    };
+    // Enter answers the action, as confirmAction does (openModal focuses the first control: «Ακύρωση» without fees).
+    // On this dialog's own box, never on #modalBody: every modal reuses that one, and a listener left there would
+    // swallow Enter in every later form (code review 8/12, round 2). The fee-less case is the focused OK button.
+    document.getElementById('_wiAsgBox').addEventListener('keydown',ev=>{ if(ev.key==='Enter'){ ev.preventDefault(); ok.click(); } });
+    requestAnimationFrame(()=>{ if(!document.querySelector('#modalBody [data-fee]')) ok.focus(); });
+  });
+}
+// One drag at a time: the board repaints only when a save ends, so a second drop would read rows the first one has
+// already set in memory and interleave its writes (code review 8/12).
+let _wiAsgBusy=false;
+async function _wiAsgDrop(srcOid,dstOid){
+  if(_wiBlockReadOnly()) return;
+  if(!srcOid||!dstOid||srcOid===dstOid) return;
+  if(_wiAsgBusy){ toast('Η προηγούμενη μετακίνηση ανάθεσης γράφεται ακόμη — περίμενε να τελειώσει','warn'); return; }
+  _wiAsgBusy=true;
+  try{ await _wiAsgDropRun(srcOid,dstOid); }
+  finally{ _wiAsgBusy=false; }
+}
+async function _wiAsgDropRun(srcOid,dstOid){
+  const rowOf=oid=>{ const id=WIV2.rowIdOf(oid); return id==null?null:(WINTL.rows.find(r=>r.id===id)||null); };
+  const src=rowOf(srcOid), dst=rowOf(dstOid);
+  if(!src||!dst){ toast('Το φορτίο άλλαξε στο μεταξύ — ξαναδοκίμασε','warn'); return; }
+  if(src.id===dst.id) return;
+  if(!src.saved){ toast('Το φορτίο που έσυρες δεν έχει ανάθεση','warn'); return; }
+  if(src.hasSplitLegs||dst.hasSplitLegs){ toast('Φορτίο σε 2 σκέλη: η ανάθεση αλλάζει στα σκέλη του, με κλικ','warn'); return; }
+  const A=_wiAsgOf(src), B=dst.saved?_wiAsgOf(dst):null;
+  const srcTxt=_wiAsgLoadTxt(src), dstTxt=_wiAsgLoadTxt(dst);
+  // An exchange inside ONE round trip cannot hold: rt_sync_from_order copies each new vehicle onto the whole trip,
+  // so the second write would leave both loads with the same one. Unknown trip = refused (principle 5).
+  if(B){
+    const [ra,rb]=[await _wiRtOf(srcOid),await _wiRtOf(dstOid)];
+    if(!ra.ok||!rb.ok){ toast(escapeHtml('Η ανταλλαγή δεν έγινε — '+(!ra.ok?ra.msg:rb.msg)),'warn'); return; }
+    if(ra.rt&&rb.rt&&ra.rt.id===rb.rt.id){ toast(escapeHtml(`Η ανταλλαγή δεν γίνεται: ${srcTxt} και ${dstTxt} είναι στο ίδιο δρομολόγιο, με το ίδιο όχημα`),'warn'); return; }
+  }
+  const lines=[`${dstTxt}: παίρνει ${_wiAsgTxt(A)}`, B?`${srcTxt}: παίρνει ${_wiAsgTxt(B)}`:`${srcTxt}: μένει ΠΡΟΣ ΑΝΑΘΕΣΗ`];
+  const groups=[];
+  const dstFees=_wiAsgFees(dst,A,'d'), srcFees=_wiAsgFees(src,B,'s');
+  if(dstFees.length) groups.push({title:`${_wiAsgTxt(A)} στο ${dstTxt}`,fees:dstFees});
+  if(srcFees.length) groups.push({title:`${_wiAsgTxt(B)} στο ${srcTxt}`,fees:srcFees});
+  const fees=await _wiAsgDialog(lines,groups,B?'Ανταλλαγή':'Μετακίνηση');
+  if(!fees) return;
+  _wiClosePopover();
+  // The source is set to what it will hold BEFORE the target's save: its same-day check (_wiSameDayConflict reads
+  // WINTL.rows) must not count the vehicle that is leaving it. Restored if the target is not written.
+  const srcPrev=_wiAsgOf(src), dstPrev=_wiAsgOf(dst);
+  _wiAsgSet(src,B||{});
+  _wiAsgSet(dst,{...A,partnerRate:A.partnerId?fees.dR:'',partnerRateImp:A.partnerId?(fees.dI||''):''});
+  if((await _wiSaveFromPopover(dst.id))!==true){
+    _wiAsgSet(src,srcPrev); _wiAsgSet(dst,dstPrev);
+    // Refused, cancelled, failed, conflicting or queued offline: the target's own slot says which. The source was
+    // not touched — said here, because a queued target lands later and would then share the vehicle with it.
+    toast(escapeHtml(`${srcTxt}: η ανάθεση δεν άλλαξε — αν ${dstTxt} γραφτεί αργότερα, διόρθωσε με κλικ`),'warn');
+    return;
+  }
+  // The save re-read the week: the source is found again by its order.
+  const src2=rowOf(srcOid);
+  let ok2=false;
+  if(src2){
+    if(B){ _wiAsgSet(src2,{...B,partnerRate:B.partnerId?fees.sR:'',partnerRateImp:B.partnerId?(fees.sI||''):''}); ok2=(await _wiSaveFromPopover(src2.id))===true; }
+    else ok2=(await _wiClear(src2.id,{asked:true}))===true;
+  }
+  if(!ok2){
+    const msg=`${dstTxt} πήρε ${_wiAsgTxt(A)}, αλλά ${srcTxt} ΔΕΝ άλλαξε και έχει ακόμη την ίδια ανάθεση — διόρθωσέ το με κλικ στο πλαίσιό του`;
+    toast(escapeHtml(msg),'warn');
+    if(typeof logError==='function') logError(new Error('asg drop: second load not written'),'weekly intl: assignment drag');
   }
 }
 
@@ -4169,12 +4476,13 @@ async function _wiDeletePartnerAssignments(orderIds){
 //     Lookup and leave go through the shared helpers
 //     _wiRtOf / _wiRtLeave (fix/unmatch-leg-first) — one leg-first rule, one
 //     place; this function only adds the per-RT decision.
-async function _wiClear(rowId){
+async function _wiClear(rowId,opt){
   const row=WINTL.rows.find(r=>r.id===rowId);if(!row) return;
   const oid0=(row.orderIds&&row.orderIds[0])||row.orderId;   // the slot's order, at the start (P1, _wiSync)
   const allOrderIds=[...row.orderIds];
   const add=id=>{ if(id&&!allOrderIds.includes(id)) allOrderIds.push(id); };
   add(row.importId);
+  const impSide=new Set(row.type==='export'&&row.importId?[row.importId]:[]);   // the matched import's load: its own fee
   try{
     // Export group: every live member sharing the lead's Group ID (the board
     // may show only this week's members). Import side: the GI- group of the
@@ -4182,11 +4490,11 @@ async function _wiClear(rowId){
     const expGid=row.type==='export'
       ? String(WINTL.data.exports.find(x=>x.id===row.orderIds[0])?.fields?.['Group ID']||'') : '';
     if(expGid){
-      const sibs=await atGetAll(TABLES.ORDERS,{filterByFormula:`{Group ID}='${expGid}'`},false)||[];
+      const sibs=await LoadGroup.readMembers(expGid,false,true);   // by base (16/11); a cancelled member is cleared too
       sibs.forEach(s=>add(s.id));
     }
     const giFrom=row.type==='import'?row.orderId:row.importId;
-    if(giFrom) (await _wiGiGroup(giFrom)).members.forEach(add);
+    if(giFrom) (await _wiGiGroup(giFrom,undefined,true)).members.forEach(id=>{ add(id); if(row.type==='export') impSide.add(id); });   // a cancelled member is cleared too
   }catch(e){ reportError('Δεν διαβάστηκαν τα μέλη της ομάδας — ο καθαρισμός ΔΕΝ έγινε',e); return; }
 
   // RT legs first (see the header): find each order's live RT (_wiRtOf —
@@ -4215,7 +4523,9 @@ async function _wiClear(rowId){
   const ask=execs.length
     ? _wiExecConfirmText(execs,'Καθαρισμός ανάθεσης ('+allOrderIds.length+(allOrderIds.length===1?' παραγγελία':' παραγγελίες')+') — περιλαμβάνει παραγγελία που έχει ήδη εκτελεστεί. Αφαιρείται το όχημα.',true)
     : (allOrderIds.length>1?'Καθαρισμός ανάθεσης; Αδειάζουν '+allOrderIds.length+' παραγγελίες (όλα τα μέλη της ομάδας).':'Καθαρισμός ανάθεσης;');
-  if(!(await confirmAction(ask,{title:execs.length?'Καθαρισμός σε εκτελεσμένη':'Επιβεβαίωση',confirmLabel:'Καθαρισμός'}))) return;
+  // opt.asked: the dragged assignment (_wiAsgDrop) already said «μένει ΠΡΟΣ ΑΝΑΘΕΣΗ» in its one dialog. An executing
+  // order is still asked here: that dialog could not name it.
+  if(!(opt&&opt.asked&&!execs.length)&&!(await confirmAction(ask,{title:execs.length?'Καθαρισμός σε εκτελεσμένη':'Επιβεβαίωση',confirmLabel:'Καθαρισμός'}))) return;
   _wiSync('wi-sync-'+rowId,'pend','Καθαρισμός ανάθεσης…',oid0);
 
   for(const {rt,oids} of mixed){
@@ -4229,6 +4539,10 @@ async function _wiClear(rowId){
     }
   }
 
+  // One member holds the fee of its WHOLE load (_wiRateMemberId), the export and the matched import apart. It goes only
+  // when every member of that load is planned: an executing one may still be owed, as its PARTNER ASSIGNMENT row (below),
+  // and an unknown status counts the same.
+  const feeStays=id=>live.some(x=>impSide.has(x.id)===impSide.has(id)&&(x.st===null||WI_EXECUTING.includes(x.st)));
   const errors=[];
   for(const {id:orderId,st} of live){
     try{
@@ -4241,6 +4555,7 @@ async function _wiClear(rowId){
         'Is Partner Trip':false,'Partner Truck Plates':'',
       };
       if(st==='Assigned') clearPatch['Status']='Pending';
+      if(!feeStays(orderId)) clearPatch['Partner Rate']=null;
       const res=await atSafePatch(TABLES.ORDERS,orderId,clearPatch);
       if(res?.error) throw new Error(res.error.message||res.error.type);
       // Χωρίς ανάθεση δεν υπάρχει ανταλλαγή: ο feeder σβήνει την εκκρεμή κίνηση
@@ -4259,28 +4574,26 @@ async function _wiClear(rowId){
   catch(e){ console.warn('PA delete error:',e.message); }
 
   _wiSync('wi-sync-'+rowId,'ok','Η ανάθεση καθαρίστηκε',oid0);
-  toast(allOrderIds.length>1?'Η ανάθεση καθαρίστηκε σε '+allOrderIds.length+' παραγγελίες ✓':'Η ανάθεση καθαρίστηκε ✓');
+  const feeOf=stays=>_wiHadFee(live.filter(x=>feeStays(x.id)===stays).map(x=>({fields:x.f})));
+  toast((allOrderIds.length>1?'Η ανάθεση καθαρίστηκε σε '+allOrderIds.length+' παραγγελίες ✓':'Η ανάθεση καθαρίστηκε ✓')+(feeOf(false)?WI_FEE_GONE:'')+(feeOf(true)?WI_FEE_KEPT:''));
   WINTL.ui.openRow=null;
   await renderWeeklyIntl();
+  return true;
 }
 
 /* ── CONTEXT MENU ──────────────────────────────────────────────────── */
 // Owner (10/8) listed ONLY combinations ≤33 pallets; superseded 9/10 by the
 // rule below — 33 is asked, never hidden or refused.
-function _wiRowPals(row){
-  if(!row) return 0;
+// The records of a row: their pallets AND their pallet types decide the
+// capacity (_wiPalCap), so the stock panel counts records, not a sum.
+function _wiRowRecs(row){
+  if(!row) return [];
   if(row.type==='import'){
     // D1 (stock plan §6.7): a GI group row carries every member in orderIds —
-    // the lead alone under-counted the group against the 33-pallet cap.
-    return (row.orderIds||[row.orderId]).reduce((s,oid)=>{
-      const i=WINTL.data.imports.find(r=>r.id===oid);
-      return s+(+(i?.fields['Total Pallets']||0));
-    },0);
+    // the lead alone under-counted the group against the capacity.
+    return (row.orderIds||[row.orderId]).map(oid=>WINTL.data.imports.find(r=>r.id===oid)).filter(Boolean);
   }
-  return (row.orderIds||[]).reduce((s,oid)=>{
-    const o=WINTL.data.exports.find(r=>r.id===oid);
-    return s+(+(o?.fields['Total Pallets']||0));
-  },0);
+  return (row.orderIds||[]).map(oid=>WINTL.data.exports.find(r=>r.id===oid)).filter(Boolean);
 }
 /* ── 33 PALLETS: A WARNING, NEVER A BLOCK (owner 9/10/2026) ───────────────
    «Το φορτίο είχε 35 παλ. Ο οδηγός απλά έσπασε με τα χέρια τις 2 παλ και
@@ -4293,20 +4606,15 @@ function _wiRowPals(row){
    capacity, the running sum turns red past 33, the action asks ONCE with the
    numbers before anything is written, the success toast says the total.
    Cancel writes nothing. The other refusals (Cancelled, rota leg, lot, piece,
-   split, assignment, read-only) are untouched — they are facts, not a guess. */
-const WI_PAL_CAP=33;
-function _wiPalOver(n){ return (+n||0)>WI_PAL_CAP; }
+   split, assignment, read-only) are untouched — they are facts, not a guess.
+   Since 17/11 the capacity is no fixed 33: it follows the orders' Pallet Type
+   (core/load-plan.js — 33 euro, 26 industrial, fewer for a mix), so every
+   rule here takes the load's RECORDS, never a bare number. */
+function _wiPalCap(recs){ return LoadPlan.tally((recs||[]).map(r=>({n:r&&r.fields&&r.fields['Total Pallets'],type:r&&r.fields&&r.fields['Pallet Type']}))).cap; }
+function _wiPalOver(recs){ return _wiRecsPals(recs)>_wiPalCap(recs); }
 function _wiRecsPals(recs){ return (recs||[]).reduce((s,r)=>s+(+((r&&r.fields&&r.fields['Total Pallets'])||0)),0); }
-// A panel's running sum: «24p / 33p», past 33 «35p / 33p · > 33» (the caller
-// adds class `over` = red).
-function _wiPalSumText(n){ return `${n}p / ${WI_PAL_CAP}p${_wiPalOver(n)?' · > '+WI_PAL_CAP:''}`; }
-// Under a candidate that would take the load past 33 — still pickable — the
-// sum in amber, as arithmetic the dispatcher can check (_wiJoinPalText).
-function _wiPalCandNote(base,add){
-  return _wiPalOver(_wiRecsPals(base)+_wiRecsPals(add))?`<br><small class="wi-stk-warn">${escapeHtml(_wiJoinPalText(base,add))}</small>`:'';
-}
-// The success toast's tail: '' within 33, « (35 π. — πάνω από 33)» past it.
-function _wiPalNote(n){ return _wiPalOver(n)?` (${n} π. — πάνω από ${WI_PAL_CAP})`:''; }
+// The success toast's tail: '' within the capacity, « (35 π. — πάνω από 33)» past it.
+function _wiPalNote(recs){ return _wiPalOver(recs)?` (${_wiRecsPals(recs)} π. — πάνω από ${_wiPalCap(recs)})`:''; }
 // The one question, asked by the action the user started (panel button or
 // drop), never once per order it writes. base = the load's records, adds =
 // one record list per picked candidate. true = within 33 (nothing asked);
@@ -4314,15 +4622,11 @@ function _wiPalNote(n){ return _wiPalOver(n)?` (${n} π. — πάνω από ${W
 // false = cancelled: the caller writes nothing. A cancel is the dispatcher's
 // choice, not a failure — nothing goes to app_errors.
 async function _wiPalConfirm(base,adds){
-  const parts=[_wiRecsPals(base),...adds.map(_wiRecsPals)], t=parts.reduce((s,n)=>s+n,0);
-  if(!_wiPalOver(t)) return true;
-  return (await confirmAction(`Σύνολο ${parts.join(' + ')} = ${t} παλέτες — πάνω από ${WI_PAL_CAP}. Να μπει;\n\n${_wiJoinPalText(base,[].concat(...adds))}`,
-    {title:`Πάνω από ${WI_PAL_CAP} παλέτες`,confirmLabel:'Να μπει'}))?'over':false;
-}
-// Ομαδοποίηση candidates of an export row — ONE list for the menu item and
-// its panel (they were two copies of the same filter, both capped at 33).
-function _wiExpGroupCands(row){
-  return WINTL.rows.filter(r=>r.id!==row.id&&!r.saved&&r.type==='export'&&!_wiLotHeld(r));
+  const all=[].concat(base||[],...adds), parts=[_wiRecsPals(base),...adds.map(_wiRecsPals)], t=parts.reduce((s,n)=>s+n,0);
+  if(!_wiPalOver(all)) return true;
+  const cap=_wiPalCap(all);
+  return (await confirmAction(`Σύνολο ${parts.join(' + ')} = ${t} παλέτες — πάνω από ${cap}. Να μπει;\n\n${_wiJoinPalText(base,[].concat(...adds))}`,
+    {title:`Πάνω από ${cap} παλέτες`,confirmLabel:'Να μπει'}))?'over':false;
 }
 /* ── FLAT MENU + SMALL ANCHORED PANEL (owner 7/9) ─────────────────────────
    Redesign: the right-click menus used to mix ACTIONS with inline CANDIDATE
@@ -4333,7 +4637,7 @@ function _wiExpGroupCands(row){
    of growing the menu. The panel reuses the assign popover's positioning/
    escape/outside-click plumbing (_wiOpenPopover/_wiPopoverOutside) so the two
    anchored surfaces in this screen behave identically to the user. Every
-   handler underneath (_wiMerge, _wiRotAdd, _wiDoSplit, _wiImpShift…) is
+   handler underneath (_wiRotAdd, _wiDoSplit, _wiImpShift…) is
    unchanged — only how the user reaches it moved. */
 function _wiCtxBtn(label,fnStr,danger){
   return `<button class="wi-ctx-i${danger?' d':''}" onclick="${fnStr};_wiCtxClose()">${label}</button>`;
@@ -4558,183 +4862,6 @@ function _wiPanelRotaGo(rowId){
   }
 }
 
-// Ομαδοποίηση (exports) / Groupage εισαγωγών (imports): the candidates
-// _wiCtx/_wiImpCtx offer (_wiExpGroupCands / _wiImpGroupCands — every one,
-// 33 is a warning since 9/10), checkbox multi-select with a live running sum
-// that turns red past 33. Confirm asks once past 33 (_wiPalConfirm), then
-// applies the SAME per-pair merge (_wiMerge/_wiImpGroup) once per checked
-// box — sequential, exactly like repeating the old single-candidate menu
-// click by hand; no new write path (αρχή 3 — «δύο πηγές αλήθειας»).
-function _wiPanelGroupBuild(rowId,isImp){
-  const row=WINTL.rows.find(r=>r.id===rowId); if(!row) return;
-  const myPals=_wiRowPals(row), myRecs=_wiLoadRecs(row);
-  // A lot is never grouped (stock plan §6.7) — not offered as a candidate.
-  // Nor a piece (impact map 4/10 B-09): pieces join only through «+ Κομμάτι».
-  const ic=isImp?_wiImpGroupCands(row):null;
-  const others=isImp?ic.free:_wiExpGroupCands(row);
-  // Every candidate is listed (the list scrolls, its count is on top) — the
-  // old cut at 6 hid the 7th and later with no word, and the dispatcher read
-  // «not there» (coordinator 9/10, no silent caps). Exports too since the 33
-  // filter that kept their list short is gone; the ones within 33 come
-  // first, so the usual pick stays on top and the rest are a scroll away.
-  const cand=others.map(o=>{
-    let lbl;
-    if(isImp){
-      const oi=WINTL.data.imports.find(r=>r.id===o.orderId);
-      lbl=_wiCut(_wiClean(oi?.fields['Loading Summary']||oi?.fields['Client Name']||`I-${o.id}`).split(',')[0],28);
-    }else{
-      const exp=WINTL.data.exports.find(r=>r.id===o.orderIds[0]);
-      lbl=_wiCut(_wiClean(exp?.fields['Delivery Summary']||`Γραμμή ${o.id}`),28);
-    }
-    return {id:o.id,lbl,pals:_wiRowPals(o),note:_wiPalCandNote(myRecs,_wiLoadRecs(o))};
-  }).sort((a,b)=>_wiPalOver(myPals+a.pals)-_wiPalOver(myPals+b.pals));
-  // Truck loads (8/10): one at a time (an import rides one truck) — every
-  // load listed, nearest delivery first; one it cannot join stays disabled
-  // with its reason in plain sight (data-fixed: the running sum never
-  // re-enables it). Past 33 is not such a reason: the sum is said, amber.
-  const loads=ic?ic.loads:[];
-  const loadsHtml=loads.length
-    ? `<div class="wi-panel-note" style="margin-top:8px;font-weight:600">Σε φορτίο φορτηγού (${loads.length})</div>
-       <div class="wi-panel-list" id="wiGrpLoads" style="max-height:min(260px,38vh)">${loads.map(l=>`
-        <label class="wi-panel-opt" title="${escapeHtml(l.why||_wiJoinPalText(_wiLoadRecs(l.lr),myRecs))}">
-          <input type="checkbox" class="wiGrpPick" data-load="1" ${l.why?'data-fixed="1" disabled':''} value="L:${l.er.orderIds[0]}:${l.er.importId}" data-pals="${l.pals}" onchange="_wiPanelLoadPick(this,${myPals})">
-          <span>${l.lbl} (${l.pals}p)${l.why?`<br><small class="wi-stk-warn">${escapeHtml(l.why)}</small>`:_wiPalCandNote(_wiLoadRecs(l.lr),myRecs)}</span>
-        </label>`).join('')}</div>`
-    : '';
-  const body=(cand.length||loads.length)
-    ? `${cand.length?`<div class="wi-panel-note" style="font-weight:600">Ελεύθερες ${isImp?'εισαγωγές':'εξαγωγές'} (${cand.length})${cand.length>6?' — κύλισε':''}</div>`:''}${cand.length?`<div class="wi-panel-list" id="wiGrpList">${cand.map(c=>`
-        <label class="wi-panel-opt">
-          <input type="checkbox" class="wiGrpPick" value="${c.id}" data-pals="${c.pals}" onchange="_wiPanelGroupSum(${myPals})">
-          <span>${c.lbl} (${c.pals}p)${c.note}</span>
-        </label>`).join('')}</div>`:''}${loadsHtml}
-       <div class="wi-panel-sum${_wiPalOver(myPals)?' over':''}" id="wiGrpSum">${_wiPalSumText(myPals)}</div>`
-    : `<div class="wi-panel-empty">Καμία ${isImp?'ελεύθερη εισαγωγή ή φορτίο φορτηγού':'εξαγωγή χωρίς ανάθεση'} σε αυτή την εβδομάδα</div>`;
-  const footer=(cand.length||loads.length)
-    ? `<button class="btn btn-ghost" onclick="_wiPanelClose()">Άκυρο</button>
-       <button class="btn btn-primary" onclick="_wiPanelGroupGo(${rowId},${isImp?'true':'false'})">Ομαδοποίηση</button>`
-    : `<button class="btn btn-ghost" onclick="_wiPanelClose()">Κλείσιμο</button>`;
-  _wiPanelOpen(_wiAnchorFor(rowId),isImp?'Groupage εισαγωγών':'Ομαδοποίηση',_wiPanelCtxLine(row),body,footer);
-}
-// The running sum. No box is ever disabled for capacity (owner 9/10): only a
-// data-fixed one (a real refusal) stays disabled, as rendered.
-function _wiPanelGroupSum(base){
-  let sum=base;
-  document.querySelectorAll('.wiGrpPick').forEach(b=>{ if(b.checked) sum+=+b.dataset.pals||0; });
-  const el=document.getElementById('wiGrpSum');
-  if(el){ el.textContent=_wiPalSumText(sum); el.classList.toggle('over',_wiPalOver(sum)); }
-}
-// One truck load at a time: picking a load unpicks any other load.
-function _wiPanelLoadPick(el,base){
-  if(el.checked) document.querySelectorAll('.wiGrpPick[data-load]').forEach(b=>{ if(b!==el) b.checked=false; });
-  _wiPanelGroupSum(base);
-}
-async function _wiPanelGroupGo(rowId,isImp){
-  const picks=[...document.querySelectorAll('.wiGrpPick:checked')].map(b=>b.value);
-  if(!picks.length){ toast('Επίλεξε τουλάχιστον ένα φορτίο','warn'); return; }
-  _wiPanelClose();
-  const me=WINTL.rows.find(r=>r.id===rowId); if(!me) return;
-  if(!isImp){
-    const rows=picks.map(v=>WINTL.rows.find(r=>r.id===+v)).filter(Boolean);
-    if(!(await _wiPalConfirm(_wiLoadRecs(me),rows.map(_wiLoadRecs)))) return;
-    for(const r of rows) await _wiMerge(rowId,r.id);
-    return;
-  }
-  // Resolved to ORDER ids first: every join rebuilds the rows (new row ids) —
-  // the old loop kept the panel's row ids across renders (rig S6). Free
-  // imports join this row first; then the whole group joins the truck load.
-  const meOid=me.orderId;
-  const free=picks.filter(v=>v.indexOf('L:')!==0).map(v=>(WINTL.rows.find(r=>r.id===+v)||{}).orderId).filter(Boolean);
-  const load=picks.find(v=>v.indexOf('L:')===0);
-  const lr=load?_wiImpGroupRowOf(load.split(':')[2]):null;
-  // With a truck load picked, this row and every free pick end up joining
-  // it: each is checked against that load BEFORE the first write, so a
-  // refusal (an assigned import — P1) never leaves the free picks grouped
-  // here while the load join is refused at the end.
-  if(load){
-    const [,eOid]=load.split(':');
-    const er=WINTL.rows.find(r=>r.type==='export'&&(r.orderIds||[]).includes(eOid));
-    for(const oid of [meOid,...free]){
-      const xr=_wiImpGroupRowOf(oid), why=(er&&lr&&xr)?_wiJoinCheck(lr,xr,er):'';
-      if(why){ _wiRefuse(why,'import join refused'); return; }
-    }
-  }
-  // Past 33: asked once for the whole action, the load first; every join
-  // below is then told the answer (palOk) so none asks again.
-  const adds=[me,...free.map(_wiImpGroupRowOf)].filter(Boolean).map(_wiLoadRecs);
-  if(lr) adds.unshift(_wiLoadRecs(lr));
-  const pal=await _wiPalConfirm(adds[0],adds.slice(1)); if(!pal) return;
-  for(const oid of free){
-    const a=_wiImpGroupRowOf(meOid), b=_wiImpGroupRowOf(oid);
-    if(!a||!b||!(await _wiImpGroup(a.id,b.id,pal==='over'))) return;   // a refusal/failure already spoke
-  }
-  if(load){ const [,expOid,loadOid]=load.split(':'); await _wiImpJoin(loadOid,expOid,meOid,pal==='over'); }
-}
-// Where an import row can go from its «Groupage εισαγωγών…» (owner 10/8 +
-// 8/10): every free import row (the ≤ 33 filter went 9/10 — 33 is asked,
-// _wiPalConfirm) and the import loads of trucks (matched to an export: a
-// 2nd/3rd import on a truck that already carries one, Παντελής 8/10), nearest
-// export delivery to this import's loading first, each with _wiJoinCheck's
-// reason when it cannot join — a sum past 33 is a number on screen, never a
-// missing line.
-function _wiImpGroupCands(row){
-  const free=WINTL.rows.filter(r=>r.type==='import'&&r.id!==row.id&&!r.adj&&!r.matchedTo&&!_wiLotHeld(r)&&!_wiPieceIn(r.orderIds).length);
-  const myLoad=String((_wiRecOf(row.orderId)||{fields:{}}).fields['Loading DateTime']||'');
-  const loads=[];
-  WINTL.rows.forEach(er=>{
-    if(er.type!=='export'||!er.importId) return;
-    const lr=_wiImpGroupRowOf(er.importId); if(!lr||lr.id===row.id) return;
-    const ef=(_wiRecOf(er.orderIds[0])||{fields:{}}).fields;
-    const del=String(ef['Delivery DateTime']||ef['Loading DateTime']||'');
-    const lrecs=_wiLoadRecs(lr);
-    const lbl=`${escapeHtml(er.truckLabel||er.partnerLabel||'χωρίς όχημα')} · ${_wiCut(_wiClean(_wiPlaceStr(ef,'del')).split(',')[0],20)} · ${escapeHtml(_wiCliTxt(lrecs))}`;
-    loads.push({er,lr,lbl,pals:_wiRowPals(lr),why:_wiJoinCheck(lr,row,er),gap:(myLoad&&del)?Math.abs(new Date(del)-new Date(myLoad)):Infinity});
-  });
-  loads.sort((a,b)=>a.gap-b.gap);
-  return {free,loads};
-}
-// «+ Εισαγωγή στο φορτίο…» (matched card and tile menus, 8/10): the free
-// imports of the board, nearest loading day to the export's delivery first,
-// each with its pallets; one that cannot join stays listed, disabled, with
-// _wiJoinCheck's reason (an assignment of its own, …). One that takes the
-// load past 33 stays pickable, its sum said in amber (owner 9/10).
-function _wiPanelJoinLoad(expRowId){
-  const er=WINTL.rows.find(r=>r.id===expRowId); if(!er||!er.importId) return;
-  const lr=_wiImpGroupRowOf(er.importId); if(!lr) return;
-  const base=_wiRowPals(lr), lrecs=_wiLoadRecs(lr);
-  const ef=(_wiRecOf(er.orderIds[0])||{fields:{}}).fields;
-  const del=String(ef['Delivery DateTime']||ef['Loading DateTime']||'');
-  const cands=WINTL.rows.filter(r=>r.type==='import'&&!r.matchedTo&&!(r.legOf||r.crossLeg)&&!_wiStockSkip(r)&&!_wiShelved(r)&&!_wiLotHeld(r)&&!_wiPieceIn(r.orderIds).length)
-    .map(r=>{ const rr=_wiLoadRecs(r), f=(rr[0]||{fields:{}}).fields, ld=String(f['Loading DateTime']||'');
-      return {r,rr,why:_wiJoinCheck(lr,r,er),pals:_wiRowPals(r),
-        gap:(ld&&del)?Math.abs(new Date(ld)-new Date(del)):Infinity,
-        lbl:`${escapeHtml(_wiCliTxt(rr))} · ${_wiCut(_wiClean(_wiPlaceStr(f,'load')).split(',')[0],22)} · φόρτωση ${ld?_wk3D(_wiFmt(ld)):'—'}`}; })
-    .sort((a,b)=>a.gap-b.gap);
-  const body=cands.length
-    ? `<div class="wi-panel-note" style="margin-bottom:4px;font-weight:600">${cands.length} ελεύθερες εισαγωγές${cands.length>8?' — κύλισε':''}</div>
-       <div class="wi-panel-list" id="wiJoinList" style="max-height:min(320px,45vh)">${cands.map(c=>`
-        <label class="wi-panel-opt" title="${escapeHtml(c.why||_wiJoinPalText(lrecs,c.rr))}">
-          <input type="checkbox" class="wiGrpPick" ${c.why?'data-fixed="1" disabled':''} value="${c.r.orderId}" data-pals="${c.pals}" onchange="_wiPanelGroupSum(${base})">
-          <span>${c.lbl} (${c.pals}p)${c.why?`<br><small class="wi-stk-warn">${escapeHtml(c.why)}</small>`:_wiPalCandNote(lrecs,c.rr)}</span>
-        </label>`).join('')}</div>
-       <div class="wi-panel-sum${_wiPalOver(base)?' over':''}" id="wiGrpSum">${_wiPalSumText(base)}</div>`
-    : `<div class="wi-panel-empty">Καμία ελεύθερη εισαγωγή σε αυτή την εβδομάδα</div>`;
-  const footer=cands.length
-    ? `<button class="btn btn-ghost" onclick="_wiPanelClose()">Άκυρο</button>
-       <button class="btn btn-primary" onclick="_wiPanelJoinGo('${er.orderIds[0]}','${er.importId}')">Ένταξη</button>`
-    : `<button class="btn btn-ghost" onclick="_wiPanelClose()">Κλείσιμο</button>`;
-  _wiPanelOpen(_wiAnchorFor(expRowId),'+ Εισαγωγή στο φορτίο',escapeHtml(_wiJoinLoadLbl(er,lrecs)),body,footer);
-}
-async function _wiPanelJoinGo(expOid,loadOid){
-  const picks=[...document.querySelectorAll('.wiGrpPick:checked')].map(b=>b.value);
-  if(!picks.length){ toast('Επίλεξε τουλάχιστον μία εισαγωγή','warn'); return; }
-  _wiPanelClose();
-  // Past 33: one question for every pick together, then no join asks again.
-  const lr=_wiImpGroupRowOf(loadOid);
-  const pal=lr?await _wiPalConfirm(_wiLoadRecs(lr),picks.map(_wiImpGroupRowOf).filter(Boolean).map(_wiLoadRecs)):true;
-  if(!pal) return;
-  for(const oid of picks){ if(!(await _wiImpJoin(loadOid,expOid,oid,pal==='over'))) return; }
-}
-
 // Ανάθεση: the menu item just opens the EXISTING assign popover (own
 // positioning/escape already built, owner brief — left untouched) anchored
 // to the row instead of the click point that opened the context menu.
@@ -4769,9 +4896,43 @@ function _wiPlatesOf(row){
     :platesText(row.truckLabel||D.trucks.find(t=>t.id===row.truckId)?.label||'',row.trailerLabel||D.trailers.find(t=>t.id===row.trailerId)?.label||'');
 }
 function _wiCopyPlates(rowId){ copyPlates(_wiPlatesOf(WINTL.rows.find(r=>r.id===rowId))); }
+// A groupage is built and ordered only in the international form (owner 15/11, decision 3 of
+// docs/design/redesign-2026-11/groupage-from-the-form.md: the board's windows «Groupage εξαγωγών…»,
+// «Groupage εισαγωγών…» and the order card «go»). They wrote the order of the members (the Group ID
+// list) but never the place of each point (113 «Load Seq»), so the board and the form would have kept
+// two orders that disagree (αρχή 3). The board keeps one door into the form instead:
+//   - a groupage: «Άνοιγμα στη φόρμα» — the form opens the whole load from any member (IntlGroup.openFrom);
+//   - a single load: «Κάν' το groupage» — the same form, already switched to «Groupage», this order first
+//     (owner 15/11, decision 4: «Η πρώτη παραγγελία που θα είναι συμπληρωμένη θα είναι η αρχική»).
+// A groupage's item names the ROW, not an order: the v4 menu files an item that names an order under
+// that member's submenu, and this one belongs to the whole load. isImp only tells the v4 menu the
+// section of a single load's item (WI4.menuSection, SIDE_ARG_FNS).
+function _wiGroupFormItem(row,isImp){
+  if(!row) return '';
+  const isGroup=(row.orderIds||[]).length>1;
+  // A lot (warehouse batch) is never part of a load until the DB rule changes (decision 2, owner 15/11).
+  if(!isGroup&&_wiLotHeld(row)) return '';
+  const label=isGroup?'Άνοιγμα στη φόρμα':'Κάν\' το groupage';
+  if(typeof IntlGroup==='undefined'||!IntlGroup.on()) return _wiCtxBtnDisabled(label,'Η φόρμα groupage είναι κλειστή');
+  const oid=isImp?row.orderId:row.orderIds[0];
+  return _wiCtxBtn(label,isGroup?`_wiGroupOpen(${row.id})`:`_wiGroupForm('${oid}',${isImp?'true':'false'},true)`);
+}
+async function _wiGroupForm(oid,isImp,makeGroup){
+  // Also the window's other-week orders, as _wk3Edit (a rota leg's «συνέχεια», owner 8/11).
+  const rec=_wiRecOf(oid)||(WINTL.data.away||[]).find(r=>r.id===oid);
+  if(!rec||typeof openIntlEditWith!=='function'){ reportError('Η φόρμα παραγγελίας δεν άνοιξε — ανανέωσε τη σελίδα',null,'warn'); return; }
+  await openIntlEditWith(oid,rec.fields);
+  // The form opens a single load as «Απλό φορτίο»; the switch is the form's own (a pre-order is refused
+  // there with its own words, decision 13).
+  if(makeGroup&&typeof IntlGroup!=='undefined'&&typeof IntlGroup.setMode==='function') IntlGroup.setMode('group');
+}
+// The click on a group row (v1 board, and v4 through WI_INTERNAL.groupOpen) opens the groupage in the form.
+function _wiGroupOpen(rowId){
+  const row=WINTL.rows.find(r=>r.id===rowId); if(!row) return;
+  _wiGroupForm(row.orderIds[0],row.type==='import',false);
+}
 function _wiCtxItems(row){
   const isGroup=row.orderIds.length>1;
-  const others=_wiExpGroupCands(row);
   let html='';
   html+=_wiCtxBtn('Ανάθεση…',`_wiPanelAssign(${row.id},false)`);
   html+=_wiCtxBtn('Εκτύπωση…',`_wiMenuPrint(${row.id},false)`);
@@ -4782,14 +4943,8 @@ function _wiCtxItems(row){
   // to click on, but its info (goods/pallets/client) still needs fixing.
   if(row.splitLegOf) html+=_wiCtxBtn('Αρχική παραγγελία…',`_wk3Edit('${row.splitLegOf}')`);
   if(row.importId) html+=_wiCtxBtn('Αφαίρεση ταιριάσματος',`_wiUnmatchRow(${row.id})`);
-  // Item 4 (owner 7/9): a split leg's menu is the normal one minus Σπάσιμο
-  // (already excluded — _wiSplitCtxItems returns '' for row.splitLegOf) AND
-  // Ομαδοποίηση — grouping merges two ORDERS rows into one visual row, which
-  // would hide a leg's own identity as "leg N of a split", not a real order
-  // of its own for that purpose.
-  if(!row.splitLegOf) html+=others.length
-    ? _wiCtxBtn('Ομαδοποίηση…',`_wiPanelGroupBuild(${row.id},false)`)
-    : _wiCtxBtnDisabled('Ομαδοποίηση…','Καμία εξαγωγή χωρίς ανάθεση σε αυτή την εβδομάδα');
+  // Item 4 (owner 7/9): a split leg is not an order of its own — it never becomes a groupage.
+  if(isGroup||!row.splitLegOf) html+=_wiGroupFormItem(row,false);
   html+=_wiStockCtxItem(row);
   html+=_wiCtxBtn('⤷ Σκέλος προώθησης (ρότα)…',`_wiPanelRota(${row.id})`);
   html+=_wiSplitCtxItems(row,row.id,_wiCtxBtn);
@@ -5204,9 +5359,10 @@ async function _wiDoSplit(rowId){
 // Worker's DELETE on orders is a soft-delete (writes deleted_at, an audit row
 // is kept — CLAUDE.md never-delete pattern, same shape as GROUPAGE LINES'
 // own Status flip, just enforced by the DB column instead of a status value)
-// and is owner-only (dispatcher/management get GET+POST+PATCH, no DELETE) —
-// _wiSplitHeaderCtx disables the menu item for other roles; this is the
-// second guard for any other caller.
+// and is for owner, dispatcher and accountant (T162, 4/12/2026: ORDER_DELETE_ROLES
+// in the Worker). The rejoin itself stays owner + dispatcher (owner 7/9):
+// _wiSplitHeaderCtx disables the menu item for other roles; this is the second
+// guard for any other caller.
 async function _wiRejoinLegs(rowId){
   const row=WINTL.rows.find(r=>r.id===rowId); if(!row) return;
   if(typeof ROLE!=='undefined'&&!['owner','dispatcher'].includes(ROLE)){ toast('Μόνο owner/dispatcher κάνουν ένωση ξανά — η ένωση αφαιρεί τα σκέλη','warn'); return; }
@@ -5233,6 +5389,10 @@ async function _wiRejoinLegs(rowId){
     'Truck':leg1o?.fields?.['Truck']||[], 'Trailer':leg1o?.fields?.['Trailer']||[], 'Driver':leg1o?.fields?.['Driver']||[],
     'Partner':leg1o?.fields?.['Partner']||[], 'Is Partner Trip':!!leg1o?.fields?.['Is Partner Trip'],
     'Partner Truck Plates':leg1o?.fields?.['Partner Truck Plates']||'',
+    // The split left the parent's fee on it. Leg 1 on no partner = it goes; leg 1 with a fee of its own (another
+    // partner, or corrected there) = that one; else, or leg 1 not read = the parent's stays.
+    ...(leg1o&&!getLinkedId(leg1o.fields?.['Partner'])?{'Partner Rate':null}
+      :_wiHadFee([leg1o])?{'Partner Rate':leg1o.fields['Partner Rate']}:{}),
     'Status':(getLinkedId(leg1o?.fields?.['Truck'])||getLinkedId(leg1o?.fields?.['Partner']))?'Assigned':'Pending',
   };
 
@@ -5259,18 +5419,20 @@ async function _wiRejoinLegs(rowId){
   }
 
   // (c) restore the parent's OWN assignment from leg 1's — last, see above.
+  let feeGone=false;
   try{
     const patchRes=await atPatch(TABLES.ORDERS,parentOid,restoreFields);
     if(patchRes?.error) throw new Error(patchRes.error.message||patchRes.error.type);
     if((patchRes?.fields?.['Status']||'')!==restoreFields['Status'])
       throw new Error('η ανάγνωση πίσω έδειξε κατάσταση «'+(patchRes?.fields?.['Status']||'—')+'» αντί για «'+restoreFields['Status']+'»');
+    feeGone=restoreFields['Partner Rate']===null&&_wiHadFee([_wiRecOf(parentOid)]);
   }catch(e){ reportError('Τα σκέλη αφαιρέθηκαν, αλλά η ανάθεση ΔΕΝ επέστρεψε σωστά στον γονέα ('+pTxt+') — άνοιξε την παραγγελία και έλεγξε ανάθεση/κατάσταση',e); }
 
   // (d) re-derive the parent's own round trip from its restored vehicle.
   if(typeof rtOnOrderSaved==='function') await rtOnOrderSaved(parentOid).catch(e=>console.warn('[wi rejoin] rt parent:',e&&e.message));
   invalidateCache(TABLES.ORDERS);
 
-  toast(errors.length?'Ένωση με σφάλματα — δες το μήνυμα':'Ένωση ξανά ✓');
+  toast(errors.length?'Ένωση με σφάλματα — δες το μήνυμα':'Ένωση ξανά ✓'+(feeGone?WI_FEE_GONE:''));
   await renderWeeklyIntl();
 }
 
@@ -5367,10 +5529,21 @@ async function _wiRtOf(orderId){
 // then deletes the driver's payroll line («έμεινε χωρίς οδηγό μας» — three
 // times in three minutes on 30/9). So every caller that clears a vehicle asks
 // here first and clears NOTHING unless this says ok (lookup: _wiRtOf).
-async function _wiRtLeave(orderId){
+async function _wiRtLeave(orderId,opts){
   const at=await _wiRtOf(orderId);
   if(!at.ok) return at;
   if(!at.rt) return {ok:true};
+  // T195 (27/11): an unmatch passes the order numbers of ITS exports. A leg on a round trip that carries another
+  // export stays where it is: on 20/11 the unmatch of #700 took #770 off #759's trip (09:51 UTC), and the one of
+  // #759 took it off #750's (12:28 UTC).
+  if(opts&&Array.isArray(opts.exportPgs)){
+    // Only a trip that holds NONE of this row's exports and does hold another export is someone else's: a rota leg,
+    // a relay or an export-group member off this week's board rides the row's own trip (review 27/11).
+    const legs=at.rt.ct_rt_legs||[], isExp=l=>String(l.direction||'').toUpperCase()==='EXPORT';
+    const mine=legs.some(l=>isExp(l)&&opts.exportPgs.includes(Number(l.order_id)));
+    const other=mine?[]:legs.filter(l=>isExp(l)&&Number(l.order_id)!==at.pg);
+    if(other.length) return {ok:false,status:'other',msg:'είναι στο '+(await _wiRtTxt(at.rt))+' άλλης εξαγωγής (#'+other.map(l=>l.order_id).join(', #')+')'};
+  }
   const del=await _wiRtLegDelete(at.rt.id,at.pg).catch(err=>({ok:false,status:0,error:err&&err.message}));
   if(del.ok) return {ok:true};
   return {ok:false,status:del.status,msg:del.status===409?'το '+(await _wiRtTxt(at.rt))+' είναι κλειστό — ζήτα από τον owner'
@@ -6019,9 +6192,9 @@ function _wiImpCtxItems(row,matchedExportRowId){
     // Assignment is the PAIR's (one truck moves export+import) — open the
     // export row's assign panel, exactly what the row's own menu opens.
     html+=_wiCtxBtn('Ανάθεση…',`_wiPanelAssign(${matchedExportRowId},false)`);
-    // 8/10 (Παντελής): a 2nd/3rd import into THIS truck's load — the one
-    // action the pair's menus never had (see _wiImpJoin).
-    html+=_wiCtxBtn('+ Εισαγωγή στο φορτίο…',`_wiPanelJoinLoad(${matchedExportRowId})`);
+    // A 2nd/3rd import into THIS truck's load (Παντελής 8/10): in the form now, «Υπάρχουσα» on the
+    // import's groupage (owner 15/11, decision 5: it takes the load's truck at once).
+    html+=_wiGroupFormItem(row,true);
     html+=_wiCtxBtn('Εκτύπωση…',`_wiMenuPrint(${row.id},true)`);
     html+=_wiCtxBtn('⤷ Σκέλος προώθησης (ρότα)…',`_wiPanelRota(${row.id})`);
     // Explicit «— εισαγωγή …»: opened from the pair's row, so the words must
@@ -6032,25 +6205,14 @@ function _wiImpCtxItems(row,matchedExportRowId){
     html+=_wiStockReturnLoneItem(row,matchedExportRowId);
     return html;
   }
-  // Truck loads count as candidates too (8/10): the panel lists them, the
-  // ones that cannot take this import disabled with the reason.
-  const ic=_wiImpGroupCands(row);
-  const others=[...ic.free,...ic.loads];
-  // A row holding a piece gets no «Groupage εισαγωγών…» (B-09, see
-  // _wiPanelGroupBuild): a piece joins a load only through «+ Κομμάτι».
-  const hasPiece=_wiPieceIn(row.orderIds).length>0;
   let html='';
   html+=_wiCtxBtn('Ανάθεση…',`_wiPanelAssign(${row.id},true,'${row.orderId}')`);
   html+=_wiCtxBtn('Εκτύπωση…',`_wiMenuPrint(${row.id},true)`);
   // Owner 7/9: same reasoning as the export leg's menu above — reach the
   // parent's form from here too, since imports can be a split leg as well.
   if(row.splitLegOf) html+=_wiCtxBtn('Αρχική παραγγελία…',`_wk3Edit('${row.splitLegOf}')`);
-  // Item 4 (owner 7/9): same exclusion as the export menu — a split leg keeps
-  // everything except Σπάσιμο (already gone via _wiSplitCtxItems) and its
-  // grouping equivalent here, "Groupage εισαγωγών".
-  if(!row.splitLegOf&&!hasPiece) html+=others.length
-    ? _wiCtxBtn('Groupage εισαγωγών…',`_wiPanelGroupBuild(${row.id},true)`)
-    : _wiCtxBtnDisabled('Groupage εισαγωγών…','Καμία ελεύθερη εισαγωγή ή φορτίο φορτηγού σε αυτή την εβδομάδα');
+  // Item 4 (owner 7/9): same rule as the export menu — a split leg never becomes a groupage.
+  if(row.orderIds.length>1||!row.splitLegOf) html+=_wiGroupFormItem(row,true);
   // An import row with our own truck and no export («ΚΕΝΟ EXPORT») is a
   // truck too: the piece joins its import group (Case A).
   html+=_wiStockCtxItem(row);
@@ -6111,56 +6273,47 @@ async function _wiImpShift(rowId,days){
   const oid0=(row.orderIds&&row.orderIds[0])||row.orderId;   // the slot's order, at the start (P1, _wiSync)
   const imp=WINTL.data.imports.find(r=>r.id===row.orderId);if(!imp) return;
   const w=WINTL.week+(days>0?1:-1);
-  // By the Saturday, not the number: across New Year w is 54 while the
-  // import's own week is W2 (C26) — moving it back to its own week clears.
+  // The whole load moves (16/11): every member of the row's import load, the board's own and any the server has in
+  // another week — written on the row's order alone, the others stayed behind as a second row.
+  let members;
+  try{ members=imp.fields['Group ID']?await LoadGroup.readMembers(imp.fields['Group ID'],false):[imp]; }
+  catch(e){ _wiSync('wi-sync-'+rowId,'err','Τα μέλη του φορτίου δεν διαβάστηκαν — η μεταφορά δεν έγινε',oid0); reportError('Τα μέλη του φορτίου δεν διαβάστηκαν — η μεταφορά δεν έγινε',e); return; }
+  // a cancelled member is not on the truck: it stays where it is
+  const recOf=id=>members.find(r=>r.id===id)||WINTL.data.imports.find(r=>r.id===id);
+  const ids=[...new Set([...row.orderIds,...members.map(r=>r.id)])].filter(id=>(recOf(id)?.fields||{})['Status']!=='Cancelled');
+  // cleared only when the target is EVERY member's own week (the board files an import by its own loading, before the
+  // collapse): then each one shows there by its dates. Any other week is written on every member, which keeps the
+  // load together — never a ✓ for a week the load would not show in.
+  // By the Saturday, not the number: across New Year w is 54 while the import's own week is W2 (C26).
   const targetSat=toLocalDate(_wiWeekStart(w));
-  const clearing=TmsWeek.startOfDate(imp.fields['Loading DateTime'])===targetSat;
+  const clearing=ids.every(id=>TmsWeek.startOfDate(recOf(id)?.fields?.['Loading DateTime'])===targetSat);
   const targetPws=clearing?null:targetSat;
   _wiSync('wi-sync-'+rowId,'pend','Μεταφορά εβδομάδας…',oid0);
   try{
-    const res=await atPatch(TABLES.ORDERS,imp.id,{'Plan Week Start':targetPws});
-    if(res?.error) throw new Error(res.error.message||res.error.type);
-    // Read-back (αρχή 2 — «η απόδειξη είναι ο πίνακας»): a non-null write that
-    // doesn't come back means the Worker still doesn't know the field.
-    if(targetPws!=null){
-      const fresh=await atGetOne(TABLES.ORDERS,imp.id);
-      if(!fresh || !fresh.fields || !fresh.fields['Plan Week Start']){
-        _wiSync('wi-sync-'+rowId,'err','Η μεταφορά ΔΕΝ αποθηκεύτηκε — ο Worker δεν γνωρίζει ακόμη το πεδίο Plan Week Start',oid0);
-        toast('Η μεταφορά δεν αποθηκεύτηκε — ο Worker δεν γνωρίζει ακόμη το πεδίο','warn');
-        return;
-      }
+    const bad=[];
+    for(const id of ids){
+      try{
+        const res=await atPatch(TABLES.ORDERS,id,{'Plan Week Start':targetPws});
+        if(res?.error) throw new Error(res.error.message||res.error.type);
+        // Read-back (αρχή 2 — «η απόδειξη είναι ο πίνακας»): the week each member holds now.
+        const fresh=await atGetOne(TABLES.ORDERS,id);
+        const got=fresh&&fresh.fields?(fresh.fields['Plan Week Start']||null):undefined;
+        if(got===undefined||(targetPws==null?got!=null:String(got).slice(0,10)!==targetPws)) throw new Error('δεν επιβεβαιώθηκε στην ανάγνωση');
+      }catch(e){ bad.push(_wiOrdTxt(recOf(id)||{id,fields:{}})+': '+(e&&e.message||e)); }
     }
+    if(bad.length){
+      if(ids.length>1) _wiNoUndo();   // B-13: an undo of the members that moved would split the load further
+      _wiSync('wi-sync-'+rowId,'err',`Η μεταφορά ΔΕΝ γράφτηκε σε ${bad.length} από ${ids.length} παραγγελίες του φορτίου`,oid0);
+      reportError('Η μεταφορά εβδομάδας δεν γράφτηκε σε όλο το φορτίο — '+bad.join(' · '),bad);
+      renderWeeklyIntl();
+      return;
+    }
+    if(ids.length>1) _wiNoUndo();   // B-13: one move of the load, not one revertible PATCH per member (one order keeps its undo)
     _wiSync('wi-sync-'+rowId,'ok','Η μεταφορά αποθηκεύτηκε',oid0);
     toast(`Θα εμφανίζεται στην W${_wiWeekLabel(w)} ✓`);
     renderWeeklyIntl();
   }catch(e){ _wiSync('wi-sync-'+rowId,'err','Η μεταφορά ΔΕΝ γράφτηκε στη βάση',oid0); reportError('Η μεταφορά απέτυχε',e); }
 }
-// «Groupage εισαγωγών» of two free import rows is the same join as adding an
-// import to a truck's load (_wiImpJoin): every member of BOTH rows ends in
-// the group (D5, rig S11 — only the first-listed order of each row used to be
-// written, so a 2-member group joined with one member and left the other
-// behind under a green ✓), and the joiner takes the load's vehicle (rig S1/S5:
-// it got none). At most ONE side may carry an assignment, and that side is
-// the load (the other takes it); with neither, the one already a group (its
-// Group ID stays), else the menu's row. With both assigned the menu's row
-// stays the load and _wiJoinCheck refuses the other side (_wiAssignLbl: an
-// assigned import already has its own round trip — P1, coordinator 9/10).
-// Pieces stay out of this path on either side (B-09): they reach a truck only
-// through «+ Κομμάτι». true = the join landed (read back). palOk: the caller
-// already asked about 33 for the whole action (see _wiImpJoin).
-async function _wiImpGroup(rowId,otherRowId,palOk){
-  const a=WINTL.rows.find(r=>r.id===rowId), b=WINTL.rows.find(r=>r.id===otherRowId);
-  if(!a||!b) return false;
-  // Never takes a piece (B-09) — even from a panel opened before the data changed.
-  if(_wiPieceIn([...a.orderIds,...b.orderIds]).length){ _wiRefuse('Το κομμάτι μπαίνει σε φορτηγό μόνο με «+ Κομμάτι από απόθεμα…» — όχι με Groupage εισαγωγών','import join refused'); return false; }
-  const veh=r=>_wiLoadRecs(r).some(x=>_wiAssignLbl(x.fields));
-  const grp=r=>(r.orderIds||[]).length>1||!!_wiRecOf(r.orderId)?.fields?.['Group ID'];
-  const va=veh(a), vb=veh(b);
-  const bFirst=(!va&&vb)||(!va&&!vb&&!grp(a)&&grp(b));
-  const [load,x]=bFirst?[b,a]:[a,b];
-  return _wiImpJoin(load.orderId,null,x.orderId,palOk);
-}
-
 /* ── ONE JOIN: an import into a truck's import load (Παντελής 8/10/2026) ──
    «πάμε να ενώσουμε δεύτερη εισαγωγή σε ένα φορτίο που έχει ήδη άλλα, οι
    παλέτες είναι ok δεν υπερβαίνουν τις 33 και εμφανίζει σφάλμα». There was no
@@ -6168,8 +6321,8 @@ async function _wiImpGroup(rowId,otherRowId,palOk){
    full-week reload behind the spinner), the import menu hid matched loads, a
    drop on a group tile was swallowed. One path now, for: a drop anywhere on a
    truck's import cell (tiles included) or on a free group's tile
-   (_wiDropImport), the import menu's «Groupage εισαγωγών…» (truck loads are
-   candidates), the matched card's «+ Εισαγωγή στο φορτίο…», and _wiImpGroup. */
+   (_wiDropImport). The board's join windows went 15/11 (the form builds a
+   groupage now); the drop stays. */
 
 // A refusal on the match/join paths: on screen AND in app_errors, once. The
 // toasts never reach logError (core/utils.js) — the dispatcher's «συνήθες
@@ -6188,10 +6341,10 @@ function _wiLoadRecs(row){
 }
 // «ΦΑΓΕ, Lidl = 24 π. + Alfa = 10 π. = 34 > 33» — a groupage sum as arithmetic
 // the dispatcher can read: under a candidate past 33 and in the one question
-// (_wiPalCandNote / _wiPalConfirm). Since 9/10 it informs, it never refuses.
+// (_wiPalConfirm). Since 9/10 it informs, it never refuses.
 function _wiJoinPalText(load,add){
-  const a=_wiRecsPals(load), b=_wiRecsPals(add), t=a+b;
-  return `${_wiCliTxt(load)} = ${a} π. + ${_wiCliTxt(add)} = ${b} π. = ${t} ${_wiPalOver(t)?'>':'≤'} ${WI_PAL_CAP}`;
+  const a=_wiRecsPals(load), b=_wiRecsPals(add), t=a+b, all=[].concat(load||[],add||[]);
+  return `${_wiCliTxt(load)} = ${a} π. + ${_wiCliTxt(add)} = ${b} π. = ${t} ${_wiPalOver(all)?'>':'≤'} ${_wiPalCap(all)}`;
 }
 // What an order is already assigned to, in the dispatcher's words ('' =
 // nothing): truck, partner, trailer or driver. The JOINING side of a join
@@ -6230,7 +6383,7 @@ async function _wiRtTxt(rt){ let lk=null; try{ lk=await _rtLookups(); }catch(_){
 // An error list of «recAbC: why» lines, for the message: each id said as its
 // order. The list itself (reportError detail → app_errors) keeps the ids.
 function _wiErrList(list,recs){ return (list||[]).map(x=>String(x).replace(/^(rec[A-Za-z0-9]+): /,(m,id)=>_wiOrdTxt((recs||[]).find(r=>r&&r.id===id)||_wiRecOf(id))+': ')).join(' · '); }
-// The P1 refusal, one text for every path (drop, menus, panel, _wiImpGroup).
+// The P1 refusal, one text for every path (drop, menus).
 function _wiAssignedText(r){
   return `Η ${_wiOrdTxt(r)} έχει ήδη ανάθεση (${_wiAssignLbl(r.fields)}) — πρώτα «Καθαρισμός ανάθεσης» σε αυτήν, μετά πρόσθεσέ τη στο φορτίο`;
 }
@@ -6246,7 +6399,7 @@ function _wiInhOf(row){
     'Status':'Assigned','Truck':[],'Trailer':[],'Driver':[] };
   if(row.truckId) return { 'Truck':[row.truckId],'Trailer':row.trailerId?[row.trailerId]:[],
     'Driver':row.driverId?[row.driverId]:[],
-    'Is Partner Trip':false,'Status':'Assigned','Partner':[],'Partner Truck Plates':'' };
+    'Is Partner Trip':false,'Status':'Assigned','Partner':[],'Partner Truck Plates':'','Partner Rate':null };
   return {};
 }
 function _wiVehOfF(f){ return {truck:getLinkedId(f&&f['Truck'])||'',partner:getLinkedId(f&&f['Partner'])||''}; }
@@ -6273,8 +6426,8 @@ function _wiJoinWho(recs){
   return recs.length>1?`Οι εισαγωγές ${t}`:`Η εισαγωγή ${t}`;
 }
 // What the board alone can refuse ('' = nothing), in the words the dispatcher
-// reads. ONE place for every path — drop, card/tile/import menus, panels,
-// _wiImpGroup (αρχή 3: a rule kept on one path only was the review's P3-5).
+// reads. ONE place for every path — drop, card/tile/import menus
+// (αρχή 3: a rule kept on one path only was the review's P3-5).
 // Today's rules, truthful texts: a Cancelled order is never revived (the
 // join's Status 'Assigned' would bring it back, with a truck and an RT leg);
 // a rota leg or a split order is not grouped (as their menus); a lot goes to
@@ -6311,6 +6464,14 @@ function _wiJoinCheck(loadRow,xRow,vehRow){
   if(xa) return _wiAssignedText(xa);
   return '';
 }
+// The load's Group ID text when every member holds the same one; else its BASE (no «|»), so the caller takes the
+// path of a load with no order pinned and writes ONE text on every member (_wiRewriteGroupSuffix, read back). A form
+// save that stopped half-way leaves some members with the base only (16/11): the database's round-trip triggers
+// still compare the exact text, so a join must repair it, never copy one of the two texts to the newcomer.
+function _wiAgreedGid(recs,gid0){
+  const texts=new Set((recs||[]).map(r=>String((r.fields||{})['Group ID']||'').trim()));
+  return texts.size===1?[...texts][0]:LoadGroup.base(gid0);
+}
 // The members of the import load that carries `seedId`, as the SERVER has
 // them now: {recs (_wiGiSortRecs order), gid0} or {err, hard}. Not
 // _wiGiGroup: its lookup failure degrades to «the seed alone», and a join
@@ -6324,9 +6485,55 @@ async function _wiJoinReadLoad(seedId){
   if(!gid0) return {recs:[seed],gid0:''};
   if(gid0.indexOf('GI-')!==0) return {err:'έχει ομάδα σε άγνωστη μορφή',hard:true};
   let sibs=null;
-  try{ sibs=await atGetAll(TABLES.ORDERS,{filterByFormula:`{Group ID}='${gid0}'`},false); }catch(e){ sibs=null; }
+  // by base (16/11); cancelled members too, so the join's own «ακυρώθηκε στο μεταξύ» still sees them
+  try{ sibs=await LoadGroup.readMembers(gid0,false,true); }catch(e){ sibs=null; }
   if(!Array.isArray(sibs)||!sibs.length) return {err:'— η ομάδα του δεν διαβάστηκε'};
-  return {recs:_wiGiSortRecs(sibs),gid0};
+  return {recs:_wiGiSortRecs(sibs),gid0:_wiAgreedGid(sibs,gid0)};
+}
+// The joiner's points go LAST in the load's order (owner 15/11, «οκ»): its loadings after the load's highest loading
+// place, its deliveries after the highest delivery place (113 «Load Seq», the form's own label). Each side only when
+// every point of the load already has a place and no two share one (IntlGroup._seqUsable, the form's rule): else no
+// place is written and the form shows the old order with its «!». A place the server did not keep is said
+// (principle 2). Cross-dock stops have no place, as in the form. `loadRecs` = the load before the join, `joinRecs` =
+// the orders that joined, in their order. Never throws: the join itself is already done and read back.
+async function _wiJoinLoadSeq(loadRecs,joinRecs){
+  const usable=typeof IntlGroup!=='undefined'&&typeof IntlGroup._seqUsable==='function'?IntlGroup._seqUsable:null;
+  if(!usable||!joinRecs.length) return;
+  // stopsLoad answers [] when its read fails: an order always has points, so an empty list is a failed read here —
+  // counted without that member, the joiner could take a place it already holds.
+  const stopsOf=async recs=>{ const out=[]; for(const r of recs){ const st=await stopsLoad(r.id,F.STOP_PARENT_ORDER); if(!st.length) throw new Error('no stops read for '+r.id); out.push(...st.map(x=>({st:x,oid:r.id}))); } return out; };
+  let have, mine;
+  try{ have=await stopsOf(loadRecs); mine=await stopsOf(joinRecs); }
+  catch(e){
+    showErrorToast('Η εισαγωγή μπήκε στο φορτίο, αλλά τα σημεία της δεν διαβάστηκαν — η θέση της στη σειρά δεν γράφτηκε· άνοιξε το groupage στη φόρμα','warn',12000);
+    if(typeof logError==='function') logError(e,'weekly intl: join load seq read');
+    return;
+  }
+  const rank=id=>joinRecs.findIndex(r=>r.id===id);
+  const lost=[];
+  for(const type of ['Loading','Unloading']){
+    const vals=have.filter(x=>x.st.fields[F.STOP_TYPE]===type).map(x=>x.st.fields[F.STOP_LOAD_SEQ]);
+    if(!usable(vals)) continue;
+    let next=Math.max(...vals.map(Number));
+    // A joiner that is a groupage with usable places keeps its own order; else member order, then stop number.
+    const add=mine.filter(x=>x.st.fields[F.STOP_TYPE]===type);
+    const own=usable(add.map(x=>x.st.fields[F.STOP_LOAD_SEQ]));
+    add.sort(own?(a,b)=>Number(a.st.fields[F.STOP_LOAD_SEQ])-Number(b.st.fields[F.STOP_LOAD_SEQ])
+      :(a,b)=>rank(a.oid)-rank(b.oid)||(Number(a.st.fields[F.STOP_NUMBER])||0)-(Number(b.st.fields[F.STOP_NUMBER])||0));
+    for(const x of add){
+      const want=++next;
+      try{
+        const res=await atPatch(TABLES.ORDER_STOPS,x.st.id,{[F.STOP_LOAD_SEQ]:want},_wiQuietOpt());
+        if(res&&res.error) throw new Error(res.error.message||res.error.type);
+        const back=await atGetOne(TABLES.ORDER_STOPS,x.st.id);
+        if(Number((back&&back.fields||{})[F.STOP_LOAD_SEQ])!==want) throw new Error('δεν κρατήθηκε στην ανάγνωση');
+      }catch(e){ lost.push(x.oid+': '+((e&&e.message)||e)); }
+    }
+  }
+  if(lost.length){
+    showErrorToast(`Η εισαγωγή μπήκε στο φορτίο, αλλά η θέση ${lost.length===1?'ενός σημείου':lost.length+' σημείων'} της στη σειρά ΔΕΝ γράφτηκε — άνοιξε το groupage στη φόρμα και πάτα Αποθήκευση`,'warn',15000);
+    if(typeof logError==='function') logError(new Error('join load seq not kept: '+lost.join(' | ')),'weekly intl: join load seq');
+  }
 }
 // Add the import row that carries `xOid` (lone or a group: every member) to
 // the import load that carries `loadOid`; `expOid` = the export whose truck
@@ -6430,7 +6637,7 @@ async function _wiImpJoin(loadOid,expOid,xOid,palOk){
     if([...L.recs,...X.recs].some(r=>r.fields['Status']==='Cancelled')) return await race('Μια παραγγελία του φορτίου ή της εισαγωγής ακυρώθηκε στο μεταξύ (άλλος χρήστης) — ανανέωση…');
     // 33 is no refusal; a sum past it that nobody was asked about is a race:
     // the reload shows the server's pallets and the next try asks with them.
-    if(_wiPalOver(_wiRecsPals([...L.recs,...X.recs]))&&pal!=='over') return await race(`Οι παλέτες άλλαξαν στο μεταξύ (άλλος χρήστης): ${_wiJoinPalText(L.recs,X.recs)} — ανανέωση, ξαναδοκίμασε…`);
+    if(_wiPalOver([...L.recs,...X.recs])&&pal!=='over') return await race(`Οι παλέτες άλλαξαν στο μεταξύ (άλλος χρήστης): ${_wiJoinPalText(L.recs,X.recs)} — ανανέωση, ξαναδοκίμασε…`);
     if(X.recs.some(r=>_wiAssignLbl(r.fields))) return await race(`${who} πήρε ανάθεση στο μεταξύ (άλλος χρήστης) — ανανέωση…`);
     // 2b. A joiner still on a live trip of its own (cleared with «Καθαρισμός
     // ανάθεσης», which keeps a solo trip's leg) leaves it first, or the join
@@ -6488,6 +6695,8 @@ async function _wiImpJoin(loadOid,expOid,xOid,palOk){
       await renderWeeklyIntl();   // what landed and what did not: the server's word
       return false;
     }
+    // 5. Its points last in the load's order (113), before the board says ✓.
+    await _wiJoinLoadSeq(L.recs,X.recs);
     _wiSync(slot,null,undefined,oid0);
     invalidateCache(TABLES.ORDERS);
     if(typeof rtOnOrderSaved==='function') rtOnOrderSaved(expRow?expRow.orderIds[0]:L.recs[0].id).catch(e=>console.warn('[wi join] rt sync:',e&&e.message));
@@ -6500,11 +6709,24 @@ async function _wiImpJoin(loadOid,expOid,xOid,palOk){
     if(nr) _wiSync('wi-sync-'+nr.id,'ok',`${who} στο φορτίο ✓`);
     // «Η εισαγωγή ΦΑΓΕ, Verona → Βέροια μπήκε στο ΚΖΗ-1234 · Σαρίδης Γ., μαζί με Lidl · 24 π. ✓» (owner 8/11)
     const others=nrecs.filter(r=>!xIds.includes(r.id));
-    toast(escapeHtml(`${who} ${many?'μπήκαν':'μπήκε'} στο ${_wiJoinVeh(nr||vehRow)||'φορτίο χωρίς όχημα'}${others.length?', μαζί με '+_wiCliTxt(others):''} · ${_wiRecsPals(nrecs)} π. ✓${_wiPalNote(_wiRecsPals(nrecs))}${freedNote}`));
+    toast(escapeHtml(`${who} ${many?'μπήκαν':'μπήκε'} στο ${_wiJoinVeh(nr||vehRow)||'φορτίο χωρίς όχημα'}${others.length?', μαζί με '+_wiCliTxt(others):''} · ${_wiRecsPals(nrecs)} π. ✓${_wiPalNote(nrecs)}${freedNote}`));
     return true;
   }finally{ if(wrote) _wiNoUndo(); }   // B-13: one join, not one revertible PATCH
 }
 
+// No group = no place in a load (113 «Load Seq», 16/11): a place left on the points would be read as the order of the
+// next load the order joins (LoadGroup.seqUsable). Every path that takes an order out of its group calls this after
+// its own write landed. Read back; → the orders whose places stayed, in words ([] = all clear). Never throws: the
+// leave itself already happened.
+async function _wiClearSeqOf(ids){
+  const bad=[];
+  for(const oid of ids||[]){
+    try{ const c=await stopsClearLoadSeq(oid); if(c.lost) bad.push(_wiOrdTxt(_wiRecOf(oid)||{id:oid,fields:{}})+': '+c.lost+(c.lost===1?' σημείο':' σημεία')); }
+    catch(e){ bad.push(_wiOrdTxt(_wiRecOf(oid)||{id:oid,fields:{}})+': δεν διαβάστηκε'); }
+  }
+  if(bad.length) reportError('Η σειρά φόρτωσης δεν σβήστηκε σε όλες τις παραγγελίες που βγήκαν από groupage — '+bad.join(' · '),bad);
+  return bad;
+}
 /* ── GROUPAGE ──────────────────────────────────────────────────────── */
 // Π1 (Wave 3, owner choice Α): the group persists via a shared text
 // `Group ID` on ORDERS (same pattern as NAT_LOADS `Groupage ID`), rebuilt in
@@ -6536,20 +6758,6 @@ async function _wiGroupPatch(orderIds, gid, rowId){
   if(failed) toast('Η ομάδα δεν αποθηκεύτηκε στη βάση — θα ισχύει μόνο μέχρι την ανανέωση','warn');
   return !failed;
 }
-async function _wiMerge(rowId,otherId){
-  const row=WINTL.rows.find(r=>r.id===rowId),other=WINTL.rows.find(r=>r.id===otherId);
-  if(!row||!other) return;
-  other.orderIds.forEach(id=>{if(!row.orderIds.includes(id)) row.orderIds.push(id);});
-  WINTL.rows=WINTL.rows.filter(r=>r.id!==otherId);
-  _wiPaint();toast('Ομαδοποιήθηκε'+_wiPalNote(_wiRowPals(row)));   // past 33 the total is said (owner 9/10)
-  const gid='GRP-'+String(row.orderIds[0]).slice(-8);
-  const ok=await _wiGroupPatch(row.orderIds, gid, row.id);
-  // A3 (owner 6/9): a group is one round trip (rtLegsForOrder, core/rt-feed.js)
-  // — feed it right after the Group ID lands so an already-assigned group
-  // doesn't wait for an unrelated order save to get its RT. No-op (safe) when
-  // nothing in the group is assigned yet; rt-feed.js reports its own failures.
-  if(ok&&typeof rtOnOrderSaved==='function') rtOnOrderSaved(row.orderIds[0]).catch(e=>console.warn('[wi merge] rt sync:',e&&e.message));
-}
 // Item 6 (owner 7/9, fix pass): clear one dissolved member's OWN assignment
 // and pull it out of the group's round trip. Before this, dissolve only ever
 // cleared Group ID — every other member kept the group's Truck/Trailer/
@@ -6573,7 +6781,11 @@ async function _wiDissolveClearMember(oid){
 async function _wiSplit(rowId){
   const row=WINTL.rows.find(r=>r.id===rowId);if(!row||row.orderIds.length<=1) return;
   const allIds=[...row.orderIds];
-  const [first,...rest]=row.orderIds;row.orderIds=[first];
+  // the member that keeps the truck is the one that holds the load's fee (_wiRateMemberId, 16/11), so the fee stays
+  // with the truck still running; with no fee on the load, the row's lead as before
+  const rm=_wiRateMemberId(row), rmRec=(row.type==='import'?WINTL.data.imports:WINTL.data.exports).find(r=>r.id===rm);
+  const keep=rmRec&&rmRec.fields['Partner Rate']?rm:row.orderIds[0];
+  const [first,...rest]=[keep,...row.orderIds.filter(id=>id!==keep)];row.orderIds=[first];row.orderId=first;
   rest.forEach(expId=>{
     const exp=WINTL.data.exports.find(r=>r.id===expId);
     WINTL.rows.push({
@@ -6596,6 +6808,7 @@ async function _wiSplit(rowId){
     await renderWeeklyIntl();
     return;
   }
+  await _wiClearSeqOf(allIds);   // no group = no place in a load (16/11)
   // Keep the FIRST member as it is (design doc: the first member keeps the
   // group's own assignment/round trip) — only the members split OUT get their
   // own assignment/RT cleared in the database.
@@ -6608,120 +6821,27 @@ async function _wiSplit(rowId){
   if(kept.length) toast(kept.length+(kept.length===1?' μέλος είναι ήδη σε μεταφορά/παραδόθηκε — κρατά':' μέλη είναι ήδη σε μεταφορά/παραδόθηκαν — κρατούν')+' όχημα, κατάσταση και γύρο','warn');
 }
 
-/* ── GROUP TILES — μενού τμήματος, ακύρωση μέλους, σύρσιμο σειράς ─────────
-   (owner 8/9/2026, FEATURES.GROUP_TILES). Reuse-first: η αποθήκευση σειράς
-   είναι ο ΙΔΙΟΣ μηχανισμός με _wiRotaSave (Group ID suffix, PATCH σε όλα τα
-   μέλη με ανάγνωση πίσω) — δεν φτιάχνουμε δεύτερη πηγή αλήθειας για το ίδιο
-   πράγμα, μόνο διαφορετικό trigger (σύρσιμο τμήματος αντί για βελάκια στο
-   πάνελ ρότας). */
-window._wiSegDrag=null; // {rowId, orderId}
-
-function _wiSegDragStart(e,rowId,orderId){
-  if(_wiBlockReadOnly()){ e.preventDefault(); return; }
-  window._wiDragging=null;   // a tile drag is never an import drag (rig S9)
-  window._wiSegDrag={rowId,orderId};
-  e.dataTransfer.effectAllowed='move';
-  e.currentTarget.classList.add('dragging');
-}
-function _wiSegDragOver(e,rowId,orderId){
-  const d=window._wiSegDrag;
-  if(!d||d.rowId!==rowId||d.orderId===orderId) return;
-  e.currentTarget.classList.add('dragover');
-}
-function _wiSegDragEnd(e){
-  e.currentTarget.classList.remove('dragging');
-  document.querySelectorAll('.wk3-seg.dragover').forEach(el=>el.classList.remove('dragover'));
-  window._wiSegDrag=null;
-}
-// Item 5 (owner 8/9): loading and delivery segments share ONE order — the
-// Group ID suffix (_wiGrpOrder) has room for a single delivery/pickup-sequence
-// list, no separate loading-sequence field exists. Dragging in EITHER pill —
-// on EITHER side of the leg, since a matched GI- group also drags from inside
-// the export row's import column (_wiRowHTML's gLoad/gDel) — therefore
-// reorders the SAME array; every pill that shows this group re-renders from
-// it (spec: "αν όχι, η σειρά παράδοσης είναι η σειρά ομάδας και η φόρτωση
-// ακολουθεί").
-// Item 2 (owner 8/9): generalized from export-GRP-only to import-GI groups
-// too — `rowId` here is always the GROUP's OWN row id (row.type tells us
-// which), never the export row a matched GI- pill happens to be painted
-// inside (_wiRowHTML passes impGroupRow.id for exactly this reason), so this
-// resolves the right cache/fallback field no matter which pill triggered it.
+/* ── GROUP TILES — μενού τμήματος, ακύρωση μέλους ─────────────────────────
+   (owner 8/9/2026, FEATURES.GROUP_TILES). The tiles are no longer dragged to reorder (owner 15/11):
+   that drag wrote only the Group ID list, never the place of each point (113 «Load Seq») — the order
+   of a groupage is set in the form. A tile stays a drop target for an IMPORT. */
+// An import dropped on a group tile joins that load (8/10): one inside a truck's import cell (wi-ci-),
+// or one of an import row's own group. An EXPORT group's tile sits in the export column — a drop there
+// wrote a MATCH on that export and copied its truck (review P3-2), while the export card next to it is
+// no drop target at all. Ignored there: no write. `orderId` stays in the signature (WI_INTERNAL.segDrop).
 async function _wiSegDrop(e,rowId,orderId){
   e.preventDefault();
-  const d=window._wiSegDrag;
-  document.querySelectorAll('.wk3-seg.dragover').forEach(el=>el.classList.remove('dragover'));
-  window._wiSegDrag=null;
-  // Not a tile reorder: an import dropped on a group tile joins that load
-  // (8/10). The tile's stopPropagation used to end it right here, silently —
-  // 62% of a matched group's cell swallowed the drop with no word (rig S10).
-  // Only an IMPORT's tile counts: one inside a truck's import cell (wi-ci-),
-  // or one of an import row's own group. An EXPORT group's tile sits in the
-  // export column — a drop there wrote a MATCH on that export and copied its
-  // truck (review P3-2), while the export card next to it is no drop target
-  // at all. Ignored there, as before 8/10: no write.
-  if(!d){
-    document.querySelectorAll('.wk3-leg.imp.dh').forEach(el=>el.classList.remove('dh'));
-    const cell=e.currentTarget&&e.currentTarget.closest?e.currentTarget.closest('[id^="wi-ci-"]'):null;
-    if(cell) return _wiDropImport(e,parseInt(cell.id.slice(6),10));
-    const own=WINTL.rows.find(r=>r.id===rowId);
-    if(own&&own.type==='import') return _wiDropImport(e,rowId);
-    window._wiDragging=null;
-    return;
-  }
-  if(d.rowId!==rowId||d.orderId===orderId) return;
-  const row=WINTL.rows.find(r=>r.id===rowId); if(!row) return;
-  const isImp=row.type==='import';
-  const cache=isImp?WINTL.data.imports:WINTL.data.exports;
-  const fallbackField=isImp?'Loading DateTime':'Delivery DateTime';
-  const recs=_wiGrpOrder(row.orderIds.map(id=>cache.find(r=>r.id===id)).filter(Boolean),fallbackField);
-  const ids=recs.map(x=>x.id);
-  const from=ids.indexOf(d.orderId), to=ids.indexOf(orderId);
-  if(from<0||to<0) return;
-  // OWNER-Q11 answered 4/10 (piece may be first stop; impact map B-10): a
-  // piece MAY be dragged first in its group — the dispatcher's order wins, no filter
-  // here. «Always last» binds only the join (_wiStockLockLead), not a person's
-  // explicit order.
-  ids.splice(to,0,ids.splice(from,1)[0]);
-  await _wiSaveSegOrder(row.id,ids,recs,isImp);
+  document.querySelectorAll('.wk3-leg.imp.dh').forEach(el=>el.classList.remove('dh'));
+  const cell=e.currentTarget&&e.currentTarget.closest?e.currentTarget.closest('[id^="wi-ci-"]'):null;
+  if(cell) return _wiDropImport(e,parseInt(cell.id.slice(6),10));
+  const own=WINTL.rows.find(r=>r.id===rowId);
+  if(own&&own.type==='import') return _wiDropImport(e,rowId);
+  window._wiDragging=null;
 }
-// Same write as _wiRotaSave (Group ID suffix, PATCH σε ΟΛΑ τα μέλη με
-// ανάγνωση πίσω) — απλώς εδώ το trigger είναι το σύρσιμο τμήματος, όχι τα
-// βελάκια ↑↓ του πάνελ ρότας. Μερική αποτυχία θα έσπαγε την ομάδα στην
-// ανανέωση (collapse βασίζεται σε ισότητα Group ID) — γι' αυτό το toast.
-// isImp (item 2, owner 8/9): a fresh GI- group has no suffix yet to read the
-// prefix from, exactly like a fresh GRP- export — same fallback shape
-// ('PREFIX-'+first 8 chars of the first ordered id), just the other prefix.
-async function _wiSaveSegOrder(rowId,orderedIds,exps,isImp){
-  const base=String(exps.find(e=>e.fields['Group ID'])?.fields['Group ID']||'').split('|')[0]
-    ||((isImp?'GI-':'GRP-')+String(orderedIds[0]).slice(-8));
-  const gid=base+'|'+orderedIds.join(',');
-  let failed=false;
-  for(const e of exps){
-    try{
-      const res=await atSafePatch(TABLES.ORDERS,e.id,{'Group ID':gid});
-      if(res?.error) throw new Error(res.error.message||res.error.type);
-      if(String(res.fields?.['Group ID']||'')!==gid) throw new Error('Δεν επιβεβαιώθηκε στην ανάγνωση');
-      e.fields['Group ID']=gid;
-    }catch(err){ failed=true; console.warn('[wi seg] order save:',err.message); }
-  }
-  if(failed){ toast('Η σειρά δεν αποθηκεύτηκε πλήρως — δοκίμασε ξανά','warn'); }
-  else {
-    toast('✓ Σειρά αποθηκεύτηκε');
-    // rtOnOrderSaved(orderedIds[0]) reaches the WHOLE round-trip group either
-    // way (rtLegsForOrder walks the Group ID/Matched Import ID graph): for a
-    // matched GI- group this is an import id, which rtOnOrderSaved already
-    // redirects to its matched export (core/rt-feed.js, "Import με ζεύγος");
-    // for an unmatched group it just works the import side directly — no
-    // separate "GI lead" lookup needed.
-    if(typeof rtOnOrderSaved==='function') rtOnOrderSaved(orderedIds[0]).catch(e=>console.warn('[wi seg] rt sync:',e&&e.message));
-  }
-  _wiRepaintRow(rowId);
-}
-
 // Item 3 (owner 8/9): a segment's own menu — the order-level actions from
 // _wiCtx/_wiImpCtx (assignment stays the GROUP's — one truck moves the whole
 // pill), minus the two group-shaping items that make no sense from inside an
-// existing group (Ομαδοποίηση/Groupage εισαγωγών, Διάλυση/Καθαρισμός — those
+// existing group (Διάλυση/Καθαρισμός — those
 // stay on the row's own menu, reached by right-clicking OUTSIDE a segment,
 // _wiCtx/_wiImpCtx unchanged), plus «Ακύρωση groupage» for THIS order alone.
 // Item half of _wiSegCtx (§a.5): the same HTML for the v4 member submenus.
@@ -6730,10 +6850,6 @@ function _wiSegCtxItems(rowId,orderId,isImp){
   const row=WINTL.rows.find(r=>r.id===rowId); if(!row) return '';
   let html='';
   html+=_wiCtxBtn('Ανάθεση…',isImp?`_wiPanelAssign(${rowId},true,'${row.orderId}')`:`_wiPanelAssign(${rowId},false)`);
-  // A truck's import group is mostly tiles: right-click lands here more often
-  // than on the card menu, so the join is offered here too (8/10).
-  const joinExp=(isImp&&row.type==='import'&&row.matchedTo)?WINTL.rows.find(r=>r.type==='export'&&r.importId&&(row.orderIds||[]).includes(r.importId)):null;
-  if(joinExp) html+=_wiCtxBtn('+ Εισαγωγή στο φορτίο…',`_wiPanelJoinLoad(${joinExp.id})`);
   html+=_wiCtxBtn('Εκτύπωση…',`_wiMenuPrint(${rowId},${isImp?'true':'false'})`);
   if(row.splitLegOf) html+=_wiCtxBtn('Αρχική παραγγελία…',`_wk3Edit('${row.splitLegOf}')`);
   html+=_wiCtxBtn('⤷ Σκέλος προώθησης (ρότα)…',`_wiPanelRota(${rowId})`);
@@ -6767,8 +6883,8 @@ async function _wiSegCtx(e,rowId,orderId,isImportSide){
   setTimeout(()=>document.addEventListener('click',_wiCtxClose,{once:true}),10);
 }
 // Item 2 (owner 9/9), "no residue": after a member leaves, the SURVIVORS'
-// Group ID suffix must list only who is actually still there — same write
-// _wiSaveSegOrder already uses for a drag-reorder (base prefix + '|' +
+// Group ID suffix must list only who is actually still there — same shape
+// the form writes (base prefix + '|' +
 // ordered ids, PATCH each member, read back), but silent (no reorder toast,
 // no repaint) since it always runs INSIDE a bigger operation that reports
 // its own outcome. Returns whether every PATCH verified.
@@ -6780,7 +6896,7 @@ async function _wiRewriteGroupSuffix(recs,isImp){
   // the last member by having no position (pos 99 in _wiGiSortRecs,
   // _wiGrpOrder and rt-feed's _rtLegSeq), the rule of the join (§6.5). The
   // residue of a member leaving pinned it in the middle. Every member still
-  // carries the SAME string (rows collapse by Group ID equality). Only pieces
+  // carries the SAME string (the round-trip triggers compare it whole; the board joins by base since 16/11). Only pieces
   // left = the lead keeps the suffix, so it is never empty.
   const pinned=recs.filter(r=>!_wiIsPiece(r.fields));
   const gid=base+'|'+(pinned.length?pinned:recs.slice(0,1)).map(r=>r.id).join(',');
@@ -6812,6 +6928,7 @@ async function _wiSyncGroupResidue(row){
       if(res?.error) throw new Error(res.error.message||res.error.type);
       if(String(res.fields?.['Group ID']||'')) throw new Error('Δεν καθαρίστηκε στην ανάγνωση');
       const rec=cache.find(r=>r.id===oid); if(rec) rec.fields['Group ID']=null;
+      await _wiClearSeqOf([oid]);   // no group = no place in a load (16/11); a place that stayed is said there
       return true;
     }catch(err){ console.warn('[wi group residue] lone survivor clear:',err.message); return false; }
   }
@@ -6875,6 +6992,7 @@ async function _wiCancelGroupMember(rowId,orderId,isImportSide,ask){
     if(String(res.fields?.['Group ID']||'')||getLinkedId(res.fields?.['Truck'])||getLinkedId(res.fields?.['Partner']))
       throw new Error('Η αφαίρεση δεν επιβεβαιώθηκε στην ανάγνωση');
   }catch(e){ reportError('Η αφαίρεση από το groupage απέτυχε',e); return; }
+  await _wiClearSeqOf([orderId]);   // no group = no place in a load (16/11)
   const cache=isImportSide?WINTL.data.imports:WINTL.data.exports;
   const rec=cache.find(r=>r.id===orderId);
   if(rec) Object.assign(rec.fields,{'Group ID':null,'Truck':[],'Trailer':[],'Driver':[],'Partner':[],'Is Partner Trip':false,'Partner Truck Plates':'',...(toPending?{'Status':'Pending'}:{})});
@@ -6887,8 +7005,8 @@ async function _wiCancelGroupMember(rowId,orderId,isImportSide,ask){
   // the export's pointer name an id no live row claims. Promote the new
   // first-by-order survivor before anything downstream reads row.orderId.
   const wasLead=row.orderId===orderId;
-  // The export may point at ANY member, not only the lead: a segment drag
-  // (_wiSaveSegOrder) reorders the suffix and leaves Matched Import ID where
+  // The export may point at ANY member, not only the lead: a reorder
+  // in the form rewrites the suffix and leaves Matched Import ID where
   // it was, and the pill is found by any member (impGroupRow). Whoever the
   // pointer names, if that member leaves, the pointer follows the group's
   // lead — else the export stays matched to the order that just left the
@@ -6933,10 +7051,10 @@ function _wiPrintGroup(rowId){
   const base='https://dimitrispetras21-del.github.io/PETRASGROUP-TMS/print.html';
   const sheet=row.partnerId?'partner':'driver';
   // Item 6 (owner 8/9, spec groupage-tiles): row.orderIds is insertion order
-  // (whatever order _wiMerge/_wiRotaSave happened to build it in), NOT the
+  // (whatever order the group was built in), NOT the
   // dispatcher's chosen stop order — the paper was printing the wrong route.
-  // _wiGrpOrder is the SAME function the board and the Rota panel already
-  // trust for that order (Group ID suffix, falls back to delivery date).
+  // _wiGrpOrder is the SAME function the board already
+  // trusts for that order (Group ID suffix, falls back to delivery date).
   const ordered=_wiGrpOrder(row.orderIds.map(id=>WINTL.data.exports.find(r=>r.id===id)).filter(Boolean)).map(e=>e.id);
   window.open(`${base}?orderIds=${(ordered.length?ordered:row.orderIds).join(',')}&leg=export&sheet=${sheet}`,'_blank');
 }
@@ -6957,107 +7075,6 @@ function _wiPrintImpGroup(rowId){
 function _wiImpGroupPrintQuery(row){
   const ordered=_wiGrpOrder(row.orderIds.map(id=>WINTL.data.imports.find(r=>r.id===id)).filter(Boolean),'Loading DateTime').map(e=>e.id);
   return `orderIds=${(ordered.length?ordered:row.orderIds).join(',')}&leg=import&sheet=${row.partnerId?'partner':'driver'}`;
-}
-
-/* ── ΚΑΡΤΕΛΑ ΡΟΤΑΣ (owner 12/8, εγκεκριμένο πρωτότυπο grp_trip_proto) ──
-   Κλικ σε γραμμή GRP: αντί για φόρμα (ποιου order;) ανοίγει πάνελ με τα μέλη
-   της ομάδας — Επεξεργασία ανά order + σειρά παράδοσης με ↑↓. Η σειρά
-   αποθηκεύεται στο suffix του Group ID (βλ. _wiGrpOrder). */
-function _wiRota(rowId){
-  const row=WINTL.rows.find(r=>r.id===rowId); if(!row) return;
-  const exps=_wiGrpOrder(row.orderIds.map(id=>WINTL.data.exports.find(r=>r.id===id)).filter(Boolean));
-  if(exps.length<2){ _wk3Edit(row.orderIds[0]); return; }
-  window._wiRotaState={rowId, ids:exps.map(e=>e.id)};
-  _wiRotaRender();
-}
-function _wiRotaRender(){
-  const st=window._wiRotaState; if(!st) return;
-  const row=WINTL.rows.find(r=>r.id===st.rowId); if(!row) return;
-  const exps=st.ids.map(id=>WINTL.data.exports.find(r=>r.id===id)).filter(Boolean);
-  const asn=row.partnerLabel?row.partnerLabel+(row.partnerPlates?' · '+row.partnerPlates:'')
-    :(row.truckLabel?row.truckLabel+(row.driverLabel?' · '+row.driverLabel:''):'Προς ανάθεση');
-  const btnS='width:24px;height:24px;border:1px solid var(--border);background:var(--surface-card);border-radius:6px;color:var(--text-mid);cursor:pointer';
-  const cardRow=(e)=>{const f=e.fields;
-    return `<div style="border:1px solid var(--border);border-radius:6px;padding:12px;margin-bottom:8px;display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center">
-      <div><div style="font-weight:800;font-size:13px">${(_wiClean(f['Client Name']||f['Client Summary']||String(f['Loading Summary']||'—').split(',')[0]))}</div>
-        <div style="font-size:11px;color:var(--text-mid);margin-top:4px;font-variant-numeric:tabular-nums">${f['Reference']?`Ref <b>${escapeHtml(String(f['Reference']))}</b> · `:''}<b>${('Total Pallets' in f)?f['Total Pallets']+' παλ':'— παλ'}</b> · ${(_wiClean(f['Loading Summary']||'—'))} → ${(_wiClean(f['Delivery Summary']||'—'))}</div></div>
-      <button style="font-size:11px;font-weight:800;color:var(--accent);border:1px solid var(--accent);background:var(--surface-card);border-radius:6px;padding:4px 12px;cursor:pointer;white-space:nowrap" onclick="_wiRotaClose();_wk3Edit('${e.id}')">Επεξεργασία</button>
-    </div>`;};
-  const seqRow=(e,k)=>{const f=e.fields;
-    return `<div style="display:grid;grid-template-columns:24px 1fr auto 52px;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border);background:var(--surface-card)">
-      <span style="width:16px;height:16px;border-radius:9999px;background:var(--text);color:var(--surface-card);font-size:11px;font-weight:800;text-align:center;line-height:16px">${k+1}</span>
-      <span style="font-weight:700;font-size:12px">${(_wiClean(f['Delivery Summary']||'—'))}<small style="display:block;font-weight:500;color:var(--text-mid);font-size:11px">${[f['Delivery DateTime']?_wk3D(_wiFmt(f['Delivery DateTime'])):'', (_wiClean(f['Client Name']||f['Client Summary']||String(f['Loading Summary']||'').split(',')[0]))].filter(Boolean).join(' · ')}</small></span>
-      <span></span>
-      <span style="display:flex;gap:4px;justify-content:flex-end">
-        <button ${k===0?'disabled':''} style="${btnS}${k===0?';opacity:.3;cursor:default':''}" onclick="_wiRotaMv(${k},-1)">↑</button>
-        <button ${k===exps.length-1?'disabled':''} style="${btnS}${k===exps.length-1?';opacity:.3;cursor:default':''}" onclick="_wiRotaMv(${k},1)">↓</button>
-      </span>
-    </div>`;};
-  let ov=document.getElementById('wiRotaOv');
-  if(!ov){ ov=document.createElement('div'); ov.id='wiRotaOv'; document.body.appendChild(ov); }
-  ov.innerHTML=`
-    <div style="position:fixed;inset:0;background:rgba(11,25,41,.45);z-index:var(--z-overlay)" onclick="_wiRotaClose()"></div>
-    <div style="position:fixed;top:0;right:0;width:480px;max-width:94vw;height:100vh;background:var(--surface-card);z-index:var(--z-overlay);box-shadow:var(--shadow-lg);display:flex;flex-direction:column">
-      <div style="background:var(--surface-dark);color:var(--text-on-dark);padding:16px">
-        <button style="float:right;background:none;border:none;color:var(--text-on-dark);font-size:18px;cursor:pointer" onclick="_wiRotaClose()">×</button>
-        <div style="font-family:'Syne',sans-serif;font-weight:800;font-size:18px">Καρτέλα Ρότας — GRP ×${exps.length}</div>
-        <div style="font-size:11px;color:var(--text-on-dark);margin-top:4px">${exps.length} παραγγελίες · ${_wi2PalGroup(exps).replace(/<[^>]+>/g,'')} · ${escapeHtml(asn)}</div>
-      </div>
-      <div style="flex:1;overflow-y:auto;padding:16px">
-        <div style="font-family:'Syne',sans-serif;font-weight:800;font-size:11px;letter-spacing:1.2px;color:var(--surface-dark);text-transform:uppercase;margin-bottom:8px">Παραγγελίες του group</div>
-        ${exps.map(cardRow).join('')}
-        <div style="font-family:'Syne',sans-serif;font-weight:800;font-size:11px;letter-spacing:1.2px;color:var(--surface-dark);text-transform:uppercase;margin:16px 0 8px">Σειρά παράδοσης <span style="font-weight:500;color:var(--text-dim);text-transform:none;letter-spacing:0">— βελάκια ↑↓</span></div>
-        <div style="border:1px solid var(--border);border-radius:6px;overflow:hidden">${exps.map(seqRow).join('')}</div>
-        <div style="font-size:11px;color:var(--text-dim);margin-top:8px;line-height:1.5">Η σειρά καθορίζει την αρίθμηση στο Weekly και τη διαδρομή στο φύλλο οδηγού.</div>
-      </div>
-      <div style="border-top:1px solid var(--border);padding:12px 16px;display:flex;gap:12px;justify-content:flex-end">
-        <button style="font-size:12px;font-weight:800;border-radius:6px;padding:8px 16px;cursor:pointer;background:var(--surface-card);color:var(--danger);border:1px solid var(--danger);margin-right:auto" onclick="_wiRotaSplit()">Διάλυση ομάδας</button>
-        <button style="font-size:12px;font-weight:800;border-radius:6px;padding:8px 16px;cursor:pointer;background:var(--surface-card);color:var(--text-mid);border:1px solid var(--border)" onclick="_wiRotaClose()">Κλείσιμο</button>
-        <button style="font-size:12px;font-weight:800;border-radius:6px;padding:8px 16px;cursor:pointer;background:var(--accent);color:var(--surface-card);border:none" onclick="_wiRotaSave()">Αποθήκευση σειράς</button>
-      </div>
-    </div>`;
-}
-function _wiRotaMv(i,d){
-  const st=window._wiRotaState; if(!st) return;
-  const j=i+d; if(j<0||j>=st.ids.length) return;
-  [st.ids[i],st.ids[j]]=[st.ids[j],st.ids[i]];
-  _wiRotaRender();
-}
-async function _wiRotaSave(){
-  const st=window._wiRotaState; if(!st) return;
-  const exps=st.ids.map(id=>WINTL.data.exports.find(r=>r.id===id)).filter(Boolean);
-  if(exps.length<2){ _wiRotaClose(); return; }
-  const base=String(exps.find(e=>e.fields['Group ID'])?.fields['Group ID']||'').split('|')[0]
-    ||('GRP-'+String(st.ids[0]).slice(-8));
-  const gid=base+'|'+st.ids.join(',');
-  // Γράφεται σε ΟΛΑ τα μέλη: το collapse στηρίζεται σε ισότητα του Group ID —
-  // μερική αποτυχία θα έσπαγε την ομάδα στην ανανέωση, γι' αυτό το μήνυμα.
-  let failed=false;
-  for(const e of exps){
-    try{
-      const res=await atSafePatch(TABLES.ORDERS,e.id,{'Group ID':gid});
-      if(res?.error) throw new Error(res.error.message||res.error.type);
-      e.fields['Group ID']=gid;
-    }catch(err){ failed=true; console.warn('Rota seq save:',err.message); }
-  }
-  toast(failed?'Η σειρά δεν αποθηκεύτηκε πλήρως — δοκίμασε ξανά':'Η σειρά αποθηκεύτηκε ✓', failed?'warn':undefined);
-  _wiRotaClose();
-  _wiRepaintRow(st.rowId);
-}
-function _wiRotaClose(){ document.getElementById('wiRotaOv')?.remove(); window._wiRotaState=null; }
-
-// Owner 12/8: «δεν υπάρχει κουμπί ακύρωσης του groupage» — ορατή διάλυση από
-// την καρτέλα. Το _wiSplit καθαρίζει το Group ID σε ΟΛΑ τα μέλη στη βάση
-// (πλέον μόνιμο μετά το view fix), οπότε τα φορτία ξαναγίνονται απλές γραμμές
-// και μετά από refresh. GL/CL δεν αγγίζονται — UI-level ομαδοποίηση μόνο.
-async function _wiRotaSplit(){
-  const st=window._wiRotaState; if(!st) return;
-  const ok=await confirmAction('Διάλυση της ομάδας; Τα φορτία επιστρέφουν ως ανεξάρτητες γραμμές. (Η ανάθεση μένει στην πρώτη γραμμή — οι υπόλοιπες θέλουν δική τους.)',
-    {title:'Groupage', confirmLabel:'Διάλυση'});
-  if(!ok) return;
-  const rid=st.rowId;
-  _wiRotaClose();
-  await _wiSplit(rid);
 }
 
 /* ── NAVIGATION ────────────────────────────────────────────────────── */
@@ -7574,6 +7591,14 @@ async function _wiStockOpenLotOrder(){
 // and the base still decides (piece_on_truck / piece_executed). D1 (round 1):
 // a Group ID is not a truck — a truckless piece left in a group reads
 // «χωρίς φορτηγό» like every other screen and the DB say (critic-5 S5-11).
+// A piece with no truck that is still a member of a groupage (entered in the order form) shows both in that groupage's
+// row and on the shelf (16/11). Said with a «!» on the shelf; joining it from here takes it out of that groupage, and
+// _wiStockJoin asks first.
+function _wiInGrpSign(f){
+  if(!String((f||{})['Group ID']||'').trim()||getLinkedId(f['Truck'])||getLinkedId(f['Partner'])) return '';
+  const t='σε groupage — αν μπει σε φορτηγό από εδώ, βγαίνει από το groupage του';
+  return ` <span title="${escapeHtml(t)}" aria-label="${escapeHtml(t)}" style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1.5px solid #C2410C;color:#C2410C;font-size:10px;font-weight:800;cursor:help;vertical-align:middle">!</span>`;
+}
 function _wiStockPieceLine(p,withLot){
   const f=p.fields||{};
   const tr=getLinkedId(f['Truck']), pa=getLinkedId(f['Partner']);
@@ -7591,7 +7616,7 @@ function _wiStockPieceLine(p,withLot){
   const dd=late?_wk3D(_wiFmt(f['Delivery DateTime'])):'';
   const head=withLot?`${escapeHtml(OrdersStock.lotNumLabel(f))} · ${escapeHtml(_wiClientName(f)||'—')} · `:'';
   const del=(loose&&OrdersStock.canWrite())?`<button type="button" class="wi2-unlink" onclick="event.stopPropagation();_wiStockDelPiece('${p.id}')" title="Διαγραφή κομματιού (μόνο χωρίς φορτηγό)">Διαγραφή</button>`:'';
-  return `<div class="wi-panel-opt wi-stk-piece" role="button" tabindex="0" onclick="_wiStockOpenPiece('${p.id}')" onkeydown="if(event.key==='Enter'){event.preventDefault();this.click()}" title="Κλικ: φόρμα κομματιού"><span>${head}${escapeHtml(who)}${_wiStockPieceRelay(p.id,!tr&&!pa)} · ${escapeHtml(dest)} · ${escapeHtml(OrdersStock.statusWord(st))} · <b>${+(f['Total Pallets']||0)}p</b>${ld?` · φόρτωση ${ld}`:''}${late?` · <span class="wi-stk-bad">παράδοση ${dd} — εκπρόθεσμο</span>`:''}${f['Reference']?` · <span class="wi-stk-ref">${escapeHtml(String(f['Reference']))}</span>`:''}</span>${del}</div>`;
+  return `<div class="wi-panel-opt wi-stk-piece" role="button" tabindex="0" onclick="_wiStockOpenPiece('${p.id}')" onkeydown="if(event.key==='Enter'){event.preventDefault();this.click()}" title="Κλικ: φόρμα κομματιού"><span>${head}${escapeHtml(who)}${_wiInGrpSign(f)}${_wiStockPieceRelay(p.id,!tr&&!pa)} · ${escapeHtml(dest)} · ${escapeHtml(OrdersStock.statusWord(st))} · <b>${+(f['Total Pallets']||0)}p</b>${ld?` · φόρτωση ${ld}`:''}${late?` · <span class="wi-stk-bad">παράδοση ${dd} — εκπρόθεσμο</span>`:''}${f['Reference']?` · <span class="wi-stk-ref">${escapeHtml(String(f['Reference']))}</span>`:''}</span>${del}</div>`;
 }
 // «⇄ τοπ.» on a piece that carries a relay (_wiRelayStockNote): from the
 // week's relays, or from the read the loose-piece list and the lot panel make
@@ -7723,35 +7748,35 @@ function _wiStockLooseFree(){
     return !WINTL.data.exports.some(e=>e.fields['Matched Import ID']===p.id);
   });
 }
-// Σ Total Pallets of EVERY import on the truck's row — the matched import and
+// The records of EVERY import on the truck's row — the matched import and
 // all GI members. null = the import is not loaded in this view (unknown).
-function _wiImpPals(row){
+function _wiImpRecs(row){
   if(!row) return null;
-  if(row.type==='import') return _wiRowPals(row);
-  if(!row.importId) return 0;
+  if(row.type==='import') return _wiRowRecs(row);
+  if(!row.importId) return [];
   const g=WINTL.rows.find(r=>r.type==='import'&&(r.orderId===row.importId||(r.orderIds||[]).includes(row.importId)));
-  return g?_wiRowPals(g):null;
+  return g?_wiRowRecs(g):null;
 }
 function _wiStockPanel(rowId){
   const row=WINTL.rows.find(r=>r.id===rowId); if(!row) return;
   const st=WINTL.data.stock;
   if(!st||st.status!=='ok'){ toast('Το απόθεμα δεν φορτώθηκε — ↻ στη λωρίδα ΑΠΟΘΕΜΑ','warn'); return; }
-  const X=_wiImpPals(row), free=X==null?null:WI_PAL_CAP-X;
+  const IR=_wiImpRecs(row), X=IR==null?null:_wiRecsPals(IR), cap=IR==null?null:_wiPalCap(IR), free=X==null?null:cap-X;
   const lots=st.lots.filter(l=>+(l.fields?.['Remaining Pallets']||0)>0);
   const loose=_wiStockLooseFree();
   WINTL._stkPick={rowId,lots,loose};
-  // 33 is a warning, never a block (WI_PAL_CAP — the same rule as every
+  // The capacity is a warning, never a block (_wiPalCap — the same rule as every
   // groupage path since 9/10): the real limit depends on the trailer —
   // said in one word, «ενδεικτικά», not an arithmetic sentence and a
   // disclaimer (critic-5 S5-08). The sum stays in the title.
   const space=X==null
     ? `Ελεύθερα: <b>άγνωστα</b> — η εισαγωγή του φορτηγού δεν είναι σε αυτή την προβολή`
-    : `<span title="${WI_PAL_CAP} − ${X} = ${free}p · το όριο εξαρτάται από τη ρυμούλκα">Ελεύθερα <b class="${free<0?'wi-stk-bad':''}">${free}p</b> (ενδεικτικά)</span>`;
+    : `<span title="${cap} − ${X} = ${free}p · το όριο εξαρτάται από τη ρυμούλκα">Ελεύθερα <b class="${free<0?'wi-stk-bad':''}">${free}p</b> (ενδεικτικά)</span>`;
   const over=n=>(free!=null&&n>free)?` · <span class="wi-stk-warn">πάνω από τα ελεύθερα ${Math.max(free,0)}p</span>`:'';
   const looseHtml=loose.length
     ? `<div class="wi-panel-list">${loose.map((p,i)=>{ const f=p.fields||{}, n=+(f['Total Pallets']||0);
         const ld=f['Loading DateTime']?_wk3D(_wiFmt(f['Loading DateTime'])):'χωρίς ημέρα';
-        return `<button type="button" class="wi-panel-opt wi-stk-opt" onclick="_wiStockPick('piece',${i})"><span>${escapeHtml(OrdersStock.lotNumLabel(f))} · ${escapeHtml(_wiClientName(f)||'—')} · <b>${n}p</b> · φόρτωση ${ld}${over(n)}</span></button>`; }).join('')}</div>`
+        return `<button type="button" class="wi-panel-opt wi-stk-opt" onclick="_wiStockPick('piece',${i})"><span>${escapeHtml(OrdersStock.lotNumLabel(f))} · ${escapeHtml(_wiClientName(f)||'—')}${_wiInGrpSign(f)} · <b>${n}p</b> · φόρτωση ${ld}${over(n)}</span></button>`; }).join('')}</div>`
     : '';
   const lotHtml=lots.length
     ? `<div class="wi-panel-list">${lots.map((l,i)=>{ const f=l.fields||{};
@@ -7797,6 +7822,11 @@ async function _wiStockJoin(rowId,pick){
   if(pick.piece){
     const rec=await _wiStockLooseCheck(pick.piece.id); if(!rec) return;
     const pf=rec.fields||{};
+    // Never silently (16/11): the join writes this truck's group (or none) over the groupage the piece was put in.
+    // (only when it is ANOTHER load than this truck's: a piece already in this load does not leave anything)
+    const tgtGid=seedId?(_wiRecOf(seedId)?.fields?.['Group ID']||''):'';
+    if(String(pf['Group ID']||'').trim()&&!LoadGroup.sameLoad(pf['Group ID'],tgtGid)
+      &&!confirm('Το κομμάτι είναι σε groupage χωρίς φορτηγό. Αν μπει σε αυτό το φορτηγό, βγαίνει από εκείνο το groupage. Συνέχεια;')) return;
     const dayIso=seedId?(_wiRecOf(seedId)?.fields?.['Loading DateTime']||''):(_wiRecOf(row.orderIds[0])?.fields?.['Delivery DateTime']||'');
     const day=toLocalDate(dayIso||'');
     if(!day){ toast(seedId?'Η εισαγωγή του φορτηγού δεν έχει ημέρα φόρτωσης':'Η εξαγωγή δεν έχει ημέρα παράδοσης','warn'); return; }
@@ -7855,14 +7885,15 @@ async function _wiStockLockLead(row,seedId){
   let seed=null;
   try{ seed=await atGetOne(TABLES.ORDERS,seedId); }catch(e){ seed=null; }
   if(!seed||!seed.fields) return stop('Η εισαγωγή του φορτηγού δεν διαβάστηκε — δεν γράφτηκε τίποτα');
-  const gid0=String(seed.fields['Group ID']||'').trim();
+  let gid0=String(seed.fields['Group ID']||'').trim();
   let recs=[seed];
   if(gid0){
     if(gid0.indexOf('GI-')!==0) return stop('Η εισαγωγή του φορτηγού έχει ομάδα σε άγνωστη μορφή — δεν γράφτηκε τίποτα');
     let sibs=null;
-    try{ sibs=await atGetAll(TABLES.ORDERS,{filterByFormula:`{Group ID}='${gid0}'`},false); }catch(e){ sibs=null; }
+    try{ sibs=await LoadGroup.readMembers(gid0,false); }catch(e){ sibs=null; }   // by base (16/11)
     if(!Array.isArray(sibs)||!sibs.length) return stop('Η ομάδα εισαγωγών του φορτηγού δεν διαβάστηκε — δεν γράφτηκε τίποτα');
     recs=sibs;
+    gid0=_wiAgreedGid(sibs,gid0);
   }
   recs=_wiGiSortRecs(recs);
   if(!gid0.includes('|')){
@@ -7959,7 +7990,7 @@ async function _wiStockLockSure(leadId,gid){
 // piece that joined meanwhile keeps it). null, never '' (see _wiGroupPatch).
 async function _wiStockLockUndo(leadId,gid){
   try{
-    const sibs=await atGetAll(TABLES.ORDERS,{filterByFormula:`{Group ID}='${gid}'`},false);
+    const sibs=await LoadGroup.readMembers(gid,false);   // by base (16/11): anyone in that load keeps the lock
     if(!Array.isArray(sibs)||sibs.some(x=>x.id!==leadId)) return false;
     const res=await atSafePatch(TABLES.ORDERS,leadId,{'Group ID':null});
     if(!res||res.error||res.conflict||String(res.fields?.['Group ID']||'')) return false;
@@ -8011,6 +8042,7 @@ async function _wiStockJoinA(row,seedId,pick){
   }
   const pc=pick.piece, pf=pc.fields||{};
   ctx.lotRec=OrdersStock.lotRecOfPiece(pf);
+  ctx.prevGid=String(pf['Group ID']||'').trim();   // the groupage it leaves, if any (its places go, _wiStockApply)
   const day=toLocalDate(loadIso||''), dday=toLocalDate(delIso||'');
   const oid0=(row.orderIds&&row.orderIds[0])||row.orderId;   // v4 slot by ORDER (_wiSync)
   if(!day){ _wiSync('wi-sync-'+row.id,'err','Η εισαγωγή του φορτηγού δεν έχει ημέρα φόρτωσης — το κομμάτι δεν μπήκε',oid0); return; }
@@ -8071,6 +8103,7 @@ async function _wiStockJoinB(row,pick){
       const fresh=await atGetOne(TABLES.ORDERS,pc.id);
       if(toLocalDate(fresh?.fields?.['Loading DateTime']||'')!==day) throw new Error('η ανάγνωση πίσω δεν δείχνει τη νέα ημέρα');
       if(String(fresh?.fields?.['Group ID']||'').trim()) throw new Error('η ανάγνωση πίσω δείχνει ακόμη την παλιά ομάδα');
+      if(staleGid) await _wiClearSeqOf([pc.id]);   // no group = no place in a load (16/11)
     }catch(e){
       // D2: a DB refusal is already on screen (core/api.js) — here only what
       // did not happen.
@@ -8119,6 +8152,9 @@ async function _wiStockApply(row,pieceId,patch,ctx){
     return;
   }
   _wiSync('wi-sync-'+row.id,'ok','Το κομμάτι μπήκε στο φορτηγό',oid0);
+  // a piece that was in ANOTHER groupage left it: its places there go (16/11); the load it joins has none for it,
+  // so its order falls back to the old rule with its «!» in the form — never an old place read as a new one
+  if(ctx.prevGid&&!LoadGroup.sameLoad(ctx.prevGid,ctx.groupId)) await _wiClearSeqOf([pieceId]);
   invalidateCache(TABLES.ORDERS);
   if(typeof syncOrderDownstream==='function') syncOrderDownstream(pieceId,{source:'intl'})
     .catch(e=>{ if(typeof logError==='function') logError(e,'weekly intl: stock piece sync'); });
@@ -8247,7 +8283,7 @@ async function _wiStockReturnLoneRun(pid,expOid,expRowId){
   // Leg off the round trip first, vehicle second — _wiRemoveImport keeps that
   // order (_wiRtLeave) and keeps the vehicle of a member whose leg could not
   // leave (impact map 4/10 D-06; the rig proves the request order, D-23).
-  await _wiRemoveImport(expRowId);
+  if((await _wiRemoveImport(expRowId))===null) return false;   // T195: refused before any write
   // _wiRemoveImport empties the vehicle of the unmatched member; the board
   // does not take that on faith (αρχή 2) — both orders are read back.
   let exp=null,pc=null;
@@ -8267,7 +8303,7 @@ async function _wiStockReturnLoneRun(pid,expOid,expRowId){
     // after the leg is off — never the vehicle first (RT-1193, 30/9).
     if(hasVeh){
       if(await _wiExecutingLive(pid)) throw new Error('το κομμάτι ξεκίνησε στο μεταξύ — κρατά όχημα και γύρο');
-      const leave=await _wiRtLeave(pid);
+      const leave=await _wiRtLeave(pid,{exportPgs:[Number(exp.fields?.['Order No'])].filter(Boolean)});   // T195
       if(!leave.ok) throw new Error(leave.msg+' — κρατά όχημα');
     }
     const patch=hasVeh?{'Truck':[],'Trailer':[],'Driver':[],'Status':'Pending'}:{};
@@ -8276,6 +8312,7 @@ async function _wiStockReturnLoneRun(pid,expOid,expRowId){
     if(res?.error) throw new Error(res.error.message||res.error.type);
     const again=await atGetOne(TABLES.ORDERS,pid);
     if(veh(again?.fields||{})||String(again?.fields?.['Group ID']||'').trim()) throw new Error('η ανάγνωση πίσω δείχνει ακόμη όχημα ή ομάδα');
+    if(hasGid) await _wiClearSeqOf([pid]);   // no group = no place in a load (16/11)
   }catch(e){
     // D2: a DB refusal's own sentence is already on screen — only the context here.
     reportError('Το ταίριασμα αφαιρέθηκε αλλά το κομμάτι ΔΕΝ επέστρεψε πλήρως στο απόθεμα'+(_wiShown(e)?'':': '+String((e&&e.message)||e))+' — έλεγξε χειροκίνητα',e);
@@ -8289,11 +8326,6 @@ window.renderWeeklyIntl = renderWeeklyIntl;
 window.WINTL = WINTL;
 window._wiPrintWeek = _wiPrintWeek;
 window._wiToggleGroup = _wiToggleGroup;
-window._wiRota = _wiRota;
-window._wiRotaMv = _wiRotaMv;
-window._wiRotaSave = _wiRotaSave;
-window._wiRotaClose = _wiRotaClose;
-window._wiRotaSplit = _wiRotaSplit;
 window._wiOpenPopover = _wiOpenPopover;
 window._wiOpenImpPopover = _wiOpenImpPopover;
 window._wiClosePopover = _wiClosePopover;
@@ -8344,7 +8376,6 @@ window._wiDragStart = _wiDragStart;
 window._wiDropOnRow = _wiDropOnRow;
 window._wiDropOnPanel = _wiDropOnPanel;
 window._wiCtx = _wiCtx;
-window._wiMerge = _wiMerge;
 window._wiSplit = _wiSplit;
 window._wiPrintGroup = _wiPrintGroup;
 window._wiPrintImpGroup = _wiPrintImpGroup;
@@ -8389,9 +8420,6 @@ window._wiAnchorFor = _wiAnchorFor;
 window._wiPanelRota = _wiPanelRota;
 window._wiPanelRotaFilter = _wiPanelRotaFilter;
 window._wiPanelRotaGo = _wiPanelRotaGo;
-window._wiPanelGroupBuild = _wiPanelGroupBuild;
-window._wiPanelGroupSum = _wiPanelGroupSum;
-window._wiPanelGroupGo = _wiPanelGroupGo;
 window._wiPanelAssign = _wiPanelAssign;
 window._wiMenuPrint = _wiMenuPrint;
 // Item 16 (13/10): the row menu's «Αντιγραφή πινακίδων» (inline onclick).
@@ -8411,12 +8439,8 @@ function _wk3FeedTog(side){
 }
 window._wk3FeedTog = _wk3FeedTog;
 window._wiImpShift = _wiImpShift;
-window._wiImpGroup = _wiImpGroup;
 window._wiImpJoin = _wiImpJoin;
 window._wiImpDragEnd = _wiImpDragEnd;
-window._wiPanelLoadPick = _wiPanelLoadPick;
-window._wiPanelJoinLoad = _wiPanelJoinLoad;
-window._wiPanelJoinGo = _wiPanelJoinGo;
 window._wiRelayOpen = _wiRelayOpen;
 window._wiRelayCtx = _wiRelayCtx;
 window._wiRelayGrpToggle = _wiRelayGrpToggle; window._wiRelayGrpCtx = _wiRelayGrpCtx;
@@ -8425,10 +8449,9 @@ window._wiRelayReload = _wiRelayReload;
 window._wiSegCtx = _wiSegCtx;
 window._wi2SegToggle = _wi2SegToggle;   // «+N» tile (inline onclick)
 window._wiCancelGroupMember = _wiCancelGroupMember;
-window._wiSegDragStart = _wiSegDragStart;
-window._wiSegDragOver = _wiSegDragOver;
 window._wiSegDrop = _wiSegDrop;
-window._wiSegDragEnd = _wiSegDragEnd;
+window._wiGroupForm = _wiGroupForm;
+window._wiGroupOpen = _wiGroupOpen;
 // Stock lots Φ1 (inline handlers of the shelf, panels and menus)
 window._wiStockLoad = _wiStockLoad;
 window._wiShelfFit = _wiShelfFit;
@@ -8508,16 +8531,15 @@ window.WI_INTERNAL = Object.freeze({
   stockGapLink: _wiStockGapLink,
   // Assignment and dates
   openPopover: _wiOpenPopover, openImpPopover: _wiOpenImpPopover,
-  closePopover: _wiClosePopover, saveFromPopover: _wiSaveFromPopover, clear: _wiClear,
+  closePopover: _wiClosePopover, saveFromPopover: _wiSaveFromPopover, clear: _wiClear, asgDrop: _wiAsgDrop,
   dateWrite: _wiDateWrite, pickDate: _wk3PickDate,
   // Drag and drop
   dropOnRow: _wiDropOnRow, dropImport: _wiDropImport, impDragStart: _wiImpDragStart,
-  impDragEnd: _wiImpDragEnd, dragImpId: _wiDragImpId, segDragStart: _wiSegDragStart,
-  segDragOver: _wiSegDragOver, segDrop: _wiSegDrop, segDragEnd: _wiSegDragEnd,
+  impDragEnd: _wiImpDragEnd, dragImpId: _wiDragImpId, segDrop: _wiSegDrop,
   // Matching and groups
   saveImportMatch: _wiSaveImportMatch, unmatch: _wiUnmatch, unmatchRow: _wiUnmatchRow,
   newImport: _wiNewImport, impJoin: _wiImpJoin, cancelGroupMember: _wiCancelGroupMember,
-  toggleGroup: _wiToggleGroup, rota: _wiRota, rotUnlink: _wiRotUnlink,
+  toggleGroup: _wiToggleGroup, groupOpen: _wiGroupOpen, rotUnlink: _wiRotUnlink,
   // Order form
   edit: _wk3Edit,
   // Print and export

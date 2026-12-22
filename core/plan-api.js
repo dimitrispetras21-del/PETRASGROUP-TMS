@@ -48,13 +48,17 @@ const DESIGNED = Object.freeze([KIND.REFUSAL, KIND.STALE, KIND.REUSED, KIND.NEED
 // closed switch with it; the change CREATES a segment, so its execution carries a request_id (decision 44) — the dry
 // run never does. Held to PLAN_ROUTES and to the SQL by tests/wn5-plan-api-worker.test.mjs.
 // 099 (owner 2/11, «Αλλαγή στον δρόμο»): its preview is the dry run of the one act; its save carries a request_id.
+// 131 (ops T232): an act of the load board that takes back confirmed pallets lists them first; its act carries a request_id.
 const DRY_ROUTES = Object.freeze(['POST /plan/move', 'PATCH /plan/rt/:id', 'POST /plan/rt/:id/clear', 'POST /plan/delete',
-  'POST /plan/rt/:id/handover', 'PATCH /plan/segments/:id', 'POST /plan/segments/:id/remove', 'POST /plan/transfer']);
+  'POST /plan/rt/:id/handover', 'PATCH /plan/segments/:id', 'POST /plan/segments/:id/remove', 'POST /plan/transfer',
+  'POST /plan/loads/apply']);
 // The 072 / 072b / 077 / 099 / 102 RPCs whose key list holds request_id — held equal by the same test. 077 (F21): the
 // edit of an order takes one too, required when it adds or removes a point (a creation / a removal replays on a second
-// press). 099 / 102 (owner 2/11): the transfer, the creation of a draft and its realize («Δημιουργία»).
+// press). 099 / 102 (owner 2/11): the transfer, the creation of a draft and its realize («Δημιουργία»). 123 (owner 5/12):
+// an act of the load board's sheet (it may create a load: a lost answer sent again must not make a second one). 127
+// (owner 6/12): the local driver of a local load (it creates one local loading per point).
 const REQUEST_ROUTES = Object.freeze(['POST /plan/orders', 'POST /plan/pieces/split', 'POST /plan/local-loading', 'POST /plan/rt/:id/handover',
-  'PATCH /plan/orders/:id', 'POST /plan/transfer', 'POST /plan/drafts', 'POST /plan/drafts/:id/realize']);
+  'PATCH /plan/orders/:id', 'POST /plan/transfer', 'POST /plan/drafts', 'POST /plan/drafts/:id/realize', 'POST /plan/loads/apply', 'POST /plan/loads/local']);
 // 072 plan_h_replay accepts a uuid in either case; crypto.randomUUID() gives lower case v4.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -89,7 +93,7 @@ class PlanError extends Error {
     this.data = f.data;
     this.route = f.route;
     // The DB's ASCII detail of a refusal (Worker of 8/11, «messages without codes»): an RT code, a piece:draft pair. For
-    // a screen that names a record from it (wn5_compose.js) and for the log; NEVER shown as it is - the message
+    // a screen that names a record from it (e.g. a refusal that names a trip) and for the log; NEVER shown as it is - the message
     // already says the thing in words. null from an older Worker (it put the detail in brackets inside the message).
     this.detail = typeof f.detail === 'string' && f.detail ? f.detail : null;
     // logError (core/utils.js) marks an error with _kind 'offline' as informational, out of the error counts.

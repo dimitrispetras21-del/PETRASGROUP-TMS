@@ -62,13 +62,17 @@ function person(full) {
 
 // «ΦΑΓΕ, Βέροια → Μόναχο · Δευ 2/11». Every part is optional; with nothing
 // known it is '' and the caller says «η παραγγελία» — never the code.
+// o.ref (owner 5/12, E10 of the national load board): the end of the reference
+// the dispatcher writes on his sheet, put LAST in brackets: «… · Δευ 2/11 (-7101)».
+// Only after words: alone it would be the code as the subject.
 function order(o) {
   o = o || {};
-  const client = s(o.client), from = s(o.from), to = s(o.to);
+  const client = s(o.client), from = s(o.from), to = s(o.to), ref = s(o.ref).replace(/^-+/, '');
   const route = from && to ? `${from} → ${to}` : from ? `από ${from}` : to ? `για ${to}` : '';
   const head = client && route ? `${client}, ${route}` : client || route;
   const d = o.day ? day(o.day) : '';
-  return head && d ? `${head} · ${d}` : head || (d ? `φόρτωση ${d}` : '');
+  const text = head && d ? `${head} · ${d}` : head || (d ? `φόρτωση ${d}` : '');
+  return text && ref ? `${text} (-${ref})` : text;
 }
 // «ΚΖΗ-1234 · Σαρίδης Γ. · Δευ 2/11», a span «… · 2/11–7/11» when dayEnd is
 // another day, a partner by its name. '' when no vehicle and no day is known.

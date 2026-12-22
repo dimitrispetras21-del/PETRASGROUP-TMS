@@ -340,7 +340,7 @@ async function auditMany(env, entries) {
   if (!entries || !entries.length) return;
   try {
     const now = (/* @__PURE__ */ new Date()).toISOString();
-    await dbInsertMany(env, "audit_log", entries.map((entry) => ({
+    await dbInsertMany(env, "audit_log", entries.map(auditSlim).map((entry) => ({
       actor: entry.actor,
       role: entry.role,
       action: entry.action,
@@ -580,7 +580,9 @@ var PERMISSIONS = {
     // order_documents. Marking, unmarking and closing a lot belong to the
     // roles that work the lot (Ε3 names dispatcher, accountant, owner) — an
     // explicit row, so a later change to this role's "*" cannot widen it.
-    stock_lots: ["GET"]
+    stock_lots: ["GET"],
+    // DRIVER AVAILABILITY (120, spec 5/12): GET/POST/PATCH, no DELETE: a value is replaced, and «Επαναφορά» is a soft delete by PATCH "Deleted At".
+    driver_availability: ["GET", "POST", "PATCH"]
   },
   accountant: {
     "*": ["GET"],
@@ -613,7 +615,8 @@ var PERMISSIONS = {
     // Same reason, same width (Alexia go-live audit 7/9/2026): the invoicing
     // screen PATCHes NAT_ORDERS for national invoices too. Without this row
     // the role falls back to "*": GET and every national invoice is a 403.
-    national_orders: ["GET", "PATCH"],
+    // DELETE: the accountant deletes an order too (owner, email 4/12/2026; ops T162), as owner and dispatcher.
+    national_orders: ["GET", "PATCH", "DELETE"],
     // Daily Ops stamps (Cursor audit 11/9): the accountant DOES declare
     // deliveries (11/9 08:59–09:00: orders 282/308/302 → Delivered, written),
     // but the stop stamp behind the same click (_opsMarkStop → PATCH
@@ -691,8 +694,14 @@ var PERMISSIONS = {
     partners: ["GET", "POST", "PATCH", "DELETE"],
     locations: ["GET", "POST", "PATCH", "DELETE"],
     scan_examples: ["GET", "POST"],
-    // drivers:'view' -> read-only: drivers, trucks, trailers, workshops.
-    drivers: ["GET"],
+    // trucks / trailers / workshops: read-only (front end: their pages are
+    // gated by maintenance:'view', core/entity.js — not by drivers:'view').
+    // drivers: CREATE only (owner 25/11, usability test): a new driver blocked
+    // the assignment, or the truck was saved «χωρίς οδηγό». POST alone: no
+    // PATCH (edit / deactivate) and no DELETE, those stay with owner /
+    // management / accountant. This key is the `drivers` table only (trap 3:
+    // roleMap[table]) — trucks / trailers / workshops keep their own GET rows.
+    drivers: ["GET", "POST"],
     trucks: ["GET"],
     trailers: ["GET"],
     workshops: ["GET"],
@@ -721,7 +730,10 @@ var PERMISSIONS = {
     // carries no money label (see tblStockLots) — the per-RT allocation is
     // owner-only under /costs/stock-lots, so R-04 holds. The DB refuses an
     // unmark with pieces or after invoicing (stock_guard_lots).
-    stock_lots: ["GET", "POST", "PATCH", "DELETE"]
+    stock_lots: ["GET", "POST", "PATCH", "DELETE"],
+    // DRIVER AVAILABILITY (120, spec 5/12): the driver queue is the dispatcher's tool. No wildcard here, so without
+    // this row it would be a silent 403. No DELETE.
+    driver_availability: ["GET", "POST", "PATCH"]
   },
   warehouse: {
     orders: ["GET"],
@@ -760,7 +772,37 @@ function can(role, table, method) {
 __name(can, "can");
 
 // src/middleware/audit.js
+// The audit_log standard (ops T126, 3/12/2026): an UPDATE row keeps only the keys that changed, both sides, instead
+// of the whole row twice (an orders update stored 123 keys twice while 2 changed on average; updates were ~70% of the
+// table). Only when before and after are plain objects with the SAME keys (a row read before and the row PostgREST
+// returned): any other shape (before not read, a subset, a patch body) is stored whole, as before. Kept even when
+// unchanged, because readers need them: the record's handle (audit_trail.js _AUDIT_LABEL_KEYS, id, legacy_id), the
+// truck/partner pair of an order (check P-03 reads both from before), taken/given of a pallet movement
+// (pallet_ledger.js compares the newest pair with the panel). create/delete and every other action: whole, as before.
+const AUDIT_KEEP_KEYS = /* @__PURE__ */ new Set(["id", "legacy_id", "code", "reference", "name", "stop_label", "plate", "license_plate"]);
+const AUDIT_KEEP_BY_TABLE = { orders: ["truck_id", "partner_id"], national_orders: ["truck_id", "partner_id"], pl_movements: ["taken", "given"] };
+function auditPlain(o) {
+  return !!o && typeof o === "object" && !Array.isArray(o);
+}
+function auditSlim(entry) {
+  const b = entry.before, a = entry.after;
+  if (entry.action !== "update" || !auditPlain(b) || !auditPlain(a)) return entry;
+  const kb = Object.keys(b), ka = Object.keys(a);
+  if (kb.length !== ka.length || kb.some((k) => !Object.prototype.hasOwnProperty.call(a, k))) return entry;
+  const keep = AUDIT_KEEP_BY_TABLE[entry.table] || [];
+  const before = {}, after = {};
+  for (const k of kb) {
+    if (AUDIT_KEEP_KEYS.has(k) || keep.includes(k) || JSON.stringify(b[k]) !== JSON.stringify(a[k])) {
+      before[k] = b[k] === undefined ? null : b[k];
+      after[k] = a[k] === undefined ? null : a[k];
+    }
+  }
+  return { ...entry, before, after };
+}
+__name(auditPlain, "auditPlain");
+__name(auditSlim, "auditSlim");
 async function audit(env, entry) {
+  entry = auditSlim(entry);
   try {
     await dbInsert(env, "audit_log", {
       actor: entry.actor,
@@ -1810,6 +1852,16 @@ var TABLES = {
       // before it the column is NOT NULL and the bridge overwrites the choice
       // (a write meeting a base without 111 is answered 422 111_missing).
       "Via Hub": "via_hub",
+      // 113 (owner 15/11/2026, the groupage entered from the order form: the order is kept «ανά σημείο», per point,
+      // not per order): the point's position inside its LOAD (all orders sharing one Group ID base), counted apart
+      // among the load's loading points and among its delivery points. NULL = today's rule (the Group ID order list,
+      // then Stop Number, then the date), so every old stop and every old screen keeps working unchanged.
+      // Deploy this Worker ONLY AFTER 113 ran. Before it nothing that exists today breaks (a read without fields[]
+      // selects *; no screen names the label yet), but a write naming «Load Seq» meets no column -> 422 113_missing,
+      // and a read asking for it by fields[] fails the whole read - so the front end that writes it ships last.
+      // Kept above the 111 hours: worker-guard-ifs.test.mjs rebuilds the 32e0ca75 shape from the text that closes
+      // this map.
+      "Load Seq": "load_seq",
       // 111 (owner 8/11: «μη υποχρεωτικό»): an optional window per stop, text
       // HH:MM (CHECK order_stops_time_*_fmt, as local_moves 060); empty = all
       // day, from > to = a night window. Without 111 the columns do not exist:
@@ -2162,6 +2214,34 @@ var TABLES = {
       "Last Piece Delivered": "last_piece_delivered", "Closed At": "closed_at",
       Complete: "complete", "Completed On": "completed_on", Invoiced: "invoiced"
     }
+  },
+  // DRIVER AVAILABILITY (120, owner 4/12/2026, the driver queue of the Weekly International): the dispatcher's manual
+  // value for a driver in a TMS week, a day OR a short text, never both (the DB CHECK refuses both / neither / >60).
+  // "Week Start" = the week's Saturday (DB CHECK), one live row per driver and week (unique index → a second POST
+  // fails, never a silent duplicate). "Updated At" is computed: the DB trigger stamps it, the browser's clock cannot.
+  // Roles: explicit rows below (owner via "*"); accountant reads via "*": GET; warehouse none (no wildcard → 403).
+  tblDriverAvail: {
+    name: "DRIVER AVAILABILITY",
+    pg: "driver_availability",
+    fields: {
+      "Week Start": "week_start",
+      "Available On": "available_on",
+      "Status Text": "status_text",
+      "Updated By": "updated_by",
+      // «Επαναφορά στον υπολογισμό» is a SOFT delete through PATCH (coordinator 5/12): DELETE stays narrow by owner
+      // decision (23/8), so no role gets it here. Every facade read filters deleted_at IS NULL, so a stamped row leaves
+      // GET at once; the partial unique index (WHERE deleted_at IS NULL) lets a new value for the same driver and week
+      // be saved after it; the row keeps its old value, so the one-value CHECK still holds. First facade label on
+      // deleted_at: a PATCH can also write null and bring a row back - that is a value the dispatcher already owns.
+      "Deleted At": "deleted_at"
+    },
+    links: { Driver: { column: "driver_id", table: "drivers" } },
+    computed: { "Updated At": "updated_at" },
+    // Who changed it and when it was reset come from the Worker, never the browser (Dimitris's question 5/12/2026,
+    // ops T245): «Updated By» = the token's name on every POST and PATCH, whatever the request sent; «Deleted At» =
+    // the server's time when the request sets it, and null passes through so «bring back» still works. The real
+    // actor was already in audit_log (caller.sub); this makes the panel's «άλλαξε από» line agree with it.
+    serverStamps: { actor: "updated_by", now: ["deleted_at"] }
   }
 };
 function tableConfig(tableId) {
@@ -2755,6 +2835,29 @@ function refuseReadOnly(cfg, fieldsList, origin, env) {
     : `Τα πεδία ${named} τα υπολογίζει η βάση και δεν γράφονται`, 400, origin, env);
 }
 __name(refuseReadOnly, "refuseReadOnly");
+// A table's `serverStamps` (opt-in, today only tblDriverAvail): columns the Worker writes itself on every facade
+// POST and PATCH, applied after the «No writable fields» check so a stamp alone never makes an empty request a write.
+//   actor: column set to the caller's name from the token (sub when the token has no name), the browser's value ignored
+//   now:   columns that get the server's time when the request gives them a date; null is kept (a restore), and
+//          anything else ("" included) is refused, never read as «set» (principle 1)
+// Returns an error message for a 400, or null.
+function applyServerStamps(cfg, row, caller) {
+  const s = cfg.serverStamps;
+  if (!s || !row) return null;
+  for (const col of s.now || []) {
+    const v = row[col];
+    if (v !== void 0 && v !== null && !(typeof v === "string" && !Number.isNaN(Date.parse(v)))) {
+      return `Invalid value for ${col}: a date or null`;
+    }
+  }
+  if (s.actor) row[s.actor] = caller.name || caller.sub;
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  for (const col of s.now || []) {
+    if (row[col] !== void 0 && row[col] !== null) row[col] = now;
+  }
+  return null;
+}
+__name(applyServerStamps, "applyServerStamps");
 async function buildWriteRow(cfg, fields, origin, env) {
   const readOnlyErr = refuseReadOnly(cfg, [fields], origin, env);
   if (readOnlyErr) return { error: readOnlyErr, dropped: [] };
@@ -2891,6 +2994,8 @@ async function handleFacadeCreate(request, tableId, origin, env, ctx) {
   if (Object.keys(row).length === 0) {
     return jsonError("No writable fields in request", 400, origin, env);
   }
+  const stampErr = applyServerStamps(cfg, row, caller);
+  if (stampErr) return jsonError(stampErr, 400, origin, env);
   row.legacy_id = mintLegacyId();
   let created;
   try {
@@ -3041,6 +3146,8 @@ async function facadeBatchCreate(entries, cfg, caller, origin, env, ctx) {
     if (Object.keys(row).length === 0) {
       return jsonError("No writable fields in request", 400, origin, env);
     }
+    const stampErr = applyServerStamps(cfg, row, caller);
+    if (stampErr) return jsonError(stampErr, 400, origin, env);
     row.legacy_id = mintLegacyId();
   }
   // ONE insert = one transaction: every row lands or none does. The old
@@ -3157,6 +3264,8 @@ async function handleFacadeBatchUpdate(request, tableId, origin, env, ctx) {
     if (Object.keys(patch).length === 0) {
       return jsonError("No writable fields in request", 400, origin, env);
     }
+    const stampErr = applyServerStamps(cfg, patch, caller);
+    if (stampErr) return jsonError(stampErr, 400, origin, env);
   }
   // Το «πριν» για όλες τις γραμμές σε ΜΙΑ ανάγνωση — τεκμηρίωση, όχι προϋπόθεση.
   let beforeBy = /* @__PURE__ */ new Map();
@@ -3571,6 +3680,8 @@ const PLAN_RULE_TEXT = {
   transfer_at_hub: "Στη Βέροια τα φορτία σπάνε και ανατίθενται από τον Πίνακα Βέροιας, όχι με «Αλλαγή στον δρόμο»",
   transfer_not_on_board: "Το φορτίο δεν είναι πάνω στο φορτηγό τις ώρες που δόθηκαν για «Αλλαγή στον δρόμο» — διάλεξε ώρα μέσα στη διαδρομή του",
   transfer_next_leg: "Το φορτίο έχει ήδη επόμενο φορτηγό από εκεί που ξεφορτώνει — άλλαξε πρώτα εκείνη την ανάθεση και μετά κάνε «Αλλαγή στον δρόμο»",
+  // 132: what was counted at the delivery would be lost if the load changed truck before it
+  transfer_delivered: "Οι παλέτες του φορτίου έχουν ήδη μετρηθεί στην παράδοση, άρα παραδόθηκε — «Αλλαγή στον δρόμο» γίνεται μόνο πριν μετρηθεί η παράδοση",
   // 102 — shared draft loads («Σύνθεση φορτίων», owner 2/11, design PR #236). draft_stale's detail = the draft and its
   // version now; piece_in_draft's = the piece and the draft that holds it, «:same» (this draft) or «:race» (another
   // person at the same moment): the screen words the draft from the detail («είναι ήδη στο Φορτίο 3»)
@@ -3581,7 +3692,26 @@ const PLAN_RULE_TEXT = {
   draft_pieces: "Τα φορτία του αιτήματος δεν είναι ακριβώς αυτά του πρόχειρου — ανανέωσε τη σελίδα",
   draft_not_ready: "Ένα φορτίο του πρόχειρου σβήστηκε, έσπασε, ανατέθηκε ή μετακινήθηκε — βγάλ' το πρώτα από το πρόχειρο",
   draft_piece_missing: "Το φορτίο δεν είναι πια σε αυτό το πρόχειρο — ανανέωσε τη σελίδα",
-  piece_in_draft: "Το φορτίο είναι ήδη σε πρόχειρο — ανανέωσε τη σελίδα"
+  piece_in_draft: "Το φορτίο είναι ήδη σε πρόχειρο — ανανέωσε τη σελίδα",
+  // 121 — the national load board (owner 5/12). board_changed's detail = the point and when it was sent («out» = taken
+  // back): the screen names who changed it from its own re-read, never from a code
+  // 123: the same code refuses a load another person changed, so the words name no order (the detail = its key)
+  board_changed: "Κάτι άλλαξε στον πίνακα από άλλον — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε",
+  board_in_use: "Η παραγγελία έχει ήδη φορτία ή σημάδια στον πίνακα — βγάλ' τα πρώτα και μετά πάρ' την πίσω",
+  board_no_points: "Η παραγγελία δεν έχει σημεία για τα εθνικά — δεν μπαίνει στον πίνακα",
+  // 123 — the board's loads (owner 5/12). board_short: a load or «δεν υπάρχουν» asks for more pallets of a point than
+  // wait (the detail = point:missing); board_line: a line of the other side, of a point no longer live, or of an order
+  // not sent to the board
+  board_short: "Δεν περιμένουν τόσες παλέτες για αυτό το σημείο — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε",
+  board_line: "Μια γραμμή δεν ανήκει σε αυτή την κατεύθυνση ή η παραγγελία της δεν είναι πια στον πίνακα — τίποτα δεν γράφτηκε",
+  // 124 — the undo of a join (owner 5/12, E2). The detail = trip:side, «:ran» when a point of it already ran or has a
+  // local loading, «:paid» when the trip's payroll line has an amount, «:across» when a piece crosses to the other
+  // side: one sentence, the screen re-reads either way
+  board_unjoin: "Το φορτίο δεν βγαίνει πια χωριστά: δεν είναι μαζί με άλλο φορτίο του φορτηγού, ή κάτι του έχει ήδη γίνει (εκτελέστηκε ή έχει ποσό στη μισθοδοσία) — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε",
+  // 127 — «Τοπικό» (owner 6/12): the local driver of a local board load. The detail = trip:side
+  board_local_gone: "Το φορτίο δεν υπάρχει πια στον πίνακα — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε",
+  board_not_local: "Το φορτίο δεν είναι πια «Τοπικό» — ξαναδιαβάστηκε· τίποτα δεν γράφτηκε",
+  board_local_empty: "Το φορτίο δεν έχει σημεία φόρτωσης για τοπικό οδηγό — τίποτα δεν γράφτηκε"
 };
 const PLAN_CHECK_TEXT = {
   // 071 CHECKs on ct_round_trips (+ partner_needs_partner, live before 071:
@@ -3623,6 +3753,8 @@ const PLAN_CHECK_TEXT = {
   plan_notices_read_pair: "Το «διαβάστηκε» γράφει ώρα και χρήστη μαζί",
   // order_stops / local_moves (071 additions on live tables)
   order_stops_via_hub_intl: "Το «μέσω Βέροιας» υπάρχει μόνο σε στάση διεθνούς παραγγελίας",
+  // 113: a point's position in its groupage
+  order_stops_load_seq_pos: "Η σειρά σημείου στο groupage ξεκινά από 1 και μπαίνει μόνο σε σημείο διεθνούς παραγγελίας",
   // 111: the optional window of a stop
   order_stops_time_from_fmt: "Ώρα σε μορφή ΩΩ:ΛΛ (π.χ. 07:00)",
   order_stops_time_to_fmt: "Ώρα σε μορφή ΩΩ:ΛΛ (π.χ. 07:00)",
@@ -3722,6 +3854,14 @@ function stockRuleError(e) {
   // Tied to order_stops by name: LOCAL MOVES has time_from / time_to too, and its errors are not 111's.
   if (/order_stops/.test(message) && ((/^(PGRST204|42703)$/.test(code) && /time_from|time_to/.test(message)) || (code === "23502" && /"via_hub"/.test(message)))) {
     return { type: "SCHEMA_BEHIND", code: "111_missing", message: "Η βάση δεν έχει ακόμη το migration 111 (ώρες και «μέσω Βέροιας» ανά στάση) — ο Worker μπήκε πριν από το SQL· τίποτα δεν γράφτηκε, ενημέρωσε τον Δημήτρη (111_missing)" };
+  }
+  // 113 not run yet (or rolled back, or PostgREST's schema cache not yet reloaded after it) under this Worker:
+  // order_stops.load_seq is unknown (PGRST204 / 42703). Said by name, never a bare 500 (principle 1). The row that
+  // named it was not written (one insert = one statement: a batch create of stops lands none of them; one PATCH = one
+  // statement); in a batch PATCH the rows before it may have been (handleFacadeBatchUpdate sends one request per row),
+  // and the rows after it are never sent: the text says the stops were not saved, «perhaps only the ones before it».
+  if (/order_stops/.test(message) && /^(PGRST204|42703)$/.test(code) && /load_seq/.test(message)) {
+    return { type: "SCHEMA_BEHIND", code: "113_missing", message: "Η βάση δεν βλέπει ακόμη τη σειρά σημείων στο groupage (migration 113 χωρίς εκτέλεση, ή χωρίς ανανέωση σχήματος μετά από αυτό)· η αποθήκευση των στάσεων σταμάτησε εδώ (η παραγγελία μπορεί να έχει ήδη αποθηκευτεί, και σε πολλές στάσεις μαζί οι πρώτες ίσως γράφτηκαν)· ενημέρωσε τον Δημήτρη πριν το ξαναπατήσεις (113_missing)" };
   }
   if (code === "23514") {
     // 'stock:' (057) only under 23514, as 057's stock_raise sends it — a
@@ -4026,6 +4166,8 @@ async function handleFacadeUpdate(request, tableId, recId, origin, env, ctx) {
   if (Object.keys(patch).length === 0) {
     return jsonError("No writable fields in request", 400, origin, env);
   }
+  const stampErr = applyServerStamps(cfg, patch, caller);
+  if (stampErr) return jsonError(stampErr, 400, origin, env);
   // Διαβάζεται ΠΡΙΝ το dbUpdate — μετά δεν υπάρχει τρόπος να ανακτηθεί.
   const before = await readRowBefore(env, cfg.pg, recId);
   const owned = planOwnedRefusal(cfg, before, origin, env);
@@ -4160,6 +4302,8 @@ __name(handleFacadeUpdate, "handleFacadeUpdate");
 // board removes the two legs and hands the assignment back to the parent.
 // Deleting a customer order stays owner-only («το DELETE μένει στενό», 23/8).
 // The row is read first, so the scope can never widen to any other order.
+// NOTE (T162, 4/12/2026): no ORDERS delete reaches this any more. The router sends every ORDERS DELETE to
+// handleOrderCascadeDelete, where ORDER_DELETE_ROLES (owner, dispatcher) decides; this scope is kept for history.
 const SCOPED_DELETE = { orders: { dispatcher: (row) => row.parent_order_id != null } };
 async function authorizeScopedDelete(request, tableId, recId, origin, env) {
   const caller = await getCaller(request, env);
@@ -4191,10 +4335,11 @@ async function handleFacadeDelete(request, tableId, recId, origin, env) {
     if (rowClosed) return rowClosed;
   }
   let deleted;
+  // A table with serverStamps also records who deleted it (T245: the owner reaches tblDriverAvail DELETE through «*»)
+  const softDelete = { deleted_at: (/* @__PURE__ */ new Date()).toISOString() };
+  applyServerStamps(cfg, softDelete, caller);
   try {
-    deleted = await dbUpdate(env, cfg.pg, "legacy_id", recId, {
-      deleted_at: (/* @__PURE__ */ new Date()).toISOString()
-    });
+    deleted = await dbUpdate(env, cfg.pg, "legacy_id", recId, softDelete);
   } catch (e) {
     console.error(`DELETE facade ${cfg.name}`, e.message);
     // e.g. unmarking a lot that already has pieces (stock_guard_lots).
@@ -4219,13 +4364,18 @@ async function handleFacadeDelete(request, tableId, recId, origin, env) {
   return jsonOk({ id: recId, deleted: true }, origin, env);
 }
 __name(handleFacadeDelete, "handleFacadeDelete");
+// T162 (ValueDriven 4/12/2026): the roles that delete an order. Deploy marker: worker-guard --odr 1.
+var ORDER_DELETE_ROLES = ["owner", "dispatcher", "accountant"];
 async function handleOrderCascadeDelete(request, tableId, recId, origin, env) {
   const caller = await getCaller(request, env);
   if (!caller) return jsonError("Unauthorized", 401, origin, env);
   const cfg = tableConfig(tableId);
   if (!cfg) return jsonError("Table not available on this backend", 404, origin, env);
-  if (!can(caller.role, cfg.pg, "PATCH")) {
-    return jsonError("Forbidden", 403, origin, env);
+  // Owner, dispatcher and accountant delete an order (owner, email 4/12/2026: «Και Accountant»; ops T162), on the
+  // international and the national side alike. PATCH no longer implies delete: management keeps its broad PATCH (23/8
+  // lock) and deletes nothing. The front hides «Διαγραφή» for the other roles (_INTL_DELETE_ROLES, _NATL_DELETE_ROLES).
+  if (!ORDER_DELETE_ROLES.includes(caller.role)) {
+    return jsonError("Παραγγελία σβήνουν μόνο owner, dispatcher και accountant", 403, origin, env);
   }
   // E19 (spec §5, plan W6): deleting an international VS empties what its bridges hold in v5 (pieces on cycles,
   // a cycle with payroll). The DB lists it first (074a order_delete_preview, the list shape of 072's
@@ -5161,14 +5311,37 @@ async function handleCosts(request, url, origin, env) {
     if (resource === "ledger" && method === "GET" && recId && recId !== "import") {
       const year = url.searchParams.get("year");
       if (year && !/^\d{4}$/.test(year)) return jsonError("year must be YYYY", 400, origin, env);
-      const params = new URLSearchParams({ select: "*", driver_id: `eq.${recId}`, order: "entry_date.desc,id.desc", limit: "2000" });
-      if (year) { params.append("entry_date", `gte.${year}-01-01`); params.append("entry_date", `lte.${year}-12-31`); }
-      const [entries, rts] = await Promise.all([
-        dbSelectRaw(env, "dl_v_entries", params),
+      // T6 (ValueDriven 4/12/2026): PostgREST answers at most 1,000 rows a request (db-max-rows), so the old «limit
+      // 2000» gave a driver with more lines only the newest 1,000 and the card dropped the oldest in silence (driver 34:
+      // 1,134 on 4/12). Pages of 1,000 by offset (the order ends in id, so it is total) up to the exact count, taken from
+      // dl_entries (one row per view row; an index read, never count=exact on the view). Fewer rows than the count
+      // (a line added or deleted between pages) is an error, never a short card (principle 1).
+      const LEDGER_PAGE = 1e3, LEDGER_MAX_PAGES = 20;
+      const scope = (p) => {
+        p.append("driver_id", `eq.${recId}`);
+        if (year) { p.append("entry_date", `gte.${year}-01-01`); p.append("entry_date", `lte.${year}-12-31`); }
+        return p;
+      };
+      const pageAt = (offset) => {
+        const p = scope(new URLSearchParams({ select: "*", order: "entry_date.desc,id.desc", limit: String(LEDGER_PAGE) }));
+        if (offset) p.set("offset", String(offset));
+        return p;
+      };
+      const [counted, first, rts] = await Promise.all([
+        dbSelectRaw(env, "dl_entries", scope(new URLSearchParams({ select: "id", limit: "1" })), { Prefer: "count=exact" }),
+        dbSelectRaw(env, "dl_v_entries", pageAt(0)),
         // RTs of this driver still without a live ledger line — the form's «Σύνδεση με RT» list
         dbSelectRaw(env, "dl_v_rt_gap", new URLSearchParams({ select: "rt_id,code,date_start", driver_id: `eq.${recId}`, order: "date_start.desc" }))
       ]);
-      return jsonOk({ records: entries.rows, rts: rts.rows }, origin, env);
+      const total = dbExactCount(counted.contentRange, "dl_entries");
+      const records = first.rows.slice();
+      for (let pages = 1; records.length < total && pages < LEDGER_MAX_PAGES; pages++) {
+        const { rows } = await dbSelectRaw(env, "dl_v_entries", pageAt(records.length));
+        if (!rows.length) break;
+        records.push(...rows);
+      }
+      if (records.length !== total) throw new Error(`ledger driver ${recId}: read ${records.length} of ${total} lines`);
+      return jsonOk({ records, rts: rts.rows }, origin, env);
     }
     // ---- POST /costs/ledger : new trip / payment ----
     if (resource === "ledger" && method === "POST" && !recId) {
@@ -5305,6 +5478,8 @@ async function handleCosts(request, url, origin, env) {
       // It was one read of «limit 300» with nothing said (8/11: 248 RTs, 18 in 7 days, so it would have cut around
       // 22-29/11, from the list AND the totals). Owner 8/11: no cap, every RT reachable («θέλω να έχω πρόσβαση σε όλα»).
       // So the view is read in keyset pages (id.desc, id < last) until the exact count is reached; the count comes from
+      // [since 11/12/2026, T259: the list reads the stored copy, count and pages alike; what follows describes the live
+      // fallback, and the paging rules hold for both]
       // ct_round_trips with the view's own WHERE (status <> cancelled) and the same filters - an index read, never
       // count=exact on the view (it ran past the statement timeout on 28/10).
       // PNL_PAGE = PostgREST's db-max-rows (1000), so one read until 1000 RTs - as before. Each later page recomputes
@@ -5335,21 +5510,51 @@ async function handleCosts(request, url, origin, env) {
       // The count first, then the pages - never both at once (code review xhigh 9/11): with the page read before the
       // count, an RT created between them is in the count and under maxId but not in the rows, a false «truncated».
       // Count first, that RT's id is above maxId and waits for the next load.
-      const counted = await dbSelectRaw(env, "ct_round_trips", countParams, { Prefer: "count=exact" });
-      const first = await dbSelectRaw(env, "ct_v_rt_pnl", page(null));
-      const total = dbExactCount(counted.contentRange, "ct_round_trips");
-      const maxId = total > 0 ? Number(counted.rows[0] && counted.rows[0].id) : -Infinity;
-      if (Number.isNaN(maxId)) throw new Error(`ct_round_trips: count ${total} without its highest id`);
-      const rows = first.rows.filter((r) => r.id <= maxId);
-      let got = first.rows.length, last = got ? first.rows[got - 1].id : null, pages = 1;
-      while (got > 0 && !(got < PNL_PAGE && rows.length >= total) && pages < PNL_MAX_PAGES) {
-        const { rows: next } = await dbSelectRaw(env, "ct_v_rt_pnl", page(last));
-        rows.push(...next.filter((r) => r.id <= maxId));
-        got = next.length; last = got ? next[got - 1].id : last; pages++;
+      const readAll = async (countTable, pageTable) => {
+        const counted = await dbSelectRaw(env, countTable, countParams, { Prefer: "count=exact" });
+        const first = await dbSelectRaw(env, pageTable, page(null));
+        const total = dbExactCount(counted.contentRange, countTable);
+        const maxId = total > 0 ? Number(counted.rows[0] && counted.rows[0].id) : -Infinity;
+        if (Number.isNaN(maxId)) throw new Error(`${countTable}: count ${total} without its highest id`);
+        const rows = first.rows.filter((r) => r.id <= maxId);
+        let got = first.rows.length, last = got ? first.rows[got - 1].id : null, pages = 1;
+        while (got > 0 && !(got < PNL_PAGE && rows.length >= total) && pages < PNL_MAX_PAGES) {
+          const { rows: next } = await dbSelectRaw(env, pageTable, page(last));
+          rows.push(...next.filter((r) => r.id <= maxId));
+          got = next.length; last = got ? next[got - 1].id : last; pages++;
+        }
+        return { rows, total, pages };
+      };
+      // The list reads ct_rt_pnl_stored, a copy of ct_v_rt_pnl refreshed every 5 minutes by pg_cron (ValueDriven
+      // 11/12/2026, ops T259): production spends 0.9 to 6.5 s only planning the view, the reads stop at 8 s. Count and
+      // pages come from the same copy, so they agree; the trips the view drops are ct_rt_pnl_stored_meta.missing,
+      // counted at each refresh. The paper (pnl-paper) still reads the live view.
+      // FALLBACK: a copy that is missing, unreadable, older than 15 minutes or no longer has the view's columns
+      // (meta.columns_match, checked at each refresh) is not used: the list reads the live view as before 11/12, and
+      // says so (source "live"). The worst case is the old behaviour, never a broken page or a silently old list.
+      const PNL_STORED_MAX_AGE_MS = 15 * 60e3;
+      let stored = null, why = "";
+      try {
+        const [meta] = (await dbSelectRaw(env, "ct_rt_pnl_stored_meta",
+          new URLSearchParams([["select", "refreshed_at,missing,columns_match"]]))).rows;
+        const age = meta ? Date.now() - Date.parse(meta.refreshed_at) : NaN;
+        if (!meta) why = "no meta row";
+        else if (!(age <= PNL_STORED_MAX_AGE_MS)) why = `copy ${Math.round(age / 60e3)} min old`;
+        else if (meta.columns_match !== true) why = "copy columns differ from the view";
+        else stored = { meta, ...(await readAll("ct_rt_pnl_stored", "ct_rt_pnl_stored")) };
+      } catch (e) {
+        why = String(e && e.message || e).slice(0, 200);
       }
-      const truncated = rows.length < total;
-      if (truncated) console.error(`[costs/pnl] read ${rows.length} of ${total} RTs in ${pages} page(s)`);
-      return jsonOk({ records: rows, truncated, total }, origin, env);
+      if (!stored) console.error(`[costs/pnl] stored copy not used (${why}): reading the live view`);
+      const { rows, total, pages } = stored || await readAll("ct_round_trips", "ct_v_rt_pnl");
+      // missing is counted over every live trip: added to the total only when the page asked for all of them (it
+      // sends no filter today); with a filter it cannot be placed, so it still marks the list truncated
+      const dropped = stored ? Math.max(Number(stored.meta.missing) || 0, 0) : 0;
+      const said = total + (filters.length === 0 ? dropped : 0);
+      const truncated = rows.length < said || dropped > 0;
+      if (truncated) console.error(`[costs/pnl] read ${rows.length} of ${said} RTs in ${pages} page(s), ${dropped} dropped by the view`);
+      return jsonOk({ records: rows, truncated, total: said, source: stored ? "stored" : "live",
+        stored_at: stored ? stored.meta.refreshed_at : null }, origin, env);
     }
     // ---- GET /costs/pnl-paper?rt=<id> | ?from=<date>&to=<date>  (P&L PAPERS — OWNER ONLY) ----
     // The two approved P&L prints (owner 3/11/2026, Figma 2542:7735 one trip, 2537:7735 a week;
@@ -5402,7 +5607,7 @@ async function handleCosts(request, url, origin, env) {
         const [complete, costCat, costs, rts, partnerCost, legs, revenueLegs, v5Lines] = lists(await Promise.all([
           dbSelectRaw(env, "ct_v_rt_complete", P({ select: "*", rt_id: ids })),
           dbSelectRaw(env, "ct_v_rt_cost_cat", P({ select: "*", rt_id: ids, order: "rt_id.asc,category.asc,toll_country.asc.nullslast" })),
-          dbSelectRaw(env, "ct_v_rt_costs", P({ select: "rt_id,lines_net,vat,wear,dl_trip_value,dl_expenses,partner_planned,partner_invoiced", rt_id: ids })),
+          dbSelectRaw(env, "ct_v_rt_costs", P({ select: "rt_id,lines_net,vat,wear,dl_trip_value,dl_expenses,dl_cash_overlap,partner_planned,partner_invoiced", rt_id: ids })),
           dbSelectRaw(env, "ct_round_trips", P({ select: "id,model", id: ids })),
           dbSelectRaw(env, "ct_v_rt_partner_cost", P({ select: "rt_id,cost", rt_id: ids })),
           dbSelectRaw(env, "ct_rt_legs", P({ select: "id,rt_id,seq,direction,order_id,nat_load_id", rt_id: ids, order: "rt_id.asc,seq.asc.nullslast,id.asc" })),
@@ -6103,6 +6308,16 @@ async function handleCosts(request, url, origin, env) {
     if (schemaBehindF3(e)) {
       return jsonError("Η βάση δεν έχει ακόμη την 072b / 073 (τμήματα οχήματος, κόστος συνεργατών) — ο Worker μπήκε πριν από το SQL· σειρά: 072b → 073 → Worker· ενημέρωσε τον Δημήτρη (f3_missing)", 503, origin, env);
     }
+    // A READ the database could not answer for now: slow, not broken, so 503 with words the page can show, the same
+    // rule as /plan/* (planError «slow»): statement_timeout 57014 (8 s), no free connection PGRST003, schema cache not
+    // ready PGRST002. Production 2/12: ct_v_rt_pnl hit 57014 while the database swapped (ops T233), and the page said
+    // only «Costs request failed». dbSelect/dbSelectRaw keep the PostgREST body in the message. A write keeps the
+    // 500 below: one statement failing says nothing about the others.
+    const slowCode = method === "GET" ? (`${String((e && e.message) || "")} ${JSON.stringify((e && e.pg) || {})}`.match(/"(57014|PGRST003|PGRST002)"/) || [])[1] : null;
+    if (slowCode) {
+      const what = slowCode === "57014" ? "Η βάση άργησε να απαντήσει" : slowCode === "PGRST003" ? "Η βάση δεν είχε ελεύθερη σύνδεση" : "Η βάση δεν ήταν έτοιμη";
+      return jsonError(`${what}, τα νούμερα δεν φορτώθηκαν· ξαναδοκίμασε σε λίγο (slow)`, 503, origin, env);
+    }
     return jsonError("Costs request failed", 500, origin, env);
   }
 }
@@ -6146,11 +6361,14 @@ var PLAN_PERMS = {
   // delete a draft - every role that writes on the board; a draft is not a
   // trip, and its delete is soft with a trace. Its realize is the act of
   // POST /plan/legs on the draft's pieces: resource legs, as /plan/legs.
-  owner: { board: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "rt-clear": ["POST"], delete: ["POST"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], "segment-remove": ["POST"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
-  dispatcher: { board: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "rt-clear": ["POST"], delete: ["POST"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], "segment-remove": ["POST"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
-  management: { board: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
-  accountant: { board: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
-  warehouse: { board: ["GET"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] }
+  // loads / loads-send / loads-apply / loads-unjoin (121, 123, 124, the national load board): every role reads it and
+  // writes it. E1 (owner 5/12) gave the writes to owner + dispatcher only; the owner opened them to every role on
+  // 8/12 («Όλοι να μπορούν να τον αλλάξουν», wave 5), so no role sees a sheet it can drag but not keep.
+  owner: { board: ["GET"], loads: ["GET"], "loads-send": ["POST"], "loads-apply": ["POST"], "loads-unjoin": ["POST"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "rt-clear": ["POST"], delete: ["POST"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], "loads-local": ["POST"], handover: ["POST"], segment: ["PATCH"], "segment-remove": ["POST"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
+  dispatcher: { board: ["GET"], loads: ["GET"], "loads-send": ["POST"], "loads-apply": ["POST"], "loads-unjoin": ["POST"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "rt-clear": ["POST"], delete: ["POST"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], "loads-local": ["POST"], handover: ["POST"], segment: ["PATCH"], "segment-remove": ["POST"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
+  management: { board: ["GET"], loads: ["GET"], "loads-send": ["POST"], "loads-apply": ["POST"], "loads-unjoin": ["POST"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], "loads-local": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
+  accountant: { board: ["GET"], loads: ["GET"], "loads-send": ["POST"], "loads-apply": ["POST"], "loads-unjoin": ["POST"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], delete: ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], "loads-local": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] },
+  warehouse: { board: ["GET"], loads: ["GET"], "loads-send": ["POST"], "loads-apply": ["POST"], "loads-unjoin": ["POST"], "vs-state": ["GET"], "nat-state": ["GET"], activity: ["GET"], config: ["GET"], lookups: ["GET"], notices: ["GET"], "notices-read": ["POST"], orders: ["GET", "POST", "PATCH"], legs: ["POST"], move: ["POST"], split: ["POST"], rt: ["PATCH"], "vs-day": ["POST"], "vs-place": ["POST"], "local-loading": ["POST"], "loads-local": ["POST"], handover: ["POST"], segment: ["PATCH"], transfer: ["POST"], drafts: ["GET", "POST", "PATCH"] }
 };
 function planCan(role, resource, method) {
   const r = PLAN_PERMS[role];
@@ -6268,8 +6486,8 @@ function legacyRowRefusal(table, role, rows, origin, env) {
 }
 __name(legacyRowRefusal, "legacyRowRefusal");
 // One row per route: method + path → resource (PLAN_PERMS) + RPC. `dryRun`
-// marks the eight RPCs that take {"dry_run": true} and write nothing then
-// (072's four, 072b's three, 099's plan_transfer);
+// marks the nine RPCs that take {"dry_run": true} and write nothing then
+// (072's four, 072b's three, 099's plan_transfer, 131's plan_board_apply);
 // ONLY those pass the closed switch with it — any other RPC would ignore the
 // flag and write (plan_orders_create has no dry run).
 // `migration`: the migration that brings the RPC, when it is not 072 (the 503
@@ -6327,7 +6545,27 @@ var PLAN_ROUTES = [
   { method: "PATCH", re: /^\/plan\/drafts\/(\d+)$/, resource: "drafts", rpc: "plan_draft_update", idKey: "draft_id", migration: "102" },
   { method: "POST", re: /^\/plan\/drafts\/(\d+)\/pieces$/, resource: "drafts", rpc: "plan_draft_pieces", idKey: "draft_id", migration: "102" },
   { method: "POST", re: /^\/plan\/drafts\/(\d+)\/delete$/, resource: "drafts", rpc: "plan_draft_delete", idKey: "draft_id", migration: "102" },
-  { method: "POST", re: /^\/plan\/drafts\/(\d+)\/realize$/, resource: "legs", rpc: "plan_draft_realize", idKey: "draft_id", migration: "102" }
+  { method: "POST", re: /^\/plan\/drafts\/(\d+)\/realize$/, resource: "legs", rpc: "plan_draft_realize", idKey: "draft_id", migration: "102" },
+  // 121 — the national load board (owner 5/12, wave 2a). The read is every point waiting from ?from= (E9: the day the
+  // board opens) and every board load; the send marks a whole order sent to the board, carrying what the sender saw
+  // (expect: board_changed otherwise). No dry run: a send moves nothing. Deploy guard markers (worker-guard --lboard).
+  { method: "GET", re: /^\/plan\/loads$/, resource: "loads", rpc: "plan_loads_read", read: planLoadsArgs, migration: "121" },
+  { method: "POST", re: /^\/plan\/loads\/send$/, resource: "loads-send", rpc: "plan_board_send", migration: "121" },
+  // 123 — one act of the board's sheet (owner 5/12, wave 2b): {request_id, expect, set} per load and per «δεν
+  // υπάρχουν»; a stale screen is refused (board_changed) and nothing is written. Owner + dispatcher only (E1).
+  // Deploy guard marker (worker-guard --lapply). 131: an act that takes back confirmed pallets is refused (need_token,
+  // 428) until it carries the token of its own dry run; a dry run needs no request_id.
+  { method: "POST", re: /^\/plan\/loads\/apply$/, resource: "loads-apply", rpc: "plan_board_apply", dryRun: true, migration: "123" },
+  // 124 — the undo of a join (owner 5/12, E2): when the Weekly gives a board load the truck of that day's other side,
+  // PATCH /plan/rt puts it in that trip (answer.joined); this takes it out again, {rt_id, side}, to a trip of its own
+  // with the same vehicle. Owner + dispatcher only (E1). Deploy guard marker (worker-guard --ljoin).
+  { method: "POST", re: /^\/plan\/loads\/unjoin$/, resource: "loads-unjoin", rpc: "plan_board_unjoin", migration: "124" },
+  // 127 — «Τοπικό» (owner 6/12): a local board load goes to the Weekly's ΤΟΠΙΚΑ panel, never to a truck's lane. This
+  // gives it its local driver and vehicle, {rt_id, side, driver_id, truck_id, trailer_id?, request_id}: one
+  // nat_loading per point in one transaction, and 060 writes the day's ΤΟΠΙΚΟ payroll line without an amount;
+  // {rt_id, side, cancel: true} takes them back. Same roles as "local-loading", which it calls per point.
+  // Deploy guard marker (worker-guard --llocal).
+  { method: "POST", re: /^\/plan\/loads\/local$/, resource: "loads-local", rpc: "plan_board_local_assign", migration: "127" }
 ];
 // Reads: the query string → RPC args, or a 400 before any DB call.
 // The week is a TMS week: Saturday to Friday (TmsWeek), named by its Saturday.
@@ -6413,6 +6651,18 @@ function planDraftHistoryArgs(url, caller, match) {
   return { args: { p_draft: Number(id), p_role: caller.role } };
 }
 __name(planDraftHistoryArgs, "planDraftHistoryArgs");
+// GET /plan/loads?from=YYYY-MM-DD: the one key, a real calendar day. Required: without it the DB would have to guess
+// the day the board opened (E9), and a wrong guess hides or shows a week in silence (αρχή 1).
+function planLoadsArgs(url, caller) {
+  const from = url.searchParams.get("from") || "";
+  const keys = [...url.searchParams.keys()];
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(from) ? new Date(`${from}T00:00:00Z`) : null;
+  if (keys.some((k) => k !== "from") || keys.length !== 1 || !d || isNaN(d) || d.toISOString().slice(0, 10) !== from) {
+    return { error: "from: η ημέρα από την οποία δείχνει ο πίνακας (ΕΕΕΕ-ΜΜ-ΗΗ)", code: "bad_from" };
+  }
+  return { args: { p_from: from, p_role: caller.role } };
+}
+__name(planLoadsArgs, "planLoadsArgs");
 // GET /plan/config: FE-1 changes behaviour only when this says day L has come, so an answer it cannot read is
 // a loud 500 (plan_failed), never a {cutover_day: null} that would read as «not yet» (αρχή 1). writes_open is the
 // switch of THIS deployed Worker, not a DB value: deploy 2 flips it, and the screen sees which Worker answers.
@@ -8017,6 +8267,64 @@ async function handlePresence(request, origin, env) {
   return jsonOk({ others: out.others, changes: out.changes ?? null, now: new Date(nowMs).toISOString(), next_ms: nextMs }, origin, env);
 }
 __name(handlePresence, "handlePresence");
+// src/routes/changes.js — POST /changes: «did someone else change something since this tab last looked» (T188, ValueDriven 26/11).
+// The owner (call 9/11): another user does not see a new or changed order until they refresh. The browser asks every
+// 30 s while the tab is visible (core/fresh-on-return.js) and draws its page again when a table that page shows was
+// changed by SOMEONE ELSE. Only table names and counts travel: no record, no value, no name, so every role may ask
+// (the same five as presence, an explicit list, not PERMISSIONS: a future role is born without it, principle 5).
+// The cursor is audit_log.id (one index, no clock), and one answer covers at most CHANGES_MAX_ROWS rows: `more` says
+// the tab should ask again at once. Rows that are not a person's (triggers, migrations, cron, role 'system') follow a
+// person's change or none, and the caller's own saves never count (same rule as presence, 068 §4). Known limit: a row
+// committed after a later id was already read is not seen; the next return to the tab re-reads the page anyway.
+// The owner's lever: CHANGES_OFF = "1" in wrangler.toml [vars] → 410 {stop:true}, every tab stops asking.
+// POST with {since} in the body, not GET ?since=: one constant URL, so the browser's CORS preflight is cached (Max-Age)
+// instead of one OPTIONS per ask, which would double the requests (review 26/11).
+var CHANGES_ROLES = ["owner", "management", "accountant", "dispatcher", "warehouse"];
+var CHANGES_MAX_ROWS = 500;
+async function handleChanges(request, origin, env) {
+  if (env.CHANGES_OFF === "1") return jsonOk({ stop: true }, origin, env, 410);
+  const caller = await getCaller(request, env);
+  if (!caller) return jsonError("Unauthorized", 401, origin, env);
+  if (!CHANGES_ROLES.includes(caller.role)) return jsonError("Forbidden", 403, origin, env);
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError("Invalid request", 400, origin, env);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some((k) => k !== "since")) {
+    return jsonError("Invalid request: body must be {since}", 400, origin, env);
+  }
+  const since = body.since === void 0 ? null : body.since;
+  if (since !== null && !(Number.isSafeInteger(since) && since >= 0)) return jsonError("Invalid request: bad since", 400, origin, env);
+  try {
+    if (since === null) {
+      // the first ask of a tab: where the log is now, nothing to report yet
+      const { rows: top } = await dbSelectRaw(env, "audit_log", new URLSearchParams({ select: "id", order: "id.desc", limit: "1" }));
+      return jsonOk({ latest: top.length ? Number(top[0].id) : 0, tables: {}, n: 0, more: false }, origin, env);
+    }
+    const p = new URLSearchParams({ select: "id,table_name,actor,role", id: `gt.${since}`, order: "id.asc", limit: String(CHANGES_MAX_ROWS + 1) });
+    const { rows } = await dbSelectRaw(env, "audit_log", p);
+    if (!Array.isArray(rows)) throw new Error("audit_log answer is not a list");
+    const more = rows.length > CHANGES_MAX_ROWS;
+    const seen = more ? rows.slice(0, CHANGES_MAX_ROWS) : rows;
+    const tables = {};
+    let n = 0;
+    for (const r of seen) {
+      const actor = typeof r.actor === "string" ? r.actor : "";
+      if (actor === caller.sub || !CHANGES_ROLES.includes(r.role) || actor.startsWith("trigger:") || actor.startsWith("migration:")) continue;
+      tables[r.table_name] = (tables[r.table_name] || 0) + 1;
+      n++;
+    }
+    const latest = seen.length ? Number(seen[seen.length - 1].id) : Number(since);
+    return jsonOk({ latest, tables, n, more }, origin, env);
+  } catch (e) {
+    // unknown is never «nothing changed» (principle 1): the tab keeps its page and asks again later
+    console.error("CHANGES read failed", e.message);
+    return jsonError("changes unavailable", 503, origin, env);
+  }
+}
+__name(handleChanges, "handleChanges");
 var FACADE_PATH = /^\/v0\/[^/]+\/([^/]+)(?:\/([^/]+))?\/?$/;
 var ORDERS_TABLE_ID = "tblgHlNmLBH3JTdIM";
 var index_default = {
@@ -8077,6 +8385,9 @@ var index_default = {
     }
     if (url.pathname === "/presence" && request.method === "POST") {
       return handlePresence(request, origin, env);
+    }
+    if (url.pathname === "/changes" && request.method === "POST") {
+      return handleChanges(request, origin, env);
     }
     const facadeMatch = url.pathname.match(FACADE_PATH);
     if (facadeMatch) {

@@ -24,7 +24,9 @@ const WI = fs.readFileSync(process.env.WI_SRC || path.join(__dirname, '..', 'mod
 const grab = (re, name, optional) => { const m = WI.match(re); if (!m && !optional) throw new Error(name + ' not found'); return m ? m[0] : ''; };
 const wiSrc = [
   grab(/async function _wiRtOf\(orderId\)\{[\s\S]*?\n\}\n/, '_wiRtOf', true),       // absent in the «before» copy
-  grab(/async function _wiRtLeave\(orderId\)\{[\s\S]*?\n\}\n/, '_wiRtLeave', true), // absent in the «before» copy
+  grab(/async function _wiRtLeave\(orderId(?:,opts)?\)\{[\s\S]*?\n\}\n/, '_wiRtLeave', true), // absent in the «before» copy
+  // T195 (27/11): the unmatch reads its exports live first (absent in older copies)
+  grab(/async function _wiUnmatchLiveCheck\(orderIds,impId\)\{[\s\S]*?\n\}\n/, '_wiUnmatchLiveCheck', true),
   // fix/wi-assign-never-locks (4/10): _wiCancelGroupMember reads the live status
   // and builds its one confirm through these (absent in older copies)
   grab(/const WI_EXECUTING=\[[^\]]*\];/, 'WI_EXECUTING', true),
@@ -32,10 +34,11 @@ const wiSrc = [
   grab(/function _wiExecConfirmText\(execs,what,closedOk\)\{[\s\S]*?\n\}\n/, '_wiExecConfirmText', true),
   // _wiRemoveImport clears the import GROUP's row through it (review 8/11/2026)
   grab(/function _wiImpGroupRowOf\(oid\)\{[\s\S]*?\n\}\n/, '_wiImpGroupRowOf', true),
-  // owner 8/11 #10: decides whether the export group passed anything on (absent in older copies)
+  // the whole-group move keeps the import's own vehicle through it (owner 24/11)
+  grab(/const WI_FEE_GONE=[^\n]*\n/, 'WI_FEE_GONE', true), grab(/const WI_FEE_KEPT=[^\n]*\n/, 'WI_FEE_KEPT', true), grab(/function _wiHadFee\(recs\)\{[^\n]*\n/, '_wiHadFee', true),
   grab(/function _wiRecOf\(id\)\{[^\n]*\n/, '_wiRecOf', true),
   grab(/async function _wiExpPassedOn\(expIds,impIds\)\{[\s\S]*?\n\}\n/, '_wiExpPassedOn', true),
-  grab(/async function _wiRemoveImport\(rowId\)\{[\s\S]*?\n\}\n/, '_wiRemoveImport'),
+  grab(/async function _wiRemoveImport\(rowId(?:,opts)?\)\{[\s\S]*?\n\}\n/, '_wiRemoveImport'),
   grab(/async function _wiDissolveClearMember\(oid\)\{[\s\S]*?\n\}\n/, '_wiDissolveClearMember'),
   grab(/async function _wiCancelGroupMember\(rowId,orderId,isImportSide(?:,ask)?\)\{[\s\S]*?\n\}\n/, '_wiCancelGroupMember'),
   grab(/async function _wiDoSplit\(rowId\)\{[\s\S]*?\n\}\n/, '_wiDoSplit'),
@@ -72,7 +75,7 @@ function world({ imports = ['I'], exportsOnRt = ['E'], failLeg = null, lookupThr
     TABLES: { ORDERS: 'O' },
     WINTL: { rows: [], data: { exports: exportsOnRt.map(id => ({ id, fields: {} })), imports: imports.map(id => ({ id, fields: { 'Group ID': orders[id].group, 'Order No': pgOf(id) } })) }, _seq: 100, ui: {} },
     atSafePatch: async (_t, id, f) => {
-      log.push({ id, f: Object.keys(f) });
+      log.push({ id, f: Object.keys(f), rate: f['Partner Rate'] });
       const o = orders[id];
       if ('Truck' in f) o.truck = (f.Truck || [])[0] || null;
       if ('Driver' in f) o.driver = (f.Driver || [])[0] || null;
@@ -85,9 +88,9 @@ function world({ imports = ['I'], exportsOnRt = ['E'], failLeg = null, lookupThr
     PlainRef: require(path.join(__dirname, '..', 'core/plain-ref.js')), _fhLocationsMap: {}, escapeHtml: s => String(s),
     rtFindForOrder: async id => { if (lookupThrows) throw new Error('network'); return { pg: id, rt: legs.has(id) ? { id: 1, code: 'RT-1' } : null }; }, // «before» lookup
     // «after» lookup (_wiRtOf): the order itself, then trips in a date window
-    atGetOne: async (_t, id) => ({ id, fields: Object.assign(noOrderNo ? {} : { 'Order No': pgOf(id) }, orders[id] && orders[id].truck ? { Truck: [orders[id].truck] } : {}, { 'Loading DateTime': '2026-09-28T06:00:00Z', 'Delivery DateTime': '2026-09-30T06:00:00Z' }) }),
+    atGetOne: async (_t, id) => ({ id, fields: Object.assign(noOrderNo ? {} : { 'Order No': pgOf(id) }, orders[id] && orders[id].truck ? { Truck: [orders[id].truck] } : {}, exportsOnRt.includes(id) ? { 'Matched Import ID': imports[0] } : {}, { 'Loading DateTime': '2026-09-28T06:00:00Z', 'Delivery DateTime': '2026-09-30T06:00:00Z' }) }),
     plFetch: async (url) => { rtQueries.push(url); if (lookupThrows) throw new Error('network');
-      return { records: [{ id: 1, code: 'RT-1', status: rtStatus, ct_rt_legs: [...legs].map(o => ({ order_id: pgOf(o) })) }] }; },
+      return { records: [{ id: 1, code: 'RT-1', status: rtStatus, ct_rt_legs: [...legs].map(o => ({ order_id: pgOf(o), direction: exportsOnRt.includes(o) ? 'EXPORT' : 'IMPORT' })) }] }; },
     _wiRtLegDelete: async (_rtId, pg) => { const id = typeof pg === 'number' ? Object.keys(orders)[pg - 1] : pg;
       if (failLeg === id) return { ok: false, status: 409, error: 'closed' }; legs.delete(id); return { ok: true, status: 200 }; },
     rtOnImportUnmatched: async (_exp, imp) => { legs.delete(imp); },            // the «before» trailing pass
@@ -95,7 +98,7 @@ function world({ imports = ['I'], exportsOnRt = ['E'], failLeg = null, lookupThr
     _wiExecutingLive: async () => false,
     syncOrderDownstream: async () => {},
     confirmAction: async () => true,
-    reportError: (m) => log.push({ error: m }), toast: (m, k) => log.push({ toast: m, k }),
+    reportError: (m) => log.push({ error: m }), toast: (m, k) => log.push({ toast: m, k }), _wiRefuse: (m) => log.push({ refuse: m }),
     _wiPaint() {}, _wiSync() {}, atClearCache() {}, renderWeeklyIntl: async () => {},
     // v4 seam (§g.4): a no-op while v4 is inactive, which is this world.
     _wiDataSet() {},
@@ -128,14 +131,34 @@ test('«×» unmatch of a lone import: the export keeps its truck and the driver
   assert.ok(!w.legs.has('I'), 'import leg still on the round trip');
 });
 
-test('«×» unmatch, export with no vehicle and on no trip (owner 8/11 #10): the import keeps its own truck and trip', async () => {
+test('«×» unmatch, export with no vehicle and on no trip (owner 24/11, «πάντα»; replaces 8/11 #10): the import loses its own truck too, leg first', async () => {
   const w = world({ exportTruck: null, exportOnTrip: false });
   const ok = await w.ctx._wiRemoveImport(1);
+  await new Promise(r => setTimeout(r, 10));
+  assert.strictEqual(ok, true);
+  assert.strictEqual(w.orders.I.truck, null, 'the import kept its truck');
+  assert.ok(!w.legs.has('I'), 'the import\'s leg stayed on its trip');
+  assert.strictEqual(w.orders.E.truck, null, 'the export was given a vehicle');
+});
+
+test('whole-group MOVE (keepOwn), old export with no vehicle and on no trip (owner 24/11 «να το κρατά»): the import keeps its own truck and trip', async () => {
+  const w = world({ exportTruck: null, exportOnTrip: false });
+  const ok = await w.ctx._wiRemoveImport(1, { keepOwn: true });
   await new Promise(r => setTimeout(r, 10));
   assert.strictEqual(ok, true);
   assert.strictEqual(w.orders.I.truck, 'T1', 'the import\'s own truck was wiped');
   assert.ok(w.legs.has('I'), 'the import left its own trip');
   assert.ok(!w.log.some(x => x.id === 'I'), 'something was written on the import');
+});
+
+test('whole-group MOVE (keepOwn), old export WITH a truck: the inherited vehicle still leaves', async () => {
+  const w = world();
+  const ok = await w.ctx._wiRemoveImport(1, { keepOwn: true });
+  await new Promise(r => setTimeout(r, 10));
+  assert.strictEqual(ok, true);
+  assert.strictEqual(w.orders.I.truck, null, 'the inherited truck stayed');
+  assert.ok(!w.legs.has('I'));
+  assert.strictEqual(w.orders.E.truck, 'T1');
 });
 
 test('«×» unmatch, export with no vehicle still on a trip holding the import: the leg leaves, then the vehicle (today\'s path)', async () => {
@@ -247,14 +270,119 @@ test('«Σπάσιμο σκέλους» on a CLOSED trip stops before any leg is
 
 test('lookup: one date only opens the window 60 days back; no date at all clears nothing', async () => {
   const w = world();
-  w.ctx.atGetOne = async (_t, id) => ({ id, fields: { 'Order No': 2, 'Loading DateTime': '2026-09-20T06:00:00Z' } });
+  w.ctx.atGetOne = async (_t, id) => ({ id, fields: { 'Order No': 2, 'Matched Import ID': 'I', 'Loading DateTime': '2026-09-20T06:00:00Z' } });
   await w.ctx._wiRemoveImport(1);
   await new Promise(r => setTimeout(r, 10));
   assert.ok(w.rtQueries.some(q => /overlap=1&from=2026-07-22&to=2026-09-27/.test(q)), w.rtQueries.join(' | '));
   const w2 = world();
-  w2.ctx.atGetOne = async (_t, id) => ({ id, fields: { 'Order No': 2 } });
+  w2.ctx.atGetOne = async (_t, id) => ({ id, fields: { 'Order No': 2, 'Matched Import ID': 'I' } });
   await w2.ctx._wiRemoveImport(1);
   await new Promise(r => setTimeout(r, 10));
   assert.strictEqual(w2.orders.I.truck, 'T1');
   assert.ok(w2.log.some(x => x.error && /δεν έχει ημερομηνίες/.test(x.error)));
+});
+
+// T195 (27/11/2026): on 20/11 a board drawn before kelesmitos re-matched (#759 → #770 moved to #750) unmatched
+// #759 at 12:28 UTC: the export pointer was already empty, and the clear took #770 off #750's trip.
+test('T195 stale board: the export no longer points at the import → refused before ANY write, the board reloads', async () => {
+  const w = world();
+  const base = w.ctx.atGetOne;
+  w.ctx.atGetOne = async (t, id) => { const r = await base(t, id); if (id === 'E') r.fields['Matched Import ID'] = ''; return r; };
+  let reloaded = 0; w.ctx.renderWeeklyIntl = async () => { reloaded++; };
+  const res = await w.ctx._wiRemoveImport(1);
+  assert.strictEqual(res, null, 'null = refused before any write');
+  assert.strictEqual(w.log.filter(x => x.id).length, 0, 'no PATCH at all: ' + JSON.stringify(w.log));
+  assert.strictEqual(w.orders.I.truck, 'T1', 'the import keeps its vehicle');
+  assert.ok(w.log.some(x => x.refuse && /άλλαξε από άλλον χρήστη/.test(x.refuse)), JSON.stringify(w.log));
+  assert.strictEqual(reloaded, 1);
+});
+
+test('T195 the export cannot be read → refused before any write, no reload (nothing known)', async () => {
+  const w = world();
+  w.ctx.atGetOne = async () => { throw new Error('network'); };
+  const res = await w.ctx._wiRemoveImport(1);
+  assert.strictEqual(res, null);
+  assert.strictEqual(w.log.filter(x => x.id).length, 0);
+  assert.ok(w.log.some(x => x.refuse && /δεν διαβάστηκε/.test(x.refuse)));
+});
+
+// 20/11 09:51 UTC: #700 and #759 both pointed at #770, whose leg sat on #759's trip; unmatching #700 took it off.
+test('T195 the import rides another export\'s trip → its leg stays, its vehicle stays, said', async () => {
+  const w = world();
+  w.ctx.plFetch = async () => ({ records: [{ id: 1, code: 'RT-1', status: 'planned', ct_rt_legs: [
+    { order_id: 99, direction: 'EXPORT' },                    // another export's trip
+    { order_id: 2, direction: 'IMPORT' },                     // the import (Order No 2 = I)
+  ] }] });
+  await w.ctx._wiRemoveImport(1);
+  await new Promise(r => setTimeout(r, 10));
+  assert.strictEqual(w.orders.I.truck, 'T1', 'the import keeps its vehicle');
+  assert.ok(w.log.some(x => x.error && /άλλης εξαγωγής/.test(x.error)), JSON.stringify(w.log));
+});
+
+// Review 27/11: a rota export (or an export-group member off this week's board) rides the row's OWN trip;
+// the unmatch must still take the import off it.
+test('T195 another export on the row\'s OWN trip (rota): the import still leaves and is cleared', async () => {
+  const w = world();
+  w.ctx.plFetch = async () => ({ records: [{ id: 1, code: 'RT-1', status: 'planned', ct_rt_legs: [
+    { order_id: 1, direction: 'EXPORT' }, { order_id: 99, direction: 'EXPORT' }, { order_id: 2, direction: 'IMPORT' }] }] });
+  await w.ctx._wiRemoveImport(1);
+  await new Promise(r => setTimeout(r, 10));
+  assert.strictEqual(w.orders.I.truck, null, 'the import is cleared: ' + JSON.stringify(w.log));
+  assert.ok(!w.log.some(x => x.error && /άλλης εξαγωγής/.test(x.error)));
+});
+
+test('T195 the export points at ANOTHER member of the import group: the unmatch is not refused', async () => {
+  const w = world({ imports: ['I', 'I2'] });
+  const base = w.ctx.atGetOne;
+  w.ctx.atGetOne = async (t, id) => { const r = await base(t, id); if (id === 'E') r.fields['Matched Import ID'] = 'I2'; return r; };
+  const res = await w.ctx._wiRemoveImport(1);
+  assert.notStrictEqual(res, null, 'refused: ' + JSON.stringify(w.log));
+  assert.ok(w.log.some(x => x.id === 'E'), 'the export pointer was cleared');
+});
+
+test('T195 a second «×» while the first reads the server: refused, one unmatch only', async () => {
+  const w = world();
+  const [a, b] = await Promise.all([w.ctx._wiRemoveImport(1), w.ctx._wiRemoveImport(1)]);
+  assert.ok(a === null || b === null, 'one of the two calls must stop');
+  assert.strictEqual(w.log.filter(x => x.id === 'E').length, 1, 'the export was written once: ' + JSON.stringify(w.log));
+});
+
+// 22/12/2026: the partner's fee leaves with the partner (own-truck-fee.test.js), here too: kept, the import carried it
+// to its next partner, whose own fee the board then took as already given. One member holds the fee of the whole load.
+test('«×» unmatch: a planned import load loses the old partner fee, on the row too; the toast says it', async () => {
+  const run = async (opt, live = {}) => {
+    const w = world({ imports: ['I', 'I2'], ...opt });
+    const get = w.ctx.atGetOne;
+    w.ctx.atGetOne = async (t, id) => { if (live[id] === 'unread') throw new Error('network'); const r = await get(t, id); Object.assign(r.fields, live[id]); return r; };
+    w.ctx.WINTL.rows[0].partnerRateImp = '700';
+    await w.ctx._wiRemoveImport(1);
+    return { fee: w.log.filter(x => x.f && x.f.includes('Partner Rate')), wrote: w.log.filter(x => x.f && x.f.includes('Truck')).map(x => x.id),
+      said: w.log.map(x => x.toast || '').join(), row: w.ctx.WINTL.rows[0].partnerRateImp };
+  };
+  const FEE = { 'Partner Rate': 700, Status: 'Assigned' };
+  const all = await run({}, { I2: FEE });
+  assert.deepStrictEqual(all.fee.map(x => [x.id, x.rate]), [['I', null], ['I2', null]]);
+  assert.match(all.said, /κόμιστρο του συνεργάτη σβήστηκε/); assert.strictEqual(all.row, '');
+  // I stays with the partner (executing / leg cannot leave) or was not read: the fee on I2 stays, and is said
+  const exec = await run({}, { I: { Status: 'In Transit' }, I2: FEE });
+  assert.deepStrictEqual([exec.fee.length, exec.wrote.join()], [0, 'I2']); assert.match(exec.said, /κόμιστρο του συνεργάτη έμεινε/);
+  const leg = await run({ failLeg: 'I2' }, { I: FEE });
+  assert.deepStrictEqual([leg.fee.length, leg.wrote.join()], [0, 'I']); assert.match(leg.said, /κόμιστρο του συνεργάτη έμεινε/);
+});
+
+test('«×» unmatch: an import whose status cannot be read keeps its fee', async () => {
+  const w = world();
+  const live = w.ctx._wiLiveOrders;
+  w.ctx._wiLiveOrders = async ids => (await live(ids)).map(x => ({ ...x, st: null, f: {} }));
+  await w.ctx._wiRemoveImport(1);
+  assert.ok(!w.log.some(x => x.f && x.f.includes('Partner Rate')));
+});
+
+test('«×» unmatch: a member set to In Transit while the one before it was leaving keeps vehicle, leg and the fee', async () => {
+  const w = world({ imports: ['I', 'I2'] });
+  w.ctx._wiExecutingLive = async id => id === 'I2';   // planned in the first read, on the road at its own turn
+  await w.ctx._wiRemoveImport(1);
+  assert.strictEqual(w.orders.I2.truck, 'T1'); assert.ok(w.legs.has('I2'));
+  assert.strictEqual(w.orders.I.truck, null);
+  assert.ok(!w.log.some(x => x.f && x.f.includes('Partner Rate')));
 });

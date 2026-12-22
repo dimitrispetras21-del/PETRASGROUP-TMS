@@ -96,9 +96,20 @@ async function stopsSave(orderId, stopsArr, parentField) {
 
   const results = [];
 
+  // One batch per set of field names: the base's bulk insert refuses rows whose keys differ («All object keys must
+  // match», PGRST102 — 12 times 4–16/11, e.g. a new point with hours beside one without). Each stop keeps exactly the
+  // fields it sends; nothing is filled in for it.
   if (toCreate.length) {
-    const created = await atCreateBatch(TABLES.ORDER_STOPS, toCreate);
-    results.push(...created.map(r => r.id));
+    const bySig = new Map();
+    for (const r of toCreate) {
+      const sig = Object.keys(r.fields).sort().join('|');
+      if (!bySig.has(sig)) bySig.set(sig, []);
+      bySig.get(sig).push(r);
+    }
+    for (const part of bySig.values()) {
+      const created = await atCreateBatch(TABLES.ORDER_STOPS, part);
+      results.push(...created.map(r => r.id));
+    }
   }
   if (toUpdate.length) {
     await atPatchBatch(TABLES.ORDER_STOPS, toUpdate);
@@ -143,7 +154,7 @@ function _stopObjToFields(s, orderId, parentField) {
   // column, and dropping it here (as the lines above do for an empty value) would leave the old one standing.
   // Every other caller (national forms, scan) never sets them, so nothing changes for them.
   // refClear (international form, owner 15/11): a stored loading point left with no REF at all is cleared here.
-  for (const [k, label] of [['timeFrom', F.STOP_TIME_FROM], ['timeTo', F.STOP_TIME_TO], ['viaHub', F.STOP_VIA_HUB], ['palletsExchanged', F.STOP_PALLETS_EXCHANGED], ['refClear', F.STOP_REF]]) {
+  for (const [k, label] of [['timeFrom', F.STOP_TIME_FROM], ['timeTo', F.STOP_TIME_TO], ['viaHub', F.STOP_VIA_HUB], ['palletsExchanged', F.STOP_PALLETS_EXCHANGED], ['refClear', F.STOP_REF], ['loadSeq', F.STOP_LOAD_SEQ]]) {
     if (Object.prototype.hasOwnProperty.call(s, k)) fields[label] = s[k];
   }
   return fields;
@@ -190,3 +201,25 @@ function stopsValidate(stopsArr) {
 }
 
 // stopsToFlatFields and stopsFromFlatFields removed in Phase 3 — ORDER_STOPS is sole source of truth
+
+// An international order that leaves its groupage keeps no place in a load (113 «Load Seq», owner 16/11): a stale
+// place would be read as the order of the next load it joins (LoadGroup.seqUsable). Unlike stopsLoad, a failed read
+// THROWS here — «could not read» must never look like «nothing to clear» (principle 1).
+// → { cleared, lost, was: [{ id, seq }] } — lost = places the read-back still shows; was = what was there, so a
+// caller that puts the order back in its load can put the places back too.
+async function stopsClearLoadSeq(orderId) {
+  const has = r => r.fields[F.STOP_LOAD_SEQ] != null && r.fields[F.STOP_LOAD_SEQ] !== '';
+  const byIds = ids => atGetAll(TABLES.ORDER_STOPS, { filterByFormula: `OR(${ids.map(id => `RECORD_ID()="${id}"`).join(',')})` }, false);
+  const parent = await atGetOne(TABLES.ORDERS, orderId);
+  const ids = (parent && parent.fields && parent.fields['ORDER STOPS']) || [];
+  if (!ids.length) return { cleared: 0, lost: 0, was: [] };
+  const todo = (await byIds(ids) || []).filter(has);
+  if (!todo.length) return { cleared: 0, lost: 0, was: [] };
+  const was = todo.map(r => ({ id: r.id, seq: r.fields[F.STOP_LOAD_SEQ] }));
+  for (const r of todo) {
+    try { await atSafePatch(TABLES.ORDER_STOPS, r.id, { [F.STOP_LOAD_SEQ]: null }); }
+    catch (e) { console.warn('stopsClearLoadSeq: patch', r.id, e); }   // the read-back below counts it
+  }
+  const lost = (await byIds(todo.map(r => r.id)) || []).filter(has).length;
+  return { cleared: todo.length - lost, lost, was };
+}

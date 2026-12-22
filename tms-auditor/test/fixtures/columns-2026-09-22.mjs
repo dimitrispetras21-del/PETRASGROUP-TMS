@@ -110,6 +110,8 @@ export const V5_073 = {
     // 073 (Q6-1, owner 26/10): the partner cost of a v5 cycle per partner of its segments, read by B-83
     ct_v_rt_partner_cost: [['rt_id', 'int8'], ['partner_id', 'int8'], ['planned', 'numeric'], ['invoiced', 'numeric'], ['cost', 'numeric'],
       ['unmatched', 'bool'], ['rate_missing', 'bool']],
+    // 121 (executed 5/12): «this side of this trip is a load of the board», with «Τοπικό» - read by B-66 (127)
+    plan_board_loads: [['rt_id', 'int8!'], ['side', 'text!'], ['local', 'bool!'], ['created_by', 'text!'], ['created_at', 'timestamptz!']],
   },
   columns: { ct_round_trips: [['model', 'int2'], ['start_at', 'timestamptz'], ['end_at', 'timestamptz'], ['partner_rate', 'numeric']],
              pl_movements: [['piece_leg_id', 'int8']],

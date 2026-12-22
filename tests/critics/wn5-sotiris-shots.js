@@ -40,20 +40,17 @@ async function shot(page, shots, item, clip) {
   else await page.screenshot({ path: `${shots}/${TAG}-${item}.png` });
 }
 
-// item 1: the late VS piece on a new load of today — the form's delivery day and the stops sent
+// item 1: the late VS piece on a new load of today — the form's delivery day and the stops sent. Since 8/12/2026 (the
+// Veroia board removed) the piece is its own «ΠΡΟΣ ΑΝΑΘΕΣΗ» row and the form's save is the one write.
 async function i01_late({ browser, origin, shots }) {
-  const { page, S } = await K.openApp(browser, origin, { board: board(), plan: { 'POST /plan/legs': async () => OK('plan_put_pieces', { rt_id: 903 }) } });
-  await page.click('#wn5-hub [data-hub="open"]');
-  await page.click('#wn5-hub .wn5-hub-it[data-piece="4203"] .wn5-hub-ck');
-  await page.click('#wn5-hub .wn5-nf-pick');
+  const { page, S } = await K.openApp(browser, origin, { board: board(), plan: { 'POST /plan/legs': async () => OK('plan_put_group', { rt_id: 903 }) } });
+  await page.click('#content .wn5-row[data-key="wait:4203"] [data-act="assign"]', { timeout: 4000 }).catch(() => {});
   await page.waitForSelector(DLG, { timeout: 4000 }).catch(() => {});
   await pickIn(page, 'tk', '2104', 'TST-2104');
   await pickIn(page, 'dr', 'Test 01', 'Driver Test 01');
   const form = await txt(page, DLG);
   await shot(page, shots, '01-late-form', DLG);
   await page.click(`${DLG} [data-act="save"]`).catch(() => {});
-  await page.waitForTimeout(200);
-  await page.click('#wn5-hub [data-act="nf-create"]').catch(() => {});
   await page.waitForTimeout(600);
   const w = S.plan.filter((x) => x.m !== 'GET');
   const st = (w[0] && w[0].body && w[0].body.stops) || [];

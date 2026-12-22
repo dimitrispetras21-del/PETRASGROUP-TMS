@@ -5,7 +5,7 @@
 // the source, and the CF API returns the live script as multipart with a
 // random boundary per request — two downloads of the same version «differ».
 //
-// Usage:  node worker/tools/worker-guard.mjs <file> --plan 0|1|2 --handover 0|1 [--f3 0|1 [--f5 0|1 [--edit 0|1 [--invoiced 0|1 [--rate2 0|1 [--self 0|1 [--road 0|1 [--wchk 0|1 [--dkv 0|1 [--pnlp 0|1 [--pmiss 0|1 [--ifs 0|1 [--pnl 0|1 [--plain 0|1]]]]]]]]]]]]]]
+// Usage:  node worker/tools/worker-guard.mjs <file> --plan 0|1|2 --handover 0|1 [--f3 0|1 [--f5 0|1 [--edit 0|1 [--invoiced 0|1 [--rate2 0|1 [--self 0|1 [--road 0|1 [--wchk 0|1 [--dkv 0|1 [--pnlp 0|1 [--pmiss 0|1 [--ifs 0|1 [--pnl 0|1 [--plain 0|1 [--seq 0|1 [--chg 0|1 [--odr 0|1 [--davail 0|1 [--lboard 0|1 [--lapply 0|1 [--ljoin 0|1 [--llocal 0|1 [--dstamp 0|1]]]]]]]]]]]]]]]]]]]]]]]
 //   <file>   worker/src/index.js, a `wrangler deploy --dry-run --outdir` bundle,
 //            or the raw CF API download (multipart is unwrapped here)
 //   --plan   the national v5 marker and its writes switch: 0 = before F2 is
@@ -81,16 +81,48 @@
 //            words and sends the DB detail apart - `async function planDetailWords(`, exactly once (the bracket
 //            «(${detail})» left the text with it). 0 = before that deploy, 1 = after it; 1 needs --pnl 1 (built on the
 //            #263 Worker, one chain). Without it: as before.
+//   --seq    optional, only after --plain (113, owner 15/11/2026: the order of points in a groupage is kept PER POINT):
+//            ORDER STOPS maps `"Load Seq": "load_seq"` - exactly once. 0 = before that deploy (3423cec5 and every
+//            Worker before it: the label is dropped with a 200), 1 = after it; 1 needs --plain 1 (built on 3423cec5,
+//            one chain). Deploy it ONLY after 113 ran. Without it: as before.
+//   --chg    optional, only after --seq (T188, ValueDriven 26/11/2026: a page is drawn again when someone else changed
+//            what it shows): `var CHANGES_ROLES = [` and the route `url.pathname === "/changes"`, each exactly once.
+//            0 = before that deploy, 1 = after it; 1 needs --seq 1 (built on 67dbb31e, one chain). No database change.
+//            Without it: as before.
+//   --odr    optional, only after --chg (T162, owner 4/12/2026: only owner, dispatcher and accountant delete an order):
+//            `var ORDER_DELETE_ROLES = [`, exactly once. 0 = before that deploy, 1 = after it; 1 needs --chg 1. No
+//            database change. Without it: as before.
+//   --davail optional, only after --odr (120, owner 4/12/2026: the driver queue's manual availability): the facade map
+//            `pg: "driver_availability"` - exactly once. 0 = before that deploy, 1 = after it; 1 needs --odr 1. Deploy
+//            it ONLY after 120 ran (a Worker reading a missing table answers 500). Without it: as before.
+//   --lboard optional, only after --davail (121, owner 5/12/2026: the national load board, wave 2a): the two routes
+//            `rpc: "plan_loads_read"` (GET /plan/loads) and `rpc: "plan_board_send"` (POST /plan/loads/send), each
+//            exactly once. 0 = before that deploy, 1 = after it; 1 needs --davail 1. The routes answer 503
+//            schema_behind until 121 runs, so the order of deploy and migration does not matter. Without it: as before.
+//   --lapply optional, only after --lboard (123, owner 5/12/2026: the national load board, wave 2b): the route
+//            `rpc: "plan_board_apply"` (POST /plan/loads/apply), exactly once. 0 = before that deploy, 1 = after it;
+//            1 needs --lboard 1. The route answers 503 schema_behind until 123 runs. Without it: as before.
+//   --ljoin  optional, only after --lapply (124, owner 5/12/2026: the national load board, wave 2c, E2): the route
+//            `rpc: "plan_board_unjoin"` (POST /plan/loads/unjoin, the undo of a join), exactly once. 0 = before that
+//            deploy, 1 = after it; 1 needs --lapply 1. The route answers 503 schema_behind until 124 runs. Without it:
+//            as before.
+//   --llocal optional, only after --ljoin (127, owner 6/12/2026: «Τοπικό» of the national load board): the route
+//            `rpc: "plan_board_local_assign"` (POST /plan/loads/local, the local driver of a local load), exactly once.
+//            0 = before that deploy, 1 = after it; 1 needs --ljoin 1. The route answers 503 schema_behind until 127
+//            runs. Without it: as before.
+//   --dstamp optional, only after --llocal (ops T245, ValueDriven 7/12/2026, Dimitris's question 5/12): the driver
+//            queue's «Updated By» and reset time are stamped by the Worker (`serverStamps: { actor: "updated_by"`),
+//            exactly once. 0 = before that deploy, 1 = after it; 1 needs --llocal 1. Without it: as before.
 // Prints one line per marker and exits 1 on the first STOP condition — no
 // partial «OK» (αρχή 1).
 import { readFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
-const [file, flag, planArg, hflag, handoverArg, f3Flag, f3Arg, f5Flag, f5Arg, editFlag, editArg, invFlag, invArg, r2Flag, r2Arg, sdFlag, sdArg, rdFlag, rdArg, wcFlag, wcArg, dkFlag, dkArg, ppFlag, ppArg, pmFlag, pmArg, ifFlag, ifArg, pnFlag, pnArg, plFlag, plArg] = args;
-// exactly these five, seven with --f3, nine with --f3 and --f5, eleven with --edit after them, thirteen with --invoiced, fifteen with --rate2, seventeen with --self, nineteen with --road, twenty-one with --wchk, twenty-three with --dkv, twenty-five with --pnlp, twenty-seven with --pmiss, twenty-nine with --ifs, thirty-one with --pnl, thirty-three with --plain: an extra flag (e.g. a later phase's before its guard
+const [file, flag, planArg, hflag, handoverArg, f3Flag, f3Arg, f5Flag, f5Arg, editFlag, editArg, invFlag, invArg, r2Flag, r2Arg, sdFlag, sdArg, rdFlag, rdArg, wcFlag, wcArg, dkFlag, dkArg, ppFlag, ppArg, pmFlag, pmArg, ifFlag, ifArg, pnFlag, pnArg, plFlag, plArg, sqFlag, sqArg, chFlag, chArg, odFlag, odArg, daFlag, daArg, lbFlag, lbArg, laFlag, laArg, ljFlag, ljArg, llFlag, llArg, dsFlag, dsArg] = args;
+// exactly these five, seven with --f3, nine with --f3 and --f5, eleven with --edit after them, thirteen with --invoiced, fifteen with --rate2, seventeen with --self, nineteen with --road, twenty-one with --wchk, twenty-three with --dkv, twenty-five with --pnlp, twenty-seven with --pmiss, twenty-nine with --ifs, thirty-one with --pnl, thirty-three with --plain, thirty-five with --seq, thirty-seven with --chg, thirty-nine with --odr, forty-one with --davail, forty-three with --lboard, forty-five with --lapply, forty-seven with --ljoin, forty-nine with --llocal, fifty-one with --dstamp: an extra flag (e.g. a later phase's before its guard
 // knows it) would be ignored and the tool would print OK without checking it - a usage error instead (code review
 // xhigh 26/10, principle 1)
-if (![5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33].includes(args.length) || !file || flag !== '--plan' || !['0', '1', '2'].includes(planArg) || hflag !== '--handover'
+if (![5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 43, 45, 47, 49, 51].includes(args.length) || !file || flag !== '--plan' || !['0', '1', '2'].includes(planArg) || hflag !== '--handover'
     || !['0', '1'].includes(handoverArg) || (planArg === '0' && handoverArg === '1')
     || (args.length >= 7 && (f3Flag !== '--f3' || !['0', '1'].includes(f3Arg) || (f3Arg === '1' && handoverArg !== '1')))
     || (args.length >= 9 && (f5Flag !== '--f5' || !['0', '1'].includes(f5Arg) || (f5Arg === '1' && f3Arg !== '1')))
@@ -105,9 +137,18 @@ if (![5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33].includes(args.len
     || (args.length >= 27 && (pmFlag !== '--pmiss' || !['0', '1'].includes(pmArg) || (pmArg === '1' && ppArg !== '1')))
     || (args.length >= 29 && (ifFlag !== '--ifs' || !['0', '1'].includes(ifArg) || (ifArg === '1' && pmArg !== '1')))
     || (args.length >= 31 && (pnFlag !== '--pnl' || !['0', '1'].includes(pnArg) || (pnArg === '1' && ifArg !== '1')))
-    || (args.length === 33 && (plFlag !== '--plain' || !['0', '1'].includes(plArg) || (plArg === '1' && pnArg !== '1')))
+    || (args.length >= 33 && (plFlag !== '--plain' || !['0', '1'].includes(plArg) || (plArg === '1' && pnArg !== '1')))
+    || (args.length >= 35 && (sqFlag !== '--seq' || !['0', '1'].includes(sqArg) || (sqArg === '1' && plArg !== '1')))
+    || (args.length >= 37 && (chFlag !== '--chg' || !['0', '1'].includes(chArg) || (chArg === '1' && sqArg !== '1')))
+    || (args.length >= 39 && (odFlag !== '--odr' || !['0', '1'].includes(odArg) || (odArg === '1' && chArg !== '1')))
+    || (args.length >= 41 && (daFlag !== '--davail' || !['0', '1'].includes(daArg) || (daArg === '1' && odArg !== '1')))
+    || (args.length >= 43 && (lbFlag !== '--lboard' || !['0', '1'].includes(lbArg) || (lbArg === '1' && daArg !== '1')))
+    || (args.length >= 45 && (laFlag !== '--lapply' || !['0', '1'].includes(laArg) || (laArg === '1' && lbArg !== '1')))
+    || (args.length >= 47 && (ljFlag !== '--ljoin' || !['0', '1'].includes(ljArg) || (ljArg === '1' && laArg !== '1')))
+    || (args.length >= 49 && (llFlag !== '--llocal' || !['0', '1'].includes(llArg) || (llArg === '1' && ljArg !== '1')))
+    || (args.length === 51 && (dsFlag !== '--dstamp' || !['0', '1'].includes(dsArg) || (dsArg === '1' && llArg !== '1')))
     || (planArg === '2' && (args.length < 9 || handoverArg !== '1' || f3Arg !== '1' || f5Arg !== '1'))) {
-  console.error('usage: node worker/tools/worker-guard.mjs <file> --plan 0|1|2 --handover 0|1 [--f3 0|1 [--f5 0|1 [--edit 0|1 [--invoiced 0|1 [--rate2 0|1 [--self 0|1 [--road 0|1 [--wchk 0|1 [--dkv 0|1 [--pnlp 0|1 [--pmiss 0|1 [--ifs 0|1 [--pnl 0|1 [--plain 0|1]]]]]]]]]]]]]] (handover 1 needs plan 1 or 2, f3 1 needs handover 1, f5 1 needs f3 1, edit 1 needs f5 1, invoiced 1 needs edit 1, rate2 1 needs invoiced 1, self 1 needs rate2 1, road 1 needs self 1, wchk 1 needs road 1, dkv 1 needs wchk 1, pnlp 1 needs dkv 1, pmiss 1 needs pnlp 1, ifs 1 needs pmiss 1, pnl 1 needs ifs 1, plain 1 needs pnl 1, plan 2 needs handover 1 f3 1 f5 1)');
+  console.error('usage: node worker/tools/worker-guard.mjs <file> --plan 0|1|2 --handover 0|1 [--f3 0|1 [--f5 0|1 [--edit 0|1 [--invoiced 0|1 [--rate2 0|1 [--self 0|1 [--road 0|1 [--wchk 0|1 [--dkv 0|1 [--pnlp 0|1 [--pmiss 0|1 [--ifs 0|1 [--pnl 0|1 [--plain 0|1 [--seq 0|1 [--chg 0|1 [--odr 0|1 [--davail 0|1 [--lboard 0|1 [--lapply 0|1 [--ljoin 0|1 [--llocal 0|1 [--dstamp 0|1]]]]]]]]]]]]]]]]]]]]]]] (handover 1 needs plan 1 or 2, f3 1 needs handover 1, f5 1 needs f3 1, edit 1 needs f5 1, invoiced 1 needs edit 1, rate2 1 needs invoiced 1, self 1 needs rate2 1, road 1 needs self 1, wchk 1 needs road 1, dkv 1 needs wchk 1, pnlp 1 needs dkv 1, pmiss 1 needs pnlp 1, ifs 1 needs pmiss 1, pnl 1 needs ifs 1, plain 1 needs pnl 1, seq 1 needs plain 1, chg 1 needs seq 1, odr 1 needs chg 1, davail 1 needs odr 1, lboard 1 needs davail 1, lapply 1 needs lboard 1, ljoin 1 needs lapply 1, llocal 1 needs ljoin 1, dstamp 1 needs llocal 1, plan 2 needs handover 1 f3 1 f5 1)');
   process.exit(2);
 }
 const plan = Number(planArg);
@@ -262,11 +303,68 @@ if (plain !== null) {
   // messages without codes (owner 8/11): the refusal's RT code becomes the trip in words, the detail travels apart
   rows.push(['async function planDetailWords( (αρνήσεις χωρίς κωδικούς, owner 8/11)', count('async function planDetailWords('), (n) => (plain === 1 ? n === 1 : n === 0)]);
 }
+const seq = sqFlag === undefined ? null : Number(sqArg);
+if (seq !== null) {
+  // 113 (owner 15/11): a groupage keeps the order of its points per point; the ORDER STOPS label, exactly once
+  // counted in the WHOLE bundle (exactly once, so never a second copy anywhere) AND inside the ORDER STOPS block (so a
+  // merge that drops it into LOCAL MOVES, which shares the 111 hours beside it, is a STOP, never «OK» with a 200 drop)
+  const os = (text.match(/\n {2}tblaeY5QOHAS1gyE8: \{\n[\s\S]*?\n {2}\},?\n/) || [''])[0];
+  rows.push(['"Load Seq": "load_seq" (σειρά σημείου στο groupage, 113)', count('"Load Seq": "load_seq"'), (n) => (seq === 1 ? n === 1 : n === 0)]);
+  rows.push(['ORDER STOPS "Load Seq": "load_seq" (113, μέσα στο ORDER STOPS)', os.split('"Load Seq": "load_seq"').length - 1, (n) => (seq === 1 ? n === 1 : n === 0)]);
+}
+const chg = chFlag === undefined ? null : Number(chArg);
+if (chg !== null) {
+  // T188 (ValueDriven 26/11): POST /changes, the «someone else changed it» read behind core/fresh-on-return.js
+  rows.push(['var CHANGES_ROLES = [ (POST /changes, T188)', count('var CHANGES_ROLES = ['), (n) => (chg === 1 ? n === 1 : n === 0)]);
+  rows.push(['url.pathname === "/changes" (the route, T188)', count('url.pathname === "/changes"'), (n) => (chg === 1 ? n === 1 : n === 0)]);
+}
+const odr = odFlag === undefined ? null : Number(odArg);
+if (odr !== null) {
+  // T162 (ValueDriven 4/12): an order is deleted by owner and dispatcher only; a bundle without the list lets every
+  // role with PATCH on orders delete again, and the front only hides the button
+  rows.push(['var ORDER_DELETE_ROLES = [ (owner, dispatcher και accountant σβήνουν παραγγελία, T162)', count('var ORDER_DELETE_ROLES = ['), (n) => (odr === 1 ? n === 1 : n === 0)]);
+}
+const davail = daFlag === undefined ? null : Number(daArg);
+if (davail !== null) {
+  // 120 (owner 4/12): the facade table of driver_availability; a bundle without it answers 404 to the driver queue
+  rows.push(['pg: "driver_availability" (σειρά οδηγών, 120)', count('pg: "driver_availability"'), (n) => (davail === 1 ? n === 1 : n === 0)]);
+}
+const lboard = lbFlag === undefined ? null : Number(lbArg);
+if (lboard !== null) {
+  // 121 (owner 5/12): the national load board reads and sends through these two; a bundle without them answers 404
+  // to the board, and the screen says it is not connected
+  rows.push(['rpc: "plan_loads_read" (GET /plan/loads, πίνακας φορτίων, 121)', count('rpc: "plan_loads_read"'), (n) => (lboard === 1 ? n === 1 : n === 0)]);
+  rows.push(['rpc: "plan_board_send" (POST /plan/loads/send, πίνακας φορτίων, 121)', count('rpc: "plan_board_send"'), (n) => (lboard === 1 ? n === 1 : n === 0)]);
+}
+const lapply = laFlag === undefined ? null : Number(laArg);
+if (lapply !== null) {
+  // 123 (owner 5/12): the board writes its loads through this one; a bundle without it answers 404 to every act of
+  // the sheet but «στον πίνακα», and the sheet takes each one back
+  rows.push(['rpc: "plan_board_apply" (POST /plan/loads/apply, φορτία του πίνακα, 123)', count('rpc: "plan_board_apply"'), (n) => (lapply === 1 ? n === 1 : n === 0)]);
+}
+const ljoin = ljFlag === undefined ? null : Number(ljArg);
+if (ljoin !== null) {
+  // 124 (owner 5/12, E2): the Weekly takes a joined board load out of its truck's trip through this one; a bundle
+  // without it answers 404 to «Αναίρεση» and the Weekly says the load stays in the trip
+  rows.push(['rpc: "plan_board_unjoin" (POST /plan/loads/unjoin, αναίρεση ένωσης, 124)', count('rpc: "plan_board_unjoin"'), (n) => (ljoin === 1 ? n === 1 : n === 0)]);
+}
+const llocal = llFlag === undefined ? null : Number(llArg);
+if (llocal !== null) {
+  // 127 (owner 6/12): the Weekly's ΤΟΠΙΚΑ panel gives a local load its local driver through this one; a bundle
+  // without it answers 404 and the panel says nothing was written
+  rows.push(['rpc: "plan_board_local_assign" (POST /plan/loads/local, τοπικό φορτίο, 127)', count('rpc: "plan_board_local_assign"'), (n) => (llocal === 1 ? n === 1 : n === 0)]);
+}
+const dstamp = dsFlag === undefined ? null : Number(dsArg);
+if (dstamp !== null) {
+  // ops T245 (ValueDriven 7/12): who changed a driver's availability comes from the token, not the browser; a bundle
+  // without it goes back to whatever name the browser sends, and the panel's «άλλαξε από» line can be anyone
+  rows.push(['serverStamps: { actor: "updated_by" (σειρά οδηγών: ποιος άλλαξε, από τον Worker, T245)', count('serverStamps: { actor: "updated_by"'), (n) => (dstamp === 1 ? n === 1 : n === 0)]);
+}
 let ok = true;
 for (const [name, n, good] of rows) {
   const pass = good(n);
   ok = ok && pass;
   console.log(`${pass ? 'OK  ' : 'STOP'}  ${name} = ${n}`);
 }
-console.log(ok ? `GUARD OK (${rows.length} markers, plan=${plan}, handover=${handover}${f3 !== null ? `, f3=${f3}` : ''}${f5 !== null ? `, f5=${f5}` : ''}${edit !== null ? `, edit=${edit}` : ''}${invoiced !== null ? `, invoiced=${invoiced}` : ''}${rate2 !== null ? `, rate2=${rate2}` : ''}${self !== null ? `, self=${self}` : ''}${road !== null ? `, road=${road}` : ''}${wchk !== null ? `, wchk=${wchk}` : ''}${dkv !== null ? `, dkv=${dkv}` : ''}${pnlp !== null ? `, pnlp=${pnlp}` : ''}${pmiss !== null ? `, pmiss=${pmiss}` : ''}${ifs !== null ? `, ifs=${ifs}` : ''}${pnl !== null ? `, pnl=${pnl}` : ''}${plain !== null ? `, plain=${plain}` : ''}) ${file}` : `GUARD STOP — do not deploy / roll back (${file})`);
+console.log(ok ? `GUARD OK (${rows.length} markers, plan=${plan}, handover=${handover}${f3 !== null ? `, f3=${f3}` : ''}${f5 !== null ? `, f5=${f5}` : ''}${edit !== null ? `, edit=${edit}` : ''}${invoiced !== null ? `, invoiced=${invoiced}` : ''}${rate2 !== null ? `, rate2=${rate2}` : ''}${self !== null ? `, self=${self}` : ''}${road !== null ? `, road=${road}` : ''}${wchk !== null ? `, wchk=${wchk}` : ''}${dkv !== null ? `, dkv=${dkv}` : ''}${pnlp !== null ? `, pnlp=${pnlp}` : ''}${pmiss !== null ? `, pmiss=${pmiss}` : ''}${ifs !== null ? `, ifs=${ifs}` : ''}${pnl !== null ? `, pnl=${pnl}` : ''}${plain !== null ? `, plain=${plain}` : ''}${seq !== null ? `, seq=${seq}` : ''}${chg !== null ? `, chg=${chg}` : ''}${odr !== null ? `, odr=${odr}` : ''}${davail !== null ? `, davail=${davail}` : ''}${lboard !== null ? `, lboard=${lboard}` : ''}${lapply !== null ? `, lapply=${lapply}` : ''}${ljoin !== null ? `, ljoin=${ljoin}` : ''}${llocal !== null ? `, llocal=${llocal}` : ''}${dstamp !== null ? `, dstamp=${dstamp}` : ''}) ${file}` : `GUARD STOP — do not deploy / roll back (${file})`);
 process.exit(ok ? 0 : 1);

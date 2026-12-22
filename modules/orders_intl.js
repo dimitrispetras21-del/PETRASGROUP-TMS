@@ -538,7 +538,7 @@ function _oiCardHtml(rec, opts) {
     `<button type="button" class="oi-link" data-oi-act="edit" onclick="openIntlEdit('${recId}')">${pre ? 'Μετατροπή σε παραγγελία' : 'Επεξεργασία'}</button>`,
     pre ? `<button type="button" class="oi-link" data-oi-act="pre-edit" onclick="editPreorder('${recId}')">Επεξεργασία pre-order</button>` : '',
     _oiIsPiece(f) ? '' : `<button type="button" class="oi-link" data-oi-act="dup" onclick="duplicateIntlOrder('${recId}')">Διπλασιασμός</button>`,
-    `<button type="button" class="oi-link oi-link-danger" data-oi-act="delete" title="Διαγραφή με cascade — NL/GL/CL/Ramp/Παλέτες" onclick="deleteIntlOrder('${recId}')">Διαγραφή</button>`,
+    _oiCanDelete() ? `<button type="button" class="oi-link oi-link-danger" data-oi-act="delete" title="Διαγραφή με cascade — NL/GL/CL/Ramp/Παλέτες" onclick="deleteIntlOrder('${recId}')">Διαγραφή</button>` : '',
   ].filter(Boolean).join('<span class="oi-sep">·</span>')
     // Accountant (owner 20/10): no full form — the five-field «Διόρθωση».
     : !readOnly && typeof OrderQuickEdit !== 'undefined' && OrderQuickEdit.can()
@@ -690,6 +690,67 @@ function _oiHrsOpen(type, i) {
   c.classList.add('open');
   document.getElementById(`tf_${type}_${i}`)?.focus();
 }
+// Owner 10/12 («μόλις επιλέγω Lidl Fundeni να αναγράφει αμέσως τις ώρες»): picking a place, or changing the point's
+// day, fills the point's «Ώρα» with that place's hours ON THAT DAY (core/loc-hours.js, the reader the driver sheet
+// prints with). Only into empty fields or ones this filled: an hour someone typed is never overwritten. A closed day
+// fills nothing and says so (a warning, never a refusal: the order still saves). The hours are read for the one
+// place picked (LOCATIONS «Opening Hours» is not in the places cache), once per place per page: an hours change made
+// in Locations reaches the form at the next page load (the driver sheet always reads fresh).
+const _oiLocHrs = {};
+async function _oiLocHoursFill(type, i) {
+  const tf = document.getElementById(`tf_${type}_${i}`), tt = document.getElementById(`tt_${type}_${i}`);
+  const cell = document.getElementById(`hrs_${type}_${i}`);
+  if (!tf || !tt || !cell) return;
+  const mine = tf.dataset.auto === '1' || tt.dataset.auto === '1';
+  if (!mine && (tf.value || tt.value)) return;
+  const locId = document.getElementById(`lv_${type}_${i}`)?.value || '';
+  const day = document.getElementById(`dt_${type}_${i}`)?.value || '';
+  const clear = () => {
+    if (!mine) return;
+    tf.value = ''; tt.value = ''; delete tf.dataset.auto; delete tt.dataset.auto;
+    if (cell.dataset.auto === '1') { cell.classList.remove('open'); delete cell.dataset.auto; }
+  };
+  if (!locId || !day) { clear(); return; }
+  if (typeof LocHours === 'undefined') {
+    if (!_oiLocHrs._missing) { _oiLocHrs._missing = true; logError(new Error('LocHours not loaded'), 'orders_intl: _oiLocHoursFill'); }
+    return;
+  }
+  // the read's promise is kept, so two points picking the same place at once share one request
+  if (!_oiLocHrs[locId]) _oiLocHrs[locId] = atGetOne(TABLES.LOCATIONS, locId)
+    .then(r => (r && r.fields && r.fields['Opening Hours']) || '')
+    .catch(e => { delete _oiLocHrs[locId]; throw e; });
+  let hours;
+  try { hours = await _oiLocHrs[locId]; }
+  catch (e) { return; } // atGetOne already logged it and told the user; the point keeps «όλη η ημέρα»
+  // the place or the day changed while the read was out: that newer change fills it
+  if ((document.getElementById(`lv_${type}_${i}`)?.value || '') !== locId || (document.getElementById(`dt_${type}_${i}`)?.value || '') !== day) return;
+  if (!mine && (tf.value || tt.value)) return; // typed while the read was out
+  const h = LocHours.on(hours, day);
+  if (!h || (!h.from && !h.to)) {
+    clear();
+    if (h && h.closed) toast(`${_fhLocationsMap[locId] || 'Η τοποθεσία'}: κλειστά ${LocHours.dayName(h, 'el')} ${h.date}`, 'warn');
+    return;
+  }
+  tf.value = h.from || ''; tt.value = h.to || '';
+  tf.dataset.auto = '1'; tt.dataset.auto = '1';
+  if (!cell.classList.contains('open')) { cell.classList.add('open'); cell.dataset.auto = '1'; }
+}
+// One listener set for every open of the form (the form is redrawn, the document stays): a pick, a day, a typed hour.
+document.addEventListener('fh:picked', e => {
+  const m = /^(l|u)_(\d+)$/.exec((e.detail && e.detail.id) || '');
+  if (m && e.target.closest && e.target.closest('#oi2')) _oiLocHoursFill(m[1], +m[2]);
+});
+document.addEventListener('change', e => {
+  const m = /^dt_(l|u)_(\d+)$/.exec(e.target.id || '');
+  if (m && e.target.closest('#oi2')) _oiLocHoursFill(m[1], +m[2]);
+});
+document.addEventListener('input', e => {
+  const m = /^t[ft]_(l|u)_(\d+)$/.exec(e.target.id || '');
+  if (!m || !e.target.closest('#oi2')) return;
+  // a typed hour is the dispatcher's: both ends stop following the place
+  ['tf', 'tt'].forEach(k => { const x = document.getElementById(`${k}_${m[1]}_${m[2]}`); if (x) delete x.dataset.auto; });
+  const cell = document.getElementById(`hrs_${m[1]}_${m[2]}`); if (cell) delete cell.dataset.auto;
+});
 // The national side of the order (where the VS ticks live): an import's deliveries, an export's loadings.
 function _oiNatSide() {
   const d = document.getElementById('f_Direction')?.value;
@@ -765,7 +826,7 @@ function _oiSegPick(id, btn) {
   seg.parentElement?.querySelector('.oi-req-msg')?.remove();
   if (id === 'f_PalletType') { peSyncPalletType('f', inp.value); _oiPeSeg(); _oiExAll(); }
   if (id === 'f_Direction') { _oiCols(); _oiVsSync(); }
-  if (id === 'f_ReeferMode') _oiBalanceUpdate();
+  if (id === 'f_ReeferMode') { _oiBalanceUpdate(); if (typeof IntlGroup !== 'undefined') IntlGroup.reeferPicked(inp.value); }
 }
 // PE as two buttons over the shared radios (core/form-helpers.js): the radios stay the source peRead reads.
 function _oiPeHtml(f, isEdit) {
@@ -941,13 +1002,19 @@ async function duplicateIntlOrder(recId) {
   }
 }
 
-async function _openModal(recId, f, _clientLabelOverride, _scanPrefill, _piece) {
+async function _openModal(recId, f, _clientLabelOverride, _scanPrefill, _piece, _mount) {
+  // The one form for a single load and a groupage (owner 15/11, modules/orders_intl_group.js): every way into the
+  // form (new, edit, scan, piece, duplicate, pre-order) goes through the shell, which calls back here with _mount =
+  // the element of one order. Without the shell (flag off) the form opens alone, as before.
+  if (!_mount && typeof IntlGroup !== 'undefined' && IntlGroup.on()) return IntlGroup.openFrom(recId, f, _clientLabelOverride, _scanPrefill, _piece);
   INTL_ORDERS._createdId = null; // a fresh modal never inherits a previous attempt's order
   INTL_ORDERS._markPending = null; // nor a lot mark that failed in another one
   INTL_ORDERS._whPool = null;      // nor the warehouse list of another form
   // The record this form was opened with (WP-A): the save decides from it
   // whether the order already HAS a Veroia day to keep (VsDates.vsCdOnSave).
-  INTL_ORDERS._loadedFields = recId ? (f || null) : null;
+  // A copy (T208): the list's record can be updated in place while the form is open; the save must compare with
+  // what the form showed, not with that.
+  INTL_ORDERS._loadedFields = recId ? (f ? JSON.parse(JSON.stringify(f)) : null) : null;
   // Bug 11/8: από το Weekly η φόρμα άνοιγε ΠΡΙΝ φορτωθούν οι τοποθεσίες
   // (το init της σελίδας Orders δεν έχει τρέξει) → η αναζήτηση έδειχνε κενά.
   try { await fhLoadLocations(); } catch(e) { console.warn('locations preload:', e.message); }
@@ -1056,7 +1123,7 @@ async function _openModal(recId, f, _clientLabelOverride, _scanPrefill, _piece) 
   let body = `
   <div class="oi2" id="oi2">
     <div class="oi2-sec">Πελάτης</div>
-    <div class="oi2-f">
+    <div class="oi2-f oi2-dirrow">
       <span>Κατεύθυνση</span>
       ${_oiSegHtml('f_Direction', [['Export', 'ΕΞΑΓΩΓΗ'], ['Import', 'ΕΙΣΑΓΩΓΗ']], f['Direction'] || '', _isPiece, _isPiece ? 'Κομμάτι από απόθεμα = εισαγωγή από την αποθήκη' : '')}
     </div>
@@ -1150,11 +1217,11 @@ async function _openModal(recId, f, _clientLabelOverride, _scanPrefill, _piece) 
     : SK.mode === 'pieceEdit' ? 'Επεξεργασία κομματιού από απόθεμα'
     : INTL_ORDERS._preConvert ? 'Μετατροπή pre-order σε παραγγελία'
     : isEdit ? (f['Order No'] ? 'Παραγγελία #' + f['Order No'] : 'Επεξεργασία παραγγελίας') : 'Νέα παραγγελία';
-  openModal(_title, body, footer);
+  if (_mount) _mount.innerHTML = body; else openModal(_title, body, footer);
   // The head line (Φ1 / Φ2 / Φ6): a grey «where → where · day» on an order, the lot chip on a piece, «Από PDF» on a
   // new order. Children of #modalTitle, so the next openModal (textContent) removes them — nothing leaks into
   // another form.
-  const _hdr = document.getElementById('modalTitle');
+  const _hdr = _mount ? null : document.getElementById('modalTitle');
   if (_hdr) {
     const sub = SK.mode === 'pieceNew' ? _oiPieceTitle(SK).replace(/^Κομμάτι από απόθεμα · /, '')
       : isEdit ? await _oiRouteLine(_loadStops, _unloadStops) : '';
@@ -1299,7 +1366,8 @@ function _oiPrefillUndo() {
 
 // The one summary line (Φ1–Φ6, Φ4 β2 / γ): pallets loaded → delivered, the exchange, the Veroia day and its pallets,
 // the truck fill. Display only — it blocks nothing and writes nothing (owner 31/10: warnings, not refusals).
-// 33 = the truck capacity the scan preview already checks against.
+// The truck fill is against the capacity for the order's Pallet Type (core/load-plan.js, owner 17/11: 33 euro, 26
+// industrial), the same number the scan preview checks against.
 function _oiBalanceUpdate() {
   const el = document.getElementById('oiBalance'); if (!el) return;
   const rows = t => _oiRows(t).map(r => ({ r, pal: parseFloat(r.querySelector('[id^="pal_"]')?.value) || 0 }));
@@ -1344,7 +1412,8 @@ function _oiBalanceUpdate() {
     const day = _oiVsDay();
     parts.push(`<span class="oi2-vschip">Βέροια${day ? ' ' + escapeHtml(day) : ''} · ${vsPal} παλέτες</span>`);
   }
-  if (sL > 33) parts.push(`<span class="warn">γέμισμα φορτηγού ${sL}/33</span>`);
+  const cap = LoadPlan.tally([{ n: sL, type: document.getElementById('f_PalletType')?.value }]).cap;
+  if (sL > cap) parts.push(`<span class="warn">γέμισμα φορτηγού ${sL}/${cap}</span>`);
   el.innerHTML = parts.join('<span class="oi2-dot">·</span>');
 }
 // The day shown in the Veroia chip: the estimate the save would send (Export = loading + 1, Import = delivery − 1,
@@ -1379,6 +1448,7 @@ function _addStop(type) {
   if (next >= 10) document.getElementById('btn_add'+(type==='l'?'L':'U')).style.display='none';
   _oiCols();
   _oiVsSync();
+  if (typeof IntlGroup !== 'undefined') IntlGroup.changed();
 }
 
 // Owner 12/8: «αν κατά λάθος προσθέσω ένα έξτρα, δεν υπάρχει επιλογή να το
@@ -1391,6 +1461,7 @@ function _removeStop(type, i) {
   if (btn) btn.style.display = '';
   _oiCols();
   _oiVsSync();
+  if (typeof IntlGroup !== 'undefined') IntlGroup.changed();
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2708,7 +2779,100 @@ async function _syncGroupageLines(orderId, noId, orderFields, natFields) {
 }
 
 
-async function submitIntlOrder(recId) {
+// G (optional, from the one form's shell, modules/orders_intl_group.js — owner 15/11):
+//   dryRun    run every check of the save and stop before the first write (a groupage checks all its orders before
+//             it writes any, so a refusal on order 3 cannot leave orders 1–2 saved and 3–5 missing)
+//   dupAsked  the duplicate-reference questions were already answered in the dry run (asked once, not twice)
+//   stopPos   (t, i) → { num, seq }: the point's number inside its order and, in a groupage, its place in the load
+//             (113 «Load Seq»), both from the side panel's drag
+//   gid       the Group ID every order of the groupage carries while it is written (the shell writes the full one,
+//             with the order list the old Weekly reads, once all are saved)
+//   inherit   the load's truck / partner / match for an order joining a load that already has one (owner 15/11, 5)
+//   noFinish  the shell closes and repaints once, after the last order
+// The outcome is left on INTL_ORDERS._lastSave ({ ok, id }) for the shell; a plain call works exactly as before.
+// ── T208 (ValueDriven 30/11/2026): an edit sends only what changed, with `_expect` ──────────────────────────────
+// The form used to send every field back, so a field another user changed while it was open (a price, a date, a
+// stop's pallets) was silently put back to the old value, and two edits of one field were last-write-wins (owner's
+// goal 1, WhatsApp 30/11/2026). Same rule as the entity forms (#350): compare with what the form SHOWED when it
+// opened (INTL_ORDERS._loadedFields), send only the labels that differ, and `_expect` = what it showed for them, so
+// the Worker answers 409 with nothing written when the row no longer holds it (worker/src/index.js «_expect», §g.2).
+// Same comparator as the Worker (WI4.sameValue, shared vectors).
+//   - 'Veroia Switch' always goes, checked: plan_bridge_on_order fires on an UPDATE that names veroia_switch (no
+//     WHEN), so every save still re-runs the Veroia chain as before (CLAUDE.md, sync chain); a VS someone else
+//     changed meanwhile is a 409, never put back.
+//   - The stops are still written whole after this PATCH (stopsSave), so the order's header labels the stops feed
+//     (the two dates, and the place and pallets of every stop row in use) are checked even when unchanged: a change
+//     someone else made there meanwhile is a 409 here, before stopsSave could write the old stops back over it
+//     (code review 30/11). Still last-write-wins: what lives on the stops alone, e.g. the day of a point that is not
+//     the earliest, or the hours.
+//   - 'Cross-dock Date' is read back as 'VS CD Date' (one column, two labels): compared and checked against that.
+//   - At most 12 labels are checked (EXPECT_MAX_LABELS), in this order: the Veroia Switch, what changed, the stop
+//     labels (the dates, then point by point, loading and delivery side by side); past 12 the rest are written
+//     unchecked, and the stop labels cut are returned in `cut` so the caller logs them.
+// Returns { send, expect, unchecked, cut }: `send` is what to PATCH, `expect` null when nothing is checked.
+const OI_EXPECT_READ_LABEL = Object.freeze({ 'Cross-dock Date': 'VS CD Date' });
+const OI_EXPECT_ANCHOR = 'Veroia Switch';
+function oiStopGuardLabels(fields, seen) {
+  const out = ['Loading DateTime', 'Delivery DateTime'];
+  const used = (k) => { const a = fields[k], b = seen[k]; return (Array.isArray(a) ? a.length : a != null && a !== '') || (Array.isArray(b) ? b.length : b != null && b !== ''); };
+  // point by point, both sides: a long loading side must not leave the delivery side unchecked at the cap
+  for (let i = 1; i <= 10; i++) {
+    for (const side of ['Loading', 'Unloading']) {
+      if (!used(`${side} Location ${i}`) && !used(`${side} Pallets ${i}`)) continue;
+      out.push(`${side} Pallets ${i}`, `${side} Location ${i}`);
+    }
+  }
+  return out.filter((k) => Object.prototype.hasOwnProperty.call(fields, k) || Object.prototype.hasOwnProperty.call(seen, k));
+}
+function oiPatchPlan(fields, seen, sameValue) {
+  if (!seen || typeof sameValue !== 'function') return { send: fields, expect: null, unchecked: !!seen, cut: [] };
+  const readLabel = (k) => OI_EXPECT_READ_LABEL[k] || k;
+  const before = (k) => { const v = seen[readLabel(k)]; return v === undefined ? null : v; };
+  const send = {};
+  const changed = [];
+  for (const k of Object.keys(fields)) {
+    if (sameValue(fields[k], before(k), readLabel(k))) continue;
+    send[k] = fields[k];
+    changed.push(k);
+  }
+  // the anchor first whether it changed or not: past the cap it would go out unchecked (code review round 2)
+  const labels = changed.filter((k) => k !== OI_EXPECT_ANCHOR);
+  if (Object.prototype.hasOwnProperty.call(fields, OI_EXPECT_ANCHOR)) {
+    send[OI_EXPECT_ANCHOR] = fields[OI_EXPECT_ANCHOR];
+    labels.unshift(OI_EXPECT_ANCHOR);
+  }
+  const guards = oiStopGuardLabels(fields, seen).filter((k) => !labels.includes(k));
+  labels.push(...guards);
+  const expect = {};
+  for (const k of labels.slice(0, 12)) expect[k] = before(k);
+  return { send, expect: labels.length ? expect : null, unchecked: false, cut: labels.slice(12) };
+}
+// The 409's fields in the form's words; a link answers with a record id, so it is named, never shown.
+const OI_FIELD_GR = Object.freeze({
+  Goods: 'Εμπόρευμα', Price: 'Τιμή', Reference: 'Reference', Notes: 'Σημειώσεις', Client: 'Πελάτης',
+  Direction: 'Κατεύθυνση', 'Pallet Type': 'Τύπος παλέτας', 'Refrigerator Mode': 'Ψυγείο', 'Temperature °C': 'Θερμοκρασία',
+  'Temp Per CMR': 'Κατά CMR', 'Gross Weight kg': 'Μικτό βάρος', 'Pallet Exchange': 'Αλλαγή παλετών',
+  'High Risk Flag': 'Υψηλό ρίσκο', 'Veroia Switch': 'Veroia Switch', 'National Groupage': 'Εθνικό groupage',
+  'Loading DateTime': 'Φόρτωση', 'Delivery DateTime': 'Εκφόρτωση', 'Cross-dock Date': 'Ημέρα Βέροιας', 'VS CD Date': 'Ημέρα Βέροιας',
+  'Group ID': 'Groupage', Truck: 'Φορτηγό', Trailer: 'Ρυμούλκα', Driver: 'Οδηγός', Partner: 'Συνεργάτης',
+});
+function oiConflictText(res) {
+  const name = (l) => {
+    const m = /^(Loading|Unloading) (Location|Pallets) (\d+)$/.exec(l);
+    if (m) return (m[1] === 'Loading' ? 'Φόρτωση ' : 'Εκφόρτωση ') + m[3] + (m[2] === 'Pallets' ? ' παλέτες' : '');
+    return OI_FIELD_GR[l] || l;
+  };
+  return ((res && res.fields) || []).map((l) => {
+    const v = ((res && res.current) || {})[l];
+    if (Array.isArray(v) || /^rec[A-Za-z0-9]{6,}$/.test(String(v))) return name(l);
+    if (typeof v === 'boolean') return `${name(l)}: ${v ? 'ναι' : 'όχι'}`;
+    return `${name(l)}: ${v == null || v === '' ? 'κενό' : '«' + v + '»'}`;
+  }).join(', ');
+}
+
+async function submitIntlOrder(recId, G) {
+  G = G || null;
+  INTL_ORDERS._lastSave = null;
   const btn = document.getElementById('btnSubmit');
   if (btn) { btn.textContent = 'Αποθήκευση…'; btn.disabled = true; }
   // 14/9: the ORDER row is written before its stops. When the stops failed, the
@@ -2727,7 +2891,7 @@ async function submitIntlOrder(recId) {
   // fails the order is NOT saved, so the line stays on screen to be read.
   // The re-read after a refusal repaints the field with the base's value, so
   // «still changed?» would read false — the save's own answer decides.
-  if (_oiChargeChanged() && !(await _oiChargeSave())) {
+  if (!(G && G.dryRun) && _oiChargeChanged() && !(await _oiChargeSave())) {
     if (btn) { btn.textContent = 'Αποθήκευση'; btn.disabled = false; }
     // The reason is in the band at the top; Save is a sticky footer (review P3).
     document.getElementById('oiLotCharge')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -2739,7 +2903,7 @@ async function submitIntlOrder(recId) {
     // retries ONLY the mark; saving the order again would re-run every cascade.
     // Unticked meanwhile → no mark: this press is an ordinary save again.
     if (INTL_ORDERS._markPending && !document.getElementById('f_StockLot')?.checked) INTL_ORDERS._markPending = null;
-    if (recId && INTL_ORDERS._markPending === recId) {
+    if (recId && INTL_ORDERS._markPending === recId && !(G && G.dryRun)) {
       const _ctx = INTL_ORDERS._markPendingCtx || { recId, savedOrderId: recId, fields: {}, wasPre: false };
       if (!(await _oiMarkLot(recId, _ctx))) return;
       await _oiFinishSave(_ctx);
@@ -2768,7 +2932,14 @@ async function submitIntlOrder(recId) {
     // Those cascades re-run on every order save; with the tick they used to
     // untick VS (deleting the executed Veroia leg) and rewrite the stops. Other
     // edits of the form are saved first, by an ordinary save without the tick.
-    if (recId && _lotWanted && _oiMarkExisting(_SK)) {
+    // Inside a groupage a lot is refused by the base today (057 lot_grouped); the owner said yes to it (15/11, 2), which
+    // needs a base change first. Said before anything is written, never a half-saved groupage.
+    if (G && G.gid != null && _lotWanted) {
+      showErrorToast('«Σε απόθεμα» μέσα σε groupage δεν γίνεται ακόμη (θέλει αλλαγή στη βάση) — δεν αποθηκεύτηκε τίποτα', 'warn', 10000);
+      if (btn) { btn.textContent = 'Αποθήκευση'; btn.disabled = false; }
+      return;
+    }
+    if (recId && _lotWanted && _oiMarkExisting(_SK) && !(G && G.dryRun)) {
       const _stop = msg => { showErrorToast(msg, 'warn', 10000); if (btn) { btn.textContent = 'Αποθήκευση'; btn.disabled = false; } };
       if (_SK.markWhy) return _stop('Δεν γίνεται παρτίδα: ' + _SK.markWhy + ' — δεν αποθηκεύτηκε τίποτα');
       if (_oiFormSnap() !== INTL_ORDERS._formSnap) return _stop('Πρώτα αποθήκευσε τις άλλες αλλαγές χωρίς «Παρτίδα», μετά τσέκαρε «Παρτίδα» — δεν αποθηκεύτηκε τίποτα');
@@ -2898,7 +3069,7 @@ async function submitIntlOrder(recId) {
       // a stored point left with no REF at all (its own erased, the order has none) is cleared, never left holding
       // the old one: _stopObjToFields drops an empty ref, so it is named through refClear (the base gets null)
       const lRef = ownRef || _stopRef || null;
-      if (locId) _formStops.push({ recordId: sid, stopNumber: ++_seqL, stopType: 'Loading', locationId: locId, pallets: parseFloat(pal) || 0, dateTime: dt || null, clientId: clientId || null, ref: lRef, ...(sid && !lRef ? { refClear: null } : {}), goods: _stopGoods || null, temp: _stopTemp ? parseFloat(_stopTemp) : null, ..._stopExtras('l', i, sid, parseFloat(pal) || 0) });
+      if (locId) _formStops.push({ _row: i, recordId: sid, stopNumber: ++_seqL, stopType: 'Loading', locationId: locId, pallets: parseFloat(pal) || 0, dateTime: dt || null, clientId: clientId || null, ref: lRef, ...(sid && !lRef ? { refClear: null } : {}), goods: _stopGoods || null, temp: _stopTemp ? parseFloat(_stopTemp) : null, ..._stopExtras('l', i, sid, parseFloat(pal) || 0) });
     }
     let _seqU = 0;
     for (let i = 1; i <= 10; i++) {
@@ -2906,7 +3077,21 @@ async function submitIntlOrder(recId) {
       const pal   = document.getElementById('pal_u_'+i)?.value;
       const dt    = document.getElementById('dt_u_'+i)?.value;
       const sid   = document.getElementById('sid_u_'+i)?.value || null;
-      if (locId) _formStops.push({ recordId: sid, stopNumber: ++_seqU, stopType: 'Unloading', locationId: locId, pallets: parseFloat(pal) || 0, dateTime: dt || null, clientId: clientId || null, ref: _stopRef || null, goods: _stopGoods || null, temp: _stopTemp ? parseFloat(_stopTemp) : null, ..._stopExtras('u', i, sid, parseFloat(pal) || 0) });
+      if (locId) _formStops.push({ _row: i, recordId: sid, stopNumber: ++_seqU, stopType: 'Unloading', locationId: locId, pallets: parseFloat(pal) || 0, dateTime: dt || null, clientId: clientId || null, ref: _stopRef || null, goods: _stopGoods || null, temp: _stopTemp ? parseFloat(_stopTemp) : null, ..._stopExtras('u', i, sid, parseFloat(pal) || 0) });
+    }
+
+    // The side panel's order (owner 15/11): the point's number inside its order follows the drag, and in a groupage
+    // its place in the whole load goes to «Load Seq» (113). The stop keeps its record (stopsSave matches by id), so a
+    // reorder only renumbers — pallet movements and the national shipment stay tied to the same stop.
+    if (G && typeof G.stopPos === 'function') {
+      for (const s of _formStops) {
+        const p = G.stopPos(s.stopType === 'Loading' ? 'l' : 'u', s._row);
+        if (!p) continue;
+        if (p.num) s.stopNumber = p.num;
+        if (p.seq !== undefined) s.loadSeq = p.seq;   // a number in a groupage; null clears a place left from one
+      }
+      const _tk = s => (s.stopType === 'Loading' ? 0 : 1);
+      _formStops.sort((a, b) => _tk(a) - _tk(b) || a.stopNumber - b.stopNumber);
     }
 
     // Auto-create Cross-dock stop for Veroia Switch orders
@@ -2923,12 +3108,19 @@ async function submitIntlOrder(recId) {
       // cross-dock by the same Δ, once (069_hub_day_once). The Cross-dock stop
       // then goes without DateTime (_stopObjToFields leaves an empty one out),
       // so stopsSave keeps the day the base gave it.
-      const _ld = _formStops.find(s => s.stopType === 'Loading' && s.dateTime);
-      const _ud = _formStops.find(s => s.stopType === 'Unloading' && s.dateTime);
+      // A groupage member (G.gid) reads the earliest point, the day its own «Loading/Delivery DateTime» get below, so
+      // «export = loading + 1» holds between the two fields after a drag (16/11). A single load reads its first point,
+      // as before the side panel.
+      const _gEarly = t => { const d = G && G.gid != null ? LoadGroup.earliest(_formStops.filter(s => s.stopType === t).map(s => s.dateTime)) : null; return d ? { dateTime: d } : null; };
+      const _ld = _gEarly('Loading') || _formStops.find(s => s.stopType === 'Loading' && s.dateTime);
+      const _ud = _gEarly('Unloading') || _formStops.find(s => s.stopType === 'Unloading' && s.dateTime);
       const _cdRule = VsDates.vsCdOnSave(recId ? INTL_ORDERS._loadedFields : null,
         { vs: true, dir: fields['Direction'], loading: _ld && _ld.dateTime, delivery: _ud && _ud.dateTime });
       const _cdDt = _cdRule.send && _cdRule.cd ? _cdRule.cd + 'T12:00:00.000Z' : null;
-      if (_cdRule.send) fields['Cross-dock Date'] = _cdDt;
+      // The order's column is a date: the plain day, so a second press after this form's own write compares equal
+      // with what the row now holds (the noon value read as another day by the `_expect` check, code review 30/11).
+      // The stop keeps its noon datetime.
+      if (_cdRule.send) fields['Cross-dock Date'] = _cdRule.cd || null;
       _formStops.push({ stopNumber: 1, stopType: 'Cross-dock', locationId: F.VEROIA_LOC, pallets: _cdPal, dateTime: _cdDt, clientId: clientId || null, ref: _stopRef || null, goods: _stopGoods || null, temp: _stopTemp ? parseFloat(_stopTemp) : null });
     } else {
       fields['Cross-dock Date'] = null;
@@ -2937,8 +3129,13 @@ async function submitIntlOrder(recId) {
     // Derive order-level summary fields from stops (needed for filters, sorting, weekly views)
     const _firstLoad = _formStops.find(s => s.stopType === 'Loading');
     const _firstUnload = _formStops.find(s => s.stopType === 'Unloading');
-    if (_firstLoad?.dateTime) fields['Loading DateTime'] = _firstLoad.dateTime;
-    if (_firstUnload?.dateTime) fields['Delivery DateTime'] = _firstUnload.dateTime;
+    // The order's day = the EARLIEST day of its points (16/11): after a drag in the side panel point #1 can be a later
+    // day, and the week board, the lists and the «delivery before loading» check below read these two fields.
+    // The Veroia day above reads the same in a groupage; a single load keeps its first point (_ld/_ud).
+    const _earliestDt = t => LoadGroup.earliest(_formStops.filter(s => s.stopType === t).map(s => s.dateTime));
+    const _ldEarly = _earliestDt('Loading'), _udEarly = _earliestDt('Unloading');
+    if (_ldEarly) fields['Loading DateTime'] = _ldEarly;
+    if (_udEarly) fields['Delivery DateTime'] = _udEarly;
     // Total Pallets is a computed field in Airtable — do not write to it
 
     // Write flat Location fields so Airtable formulas (Loading Summary, Order Number) work
@@ -2956,14 +3153,17 @@ async function submitIntlOrder(recId) {
       fields[`Unloading Pallets ${i+1}`]  = us?.pallets || null;
     }
 
+    if (G && G.gid != null) fields['Group ID'] = G.gid;
+    if (G && G.inherit) Object.assign(fields, G.inherit);
+
     // Validate required fields
     const _vErrors = [];
-    if (!fields['Direction'])            _vErrors.push('Direction is required');
-    if (!clientId)                       _vErrors.push('Client is required');
-    if (!_firstLoad?.locationId)         _vErrors.push('Loading Location 1 is required');
-    if (!_firstUnload?.locationId)       _vErrors.push('Delivery Location 1 is required');
-    if (!fields['Loading DateTime'])     _vErrors.push('Loading Date (Stop 1) is required');
-    if (!fields['Delivery DateTime'])    _vErrors.push('Delivery Date (Stop 1) is required');
+    if (!fields['Direction'])            _vErrors.push('Λείπει η κατεύθυνση (εξαγωγή ή εισαγωγή)');
+    if (!clientId)                       _vErrors.push('Λείπει ο πελάτης');
+    if (!_firstLoad?.locationId)         _vErrors.push('Λείπει ο τόπος φόρτωσης');
+    if (!_firstUnload?.locationId)       _vErrors.push('Λείπει ο τόπος παράδοσης');
+    if (!fields['Loading DateTime'])     _vErrors.push('Λείπει η ημέρα φόρτωσης');
+    if (!fields['Delivery DateTime'])    _vErrors.push('Λείπει η ημέρα παράδοσης');
     // A piece never asks PE (Ε5: counted once, at the lot's loading) — pieceFields sends false.
     if (_pe === null && !recId && _SK.mode !== 'pieceNew') _vErrors.push(peMarkMissing('f'));
     if (_lotWanted) {
@@ -2987,20 +3187,23 @@ async function submitIntlOrder(recId) {
     // Date cross-validation
     if (fields['Loading DateTime'] && fields['Delivery DateTime']) {
       if (new Date(fields['Delivery DateTime']) < new Date(fields['Loading DateTime'])) {
-        _vErrors.push('Delivery date cannot be before loading date');
+        _vErrors.push('Η ημέρα παράδοσης είναι πριν από την ημέρα φόρτωσης');
       }
     }
     // Crash-test fix: reject negative pallet counts on any stop
     for (let i = 1; i <= 10; i++) {
       const lPal = parseFloat(document.getElementById('pal_l_'+i)?.value);
       const uPal = parseFloat(document.getElementById('pal_u_'+i)?.value);
-      if (Number.isFinite(lPal) && lPal < 0) { _vErrors.push(`Loading ${i}: pallets cannot be negative`); break; }
-      if (Number.isFinite(uPal) && uPal < 0) { _vErrors.push(`Delivery ${i}: pallets cannot be negative`); break; }
+      if (Number.isFinite(lPal) && lPal < 0) { _vErrors.push(`Φόρτωση ${i}: οι παλέτες δεν μπορεί να είναι αρνητικές`); break; }
+      if (Number.isFinite(uPal) && uPal < 0) { _vErrors.push(`Παράδοση ${i}: οι παλέτες δεν μπορεί να είναι αρνητικές`); break; }
     }
 
     _vErrors.push(..._exBad);
     if (_vErrors.length) {
-      showErrorToast(_vErrors.join(' | '), 'warn', 8000);
+      // In a groupage the order that stops the save is named first (owner 15/11: «δεν αποθηκεύτηκε» with no word of which
+      // order — a stock piece opened with its delivery still empty). The words are the dispatcher's, never a code.
+      const _who = G && G.label ? G.label + ': ' : '';
+      showErrorToast(_who + _vErrors.join(' · ') + (_who ? ' — δεν αποθηκεύτηκε τίποτα' : ''), 'warn', 10000);
       throw new Error('validation');
     }
 
@@ -3024,7 +3227,7 @@ async function submitIntlOrder(recId) {
     // ── Pre-save check: auto-restore CL if GL lines are Assigned ───
     // Not after day L (F5): the GL/CL/NL are history then, and releasing a truck would delete a historical CL
     // and NL; the VS side of the order is the base's bridge (_syncVeroiaSwitch → _vsAfterCutover).
-    if (recId && fields['National Groupage'] && fields['Veroia Switch']
+    if (!(G && G.dryRun) && recId && fields['National Groupage'] && fields['Veroia Switch']
         && !(typeof PlanConfig !== 'undefined' && (await PlanConfig.load({ fresh: true })).state === 'after')) {
       try {
         // Find GL lines linked to this intl order via Linked International Order (JS filter)
@@ -3068,7 +3271,7 @@ async function submitIntlOrder(recId) {
 
     // Duplicate guard — only on CREATE (not edit) AND only if Reference is set.
     // Asks the user to confirm before saving a duplicate.
-    if (!recId && fields['Reference'] && typeof findDuplicateOrders === 'function') {
+    if (!(G && G.dupAsked) && !recId && fields['Reference'] && typeof findDuplicateOrders === 'function') {
       const dupes = await findDuplicateOrders(fields['Reference'], TABLES.ORDERS);
       if (dupes.length) {
         const list = dupes.map(d => {
@@ -3092,7 +3295,7 @@ async function submitIntlOrder(recId) {
 
     // Φύλακας #5 (owner 10/8): νέο order με Reference που υπάρχει ήδη →
     // soft confirm, όχι σιωπηλό διπλό. Μόνο σε δημιουργία, όχι σε edit.
-    if (!recId && fields['Reference']) {
+    if (!(G && G.dupAsked) && !recId && fields['Reference']) {
       try {
         const esc = String(fields['Reference']).replace(/'/g, "\\'");
         const dups = await atGetAll(TABLES.ORDERS, { filterByFormula: `{Reference}='${esc}'` }, false);
@@ -3108,6 +3311,11 @@ async function submitIntlOrder(recId) {
     // Πρώτη κατάσταση του λεξιλογίου (DESIGN.md ΜΕΡΟΣ Ε) στη δημιουργία ΜΟΝΟ:
     // στην επεξεργασία το Status ανήκει στο popover ανάθεσης, δεν το ξαναγράφει
     // η φόρμα.
+    if (G && G.dryRun) {
+      INTL_ORDERS._lastSave = { ok: true, dry: true };
+      if (btn) { btn.textContent = 'Αποθήκευση'; btn.disabled = false; }
+      return;
+    }
     if (!recId && !fields['Status']) fields['Status'] = 'Pending';
     // Pre-order conversion: the six required fields passed above, so the row
     // stops being provisional here — same id, no new order. The country goes
@@ -3122,6 +3330,9 @@ async function submitIntlOrder(recId) {
 
     // 057: a new piece = the form + the lot's locks (never Price, never PE).
     if (_SK.mode === 'pieceNew') fields = OrdersStock.pieceFields(_SK.lot, _SK.presets, fields);
+    // A piece joining a groupage that already has a vehicle keeps the load's status (pieceFields sets «Pending»
+    // unless its presets say otherwise; the truck it inherited stays).
+    if (_SK.mode === 'pieceNew' && G && G.inherit && G.inherit['Status']) fields['Status'] = G.inherit['Status'];
     // Unticked on a lot: the lot goes BEFORE the order save — while it is a
     // lot the base refuses a destination that is not a warehouse. Native
     // confirm on purpose: confirmAction draws in this same #modal and would
@@ -3142,15 +3353,48 @@ async function submitIntlOrder(recId) {
       _SK.unmarked = _unmarked = true;
     }
 
-    const result = recId
-      ? await atSafePatch(TABLES.ORDERS, recId, fields)
-      : await atCreate(TABLES.ORDERS, fields);
-    _written = true;
+    // T208: an edit sends only what changed since the form opened, with `_expect` (oiPatchPlan); `fields` stays
+    // whole for every step after this write. A new order, or a retry of one this form created, goes whole.
+    let result;
+    if (recId) {
+      const plan = oiPatchPlan(fields, INTL_ORDERS._loadedFields, typeof WI4 !== 'undefined' && WI4 ? WI4.sameValue : null);
+      if (plan.unchecked && typeof logError === 'function') logError(new Error('WI4.sameValue missing: order edit sent whole, no _expect'), 'submitIntlOrder ' + recId);
+      // past 12 labels the rest go unchecked: said in the error log, not to the user (the save itself is fine)
+      if (plan.cut.length && typeof logError === 'function') logError(new Error('_expect cap: unchecked ' + plan.cut.join(', ')), 'submitIntlOrder ' + recId);
+      try {
+        result = await atSafePatch(TABLES.ORDERS, recId, plan.send, plan.expect ? { expect: plan.expect } : undefined);
+      } catch (e) {
+        // A label the Worker cannot check is a 400 that would block every save of this order: the same changed
+        // fields go out once more without the check, and the label is logged so it can be fixed (never in silence).
+        if (!plan.expect || !/_expect/.test(String(e && e.message))) throw e;
+        if (typeof logError === 'function') logError(e, 'submitIntlOrder _expect refused, sent without it ' + recId);
+        result = await atSafePatch(TABLES.ORDERS, recId, plan.send);
+      }
+    } else {
+      result = await atCreate(TABLES.ORDERS, fields);
+    }
     if (result?.conflict) {
-      if (_unmarked) showErrorToast('Η παρτίδα καταργήθηκε, η παραγγελία ΔΕΝ αποθηκεύτηκε — άλλαξε από άλλον χρήστη: κάνε Ανανέωση και ξανακάνε την αλλαγή', 'warn', 12000);
-      else toast('Η εγγραφή άλλαξε από άλλον χρήστη — κάνε Ανανέωση και ξαναδοκίμασε','warn');
+      // Nothing was written. The form stays open with what the user typed; what is there now is said per field.
+      if (btn) { btn.textContent = 'Αποθήκευση'; btn.disabled = false; }
+      // The page's records are not the cache: reopening without Ανανέωση shows the same old values (T218: Orders
+      // and the Weekly do not redraw by themselves), so the message says to refresh first.
+      const now = oiConflictText(result);
+      // the same three authors as the boards (WI4.describeConflict): a trigger, me in another tab, a named user
+      let me = '';
+      try { me = (typeof user !== 'undefined' && user && user.username) || ''; } catch (_) { me = ''; }
+      // no audit row names an author (by null): the Worker's contract is to say so, never to guess a colleague
+      const who = result.by === 'auto' ? 'μια αυτόματη ενημέρωση άλλαξε την παραγγελία'
+        : me && result.by === me ? 'την άλλαξες εσύ (άλλη καρτέλα ή πριν την ανανέωση)'
+        : result.by == null || result.by === '' ? 'η παραγγελία άλλαξε'
+        : (result.by !== 'user' ? result.by : 'άλλος χρήστης') + ' άλλαξε την παραγγελία';
+      const tail = (now ? ' (τώρα ' + now + ')' : '') + ' · κλείσε τη φόρμα, κάνε Ανανέωση και ξανακάνε την αλλαγή';
+      if (_unmarked) showErrorToast('Η παρτίδα καταργήθηκε, η παραγγελία ΔΕΝ αποθηκεύτηκε: ' + who + tail, 'warn', 15000);
+      else showErrorToast('Η παραγγελία δεν αποθηκεύτηκε: ' + who + ' από τότε που άνοιξες τη φόρμα' + tail, 'warn', 15000);
+      invalidateCache(TABLES.ORDERS);
+      INTL_ORDERS._lastSave = { ok: false, conflict: true };
       return;
     }
+    _written = true;
 
     if (result?.error) throw new Error(result.error.message || JSON.stringify(result.error));
     // G-32 (impact map 4/10): a new piece is a piece only if its link landed.
@@ -3295,6 +3539,8 @@ async function submitIntlOrder(recId) {
       try { await window._wiOnPieceSaved(savedOrderId, fields, _SK.presets.context); }
       catch (e) { reportError('Το κομμάτι αποθηκεύτηκε, αλλά η ένταξή του στο φορτηγό δεν ολοκληρώθηκε — δες το Weekly', e); }
     }
+    INTL_ORDERS._lastSave = { ok: true, id: savedOrderId, fields };
+    if (G && G.noFinish) return;
     await _oiFinishSave(_finish);
 
   } catch(e) {
@@ -3308,8 +3554,9 @@ async function submitIntlOrder(recId) {
       showErrorToast(_written ? 'Η παραγγελία αποθηκεύτηκε, αλλά ένα επόμενο βήμα δεν έγινε — ξαναδοκίμασε την Αποθήκευση'
         : _unmarked ? _OI_UNMARKED_NOT_SAVED
         : 'Δεν αποθηκεύτηκε τίποτα — η φόρμα μένει ανοιχτή', 'warn', 8000);
-    } else if (e.message !== 'validation') {
-      reportError('Σφάλμα αποθήκευσης παραγγελίας', e);
+    } else if (!e || e.message !== 'validation') {
+      // finding 10 (25/11): a thrown null / undefined made this line throw in turn — no message, button stuck
+      reportError('Σφάλμα αποθήκευσης παραγγελίας', e || new Error('save failed without an error'));
       if (_unmarked && !_written) showErrorToast(_OI_UNMARKED_NOT_SAVED, 'warn', 12000);
     }
     if (btn) { btn.textContent = 'Αποθήκευση'; btn.disabled = false; }
@@ -3947,7 +4194,9 @@ async function _scanPreview(data) {
     const _ld = data.loading_date ? new Date(data.loading_date) : null;
     const _dd = data.delivery_date ? new Date(data.delivery_date) : null;
     if (_ld && _dd && !isNaN(_ld) && !isNaN(_dd) && _dd < _ld) warns.push('Η παράδοση είναι ΠΡΙΝ τη φόρτωση — έλεγξε τις ημερομηνίες');
-    if (data.pallets && data.pallets > 33) warns.push(`Παλέτες ${data.pallets} > 33 (χωρητικότητα φορτηγού)`);
+    // the capacity for the scanned pallet type (only v2 reads it; none = euro), as the form counts (core/load-plan.js)
+    const palCap = LoadPlan.tally([{ n: data.pallets, type: data.pallet_type }]).cap;
+    if (data.pallets && data.pallets > palCap) warns.push(`Παλέτες ${data.pallets} > ${palCap} (χωρητικότητα φορτηγού)`);
     if (data.temperature_c != null && (data.temperature_c < -30 || data.temperature_c > 30)) warns.push(`Θερμοκρασία ${data.temperature_c}°C εκτός λογικού εύρους`);
     // v2 stop dates live on the stops (the top-level dates above are v1-only).
     if (data._engine === 'v2') {
@@ -4027,7 +4276,9 @@ async function _scanOpenStored() {
   if (r) await _scanOpen(r.matched, r.data);
 }
 
-async function _scanOpen(matched, data) {
+// What a scan puts into the form: the order's fields, the client's label and the points. Shared by the scan of one
+// order (_scanOpen) and by «Από αρχείο» inside a groupage (modules/orders_intl_group.js), so both fill a form alike.
+function _scanFormArgs(matched, data) {
   const f = {};
   if (matched.clientId) f['Client'] = [matched.clientId];
   if (data.reference)   f['Reference'] = String(data.reference);
@@ -4096,10 +4347,14 @@ async function _scanOpen(matched, data) {
   // Register matched locations + client in maps so autocomplete shows the label
   [...ls, ...ds].forEach(s => { if (s._locId && s._locLabel) _fhLocationsMap[s._locId] = s._locLabel; });
   if (matched.clientId && matched.clientLabel) _fhClientsMap[matched.clientId] = matched.clientLabel;
+  return { f, label: matched.clientLabel, prefill: { loadStops, unloadStops } };
+}
 
+async function _scanOpen(matched, data) {
+  const a = _scanFormArgs(matched, data);
   closeModal();
   // Pass scan-derived stops via 4th arg so _openModal can render them
-  await _openModal(null, f, matched.clientLabel, { loadStops, unloadStops });
+  await _openModal(null, a.f, a.label, a.prefill);
 
   // Owner 28/9: the side-by-side review UI (round 3) is gone — the scan opens
   // the plain form, same as before round 3. Only the ORIGINAL file survives,
@@ -4145,7 +4400,13 @@ async function _oiDeleteConfirmText(recId) {
   if (OrdersStock.isLot(f)) return `Διαγραφή παρτίδας ${num} (${pal}p) — το απόθεμα φεύγει μαζί της. Η βάση την αρνείται αν έχουν βγει κομμάτια ή αν τιμολογήθηκε.\n\nΣυνέχεια;`;
   return generic;
 }
+// Owner, dispatcher and accountant delete an international order (owner 4/12/2026, ops T162): the Worker refuses every other
+// role (ORDER_DELETE_ROLES in worker/src/index.js), so the front hides the button and stops here before the confirm.
+// Same list as _NATL_DELETE_ROLES; tests/order-delete-roles.test.mjs keeps the three equal.
+const _INTL_DELETE_ROLES = ['owner', 'dispatcher', 'accountant'];
+function _oiCanDelete() { return _INTL_DELETE_ROLES.includes(typeof ROLE !== 'undefined' ? ROLE : ''); }
 async function deleteIntlOrder(recId, opts) {
+  if (!_oiCanDelete()) { toast('Παραγγελία σβήνουν μόνο owner, dispatcher και accountant', 'warn'); return; }
   if (!confirm(await _oiDeleteConfirmText(recId))) return;
 
   try {
@@ -4153,7 +4414,7 @@ async function deleteIntlOrder(recId, opts) {
     let _delFail = 0;
 
     // 0. The ORDER itself goes FIRST (13/9 dispatcher audit, same as
-    // deleteNatlOrder): a dispatcher may delete only split legs, so the old
+    // deleteNatlOrder; since 4/12 owner and dispatcher delete any order, T162): a dispatcher could then delete only split legs, so the old
     // order-last flow removed every child (loads, stops, ramp, PA) and then got
     // 403 on the order — a live «zombie» with nothing under it. A refused delete
     // now stops here, before anything is touched, and says why. The child
@@ -4576,4 +4837,18 @@ window._pickLinked = fhPickLinked;
 // followed by no NAT_LOADS request at all). Only the order form, which calls
 // it directly, ever synced.
 window._syncVeroiaSwitch = _syncVeroiaSwitch;
+// The one form's shell (modules/orders_intl_group.js, owner 15/11) mounts this form once per order of a groupage.
+// This module is an IIFE: the shell reaches only what is named here — the form's own state (INTL_ORDERS, the
+// soft-required acknowledgement) and the steps it reuses — never the module's other internals.
+window._OI = {
+  open: _openModal,
+  st: () => INTL_ORDERS,
+  getAck: () => _oiReqAck,
+  setAck: (v) => { _oiReqAck = v || ''; },
+  cols: () => { _oiCols(); _oiVsSync(); _oiBalanceUpdate(); },
+  scanExtract: _scanExtractCore,
+  scanPreview: _scanPreview,
+  scanArgs: _scanFormArgs,
+  fromPdf: _oiFromPdf,
+};
 })();
